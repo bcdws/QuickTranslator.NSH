@@ -51,11 +51,19 @@ nsh package App.tsx --target windows
 - [ ] OCR 截图取词（后期扩展）
 - [ ] 自动更新（标准模块 `nsh-updater`，替代旧 Velopack + R2）
 
+## 验证状态
+
+- `nsh check`：0 warn / 0 error
+- 无头测试（`nsh test`）：主窗口输入→查询→三源结果渲染，网络桩固定响应，通过
+- 真机（Windows 11）：`nsh run --target windows` 热更链路 OK；打包版 `quick-translator.exe` 启动正常，主窗口/托盘/热键提示均渲染
+- 打包产物：`.nsh/out/quick-translator/`（目录）、`.zip`、`.iss`（Inno Setup 未装，安装器未生成；`winget install JRSoftware.InnoSetup` 后重跑 `nsh package` 可出安装器）
+- 内存：打包版运行时工作集 ~72MB（私有 ~117MB），旧 WPF 版 ~100-150MB + OCR 进程尖峰；后续可在空闲态对比
+
 ## 待核对（骨架按文档记忆编写，装好后对照 `.nsh/types` 修正）
 
-- `signal()` 元组解构、`setSlots(updater)` 形式
-- `<Window>` 初始 `size` 属性；`Window.open` 选项（kind/size/origin）
-- `set_tray` / `register_global_shortcut` 形参与菜单项字段名
-- `Clipboard.getText/setText` 方法名；`Sound.play`
-- `Input` 组件来源（`nsh` 或 `nsh/base`）与 `onChangeText/onSubmit` 属性名
-- `View/Text/Scroll` 是模块导出还是全局元素
+已全部核对完毕（`.nsh/types/nsh/*.d.ts`），骨架代码已按真实 API 重写。
+
+## 首次运行注意
+
+- Windows 防火墙会弹一次授权（nsh.exe / quick-translator.exe 需要联网发翻译请求），点「允许」即可
+- 首次运行无数据目录写入，`fs.write` 仅授权了 `${dataDir}` 备用
