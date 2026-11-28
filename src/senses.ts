@@ -51,8 +51,9 @@ function senseKey(text: string): string {
 
 /**
  * 解析 AI 输出：
- * - 「n. 上下文；语境」→ 词性 n、两条释义
- * - 其他行（如「本句：…」）放进 notes，不当作义项
+ * - 结构化「n|上下文」→ 词性 n、一条释义（一行一条，不在「；」处再拆）
+ * - 兼容旧格式「n. 上下文；语境」→ 词性 n、按「；」拆成两条
+ * - 其他行（如「本句|…」）放进 notes，不当作义项
  */
 export function parseAiSenses(text: string): { groups: SenseGroup[]; notes: string[] } {
   const groups: SenseGroup[] = [];
@@ -60,15 +61,19 @@ export function parseAiSenses(text: string): { groups: SenseGroup[]; notes: stri
   for (const raw of text.split("\n")) {
     const line = raw.trim().replace(/^[-*•]\s*/, "");
     if (!line) continue;
-    const m = line.match(/^([A-Za-z]{1,6})\.\s*(.+)$/);
+    const pipe = line.match(/^([A-Za-z]{1,6})\s*[|｜]\s*(.+)$/);
+    const dotted = pipe ? null : line.match(/^([A-Za-z]{1,6})\.\s*(.+)$/);
+    const m = pipe ?? dotted;
     if (!m) {
       notes.push(line);
       continue;
     }
-    const senses = m[2]
-      .split(/[；;]/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const senses = pipe
+      ? [m[2].trim()]
+      : m[2]
+          .split(/[；;]/)
+          .map((s) => s.trim())
+          .filter(Boolean);
     if (senses.length) groups.push({ pos: m[1], senses });
   }
   return { groups, notes };
