@@ -11,13 +11,15 @@ test("AI 义项解析：词性行分组，其他行作为备注", () => {
   expect(r.notes).toEqual(["本句：这里指语言环境"]);
 });
 
-test("结构化管道行：一行一条，不按分号再拆，本句行进备注", () => {
+test("结构化管道行：按行分组，行内分号拆多条，本句行进备注", () => {
   const r = parseAiSenses("n|上下文\nn|语境\n本句|这里指语言环境");
   expect(r.groups).toEqual([
     { pos: "n", senses: ["上下文"] },
     { pos: "n", senses: ["语境"] },
   ]);
   expect(r.notes).toEqual(["本句|这里指语言环境"]);
+  const multi = parseAiSenses("adj|深的；纵深的；深奥的");
+  expect(multi.groups).toEqual([{ pos: "adj", senses: ["深的", "纵深的", "深奥的"] }]);
 });
 
 test("词性标签带中文：n 名词 / v 动词 / adj 形容词", () => {
