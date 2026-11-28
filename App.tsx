@@ -1,7 +1,7 @@
 // Quick Translator —— NSH 版应用外壳：窗口、托盘、全局热键、取词 helper 接线。页面逻辑在 src/pages。
 // 旧版对应：DC.Translator（WPF）App + Bootstrapper。
 import { effect, mount, signal, Clipboard } from "nsh";
-import { Window, Application, Menu, Tray, GlobalShortcut } from "nsh/desktop";
+import { Window, Application, Menu, Tray, GlobalShortcut, type WindowRef } from "nsh/desktop";
 import { MainWindow } from "./src/pages/MainWindow";
 import { closeDetail, detailWord, isReviewOpen, mainTab, setReviewOpen } from "./src/store/nav";
 import { ReviewPage, REVIEW_WINDOW_ID } from "./src/pages/ReviewPage";
@@ -9,7 +9,7 @@ import { startReviewReminders } from "./src/reminder";
 import { StarDetailPage } from "./src/pages/StarDetailPage";
 import { PopupPage, POPUP_ID } from "./src/pages/PopupPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
-import { isFirstRun, loadSettings, settings } from "./src/settings";
+import { isFirstRun, loadSettings, settings, updateSettings } from "./src/settings";
 import { openIfLink } from "./src/links";
 import { launchAtLogin, setLaunchAtLogin } from "./src/launch";
 import { watchTheme } from "./src/theme";
@@ -44,12 +44,13 @@ function openQuickLookupWith(info: CapturedInfo | null) {
       if (!trimmed) return;
       // 取到的是网址或文件路径：直接打开，不翻译（设置「打开网址和路径」）
       if (info && settings().openLinks && (await openIfLink(trimmed))) return;
-      const size = { width: POPUP_WIDTH[settings().popupWidth], height: POPUP_HEIGHT };
+      // 用户拖动缩放过就用记住的大小，否则按「弹框宽度」档位
+      const size = settings().popupSize ?? { width: POPUP_WIDTH[settings().popupWidth], height: POPUP_HEIGHT };
       const context: CaptureContext | null = info
         ? { app: info.app, title: info.title, context: extractSentence(info.paragraph, trimmed), x: info.x, y: info.y }
         : null;
       Window.get(POPUP_ID)?.close();
-      Window.open(() => <PopupPage text={trimmed} context={context} />, {
+      const popup = Window.open(() => <PopupPage text={trimmed} context={context} />, {
         id: POPUP_ID,
         title: "划词翻译",
         kind: "popup", // 无边框、失焦关闭
@@ -59,10 +60,27 @@ function openQuickLookupWith(info: CapturedInfo | null) {
         closeOnEscape: true,
         ...(context?.x !== undefined && context?.y !== undefined
           ? { defaultPosition: placePopup(context.x, context.y, size.width, size.height) }
-          : {}),
+          : { defaultPosition: "center" as const }),
       });
+      rememberPopupSize(popup, size);
     })
     .catch(() => {});
+}
+
+// 手动缩放弹框后记住大小（移动不算；连续拖动只在停下后保存一次）
+function rememberPopupSize(popup: WindowRef, opened: { width: number; height: number }) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  popup.on("boundsChange", (e) => {
+    const { width, height } = e.bounds.size;
+    if (Math.abs(width - opened.width) < 2 && Math.abs(height - opened.height) < 2) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      const w = Math.round(width);
+      const h = Math.round(height);
+      const saved = settings().popupSize;
+      if (saved?.width !== w || saved?.height !== h) updateSettings((s) => ({ ...s, popupSize: { width: w, height: h } }));
+    }, 400);
+  });
 }
 
 // ---------- 桌面集成：托盘 + 全局热键 ----------
@@ -124,6 +142,8 @@ function AppRoot() {
     <>
       <Window
         id="main"
+        defaultPosition="center"
+        restoreBounds
         title="Quick Translator"
         open={mainOpen()}
         onOpenChange={(e) => mainOpen.set(e.open)}
@@ -135,6 +155,8 @@ function AppRoot() {
       </Window>
       <Window
         id="settings"
+        defaultPosition="center"
+        restoreBounds
         title="设置"
         kind="dialog"
         open={settingsOpen()}
@@ -146,6 +168,8 @@ function AppRoot() {
       </Window>
       <Window
         id="star-detail"
+        defaultPosition="center"
+        restoreBounds
         title="收藏详情"
         kind="dialog"
         open={detailWord() !== null}
@@ -160,6 +184,8 @@ function AppRoot() {
       </Window>
       <Window
         id={REVIEW_WINDOW_ID}
+        defaultPosition="center"
+        restoreBounds
         title="复习"
         open={isReviewOpen()}
         onOpenChange={(e) => setReviewOpen(e.open)}
