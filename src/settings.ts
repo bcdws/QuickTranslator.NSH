@@ -32,6 +32,8 @@ export type ThemeName = "system" | "light" | "dark" | "pink";
 export interface Settings {
   /** 界面主题（旧版 Dark / Light / Pink，新增跟随系统） */
   theme: ThemeName;
+  /** 有待复习的单词时发系统通知（每天最多 2 次，旧版 EnableReviewReminder） */
+  reviewReminder: boolean;
   /** 取词触发键，默认中键（旧版 ConfigService.cs:89） */
   mouseButton: MouseButtonName;
   /** 长按判定毫秒数，100–2000，默认 250（旧版 ConfigService.cs:89-93） */
@@ -67,6 +69,7 @@ export const DEFAULT_AI_PROMPT =
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
+  reviewReminder: true,
   mouseButton: "middle",
   longPressDelay: 250,
   ai: {
@@ -97,6 +100,7 @@ function coerce(value: unknown): Settings {
   const D = DEFAULT_SETTINGS;
   return {
     theme: oneOf(raw.theme, ["system", "light", "dark", "pink"] as const, D.theme),
+    reviewReminder: bool(raw.reviewReminder, D.reviewReminder),
     mouseButton: oneOf(raw.mouseButton, ["left", "right", "middle", "x1", "x2"] as const, D.mouseButton),
     longPressDelay: num(raw.longPressDelay, 100, 2000, D.longPressDelay),
     ai: {
@@ -108,7 +112,6 @@ function coerce(value: unknown): Settings {
     baidu: { appId: str(baidu.appId, "").trim(), secretKey: str(baidu.secretKey, "").trim() },
   };
 }
-void bool;
 
 function settingsPath(): string | null {
   const dir = process.dataDir; // 打包版 = %APPDATA%\com.dc.quicktranslator（engine lib.rs:1441）

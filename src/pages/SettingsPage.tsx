@@ -1,7 +1,7 @@
 // 设置窗口：左侧导航（常规 / 模型配置 / 关于），右侧内容淡入。改动即时生效并自动保存。
 // 动效：导航选中底滑动（SideTabs, base, ease-in-out）；切换分区时内容上浮 4pt 淡入（labelIn）。
 import { createMotion, effect, signal, Scroll, Text, View, appInfo } from "nsh";
-import { Button, Field, SectionTitle, Segmented, Select, SideTabs, Slider, TextArea, TextField, motion } from "../ui";
+import { Button, Field, SectionTitle, Segmented, Select, SideTabs, Slider, Switch, TextArea, TextField, motion } from "../ui";
 import { THEME_OPTIONS } from "../theme";
 import { DEFAULT_AI_PROMPT, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
 
@@ -61,6 +61,14 @@ function GeneralSection() {
           <Text class="w-16 text-right text-sm text-foreground font-mono">{settings().longPressDelay} ms</Text>
         </View>
       </Field>
+      <SectionTitle title="复习" />
+      <Switch
+        testID="review-reminder"
+        label="复习提醒"
+        checked={settings().reviewReminder}
+        onChange={(v) => updateSettings((s) => ({ ...s, reviewReminder: v }))}
+      />
+      <Text class="-mt-3 text-xs text-muted-foreground">有单词需要复习时发通知提醒，每天最多 2 次。也可以随时从托盘菜单或主窗口开始复习。</Text>
     </View>
   );
 }

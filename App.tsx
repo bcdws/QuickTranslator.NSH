@@ -3,7 +3,9 @@
 import { mount, signal, Clipboard } from "nsh";
 import { Window, Application, Tray, GlobalShortcut } from "nsh/desktop";
 import { MainWindow } from "./src/pages/MainWindow";
-import { closeDetail, detailWord, mainTab } from "./src/store/nav";
+import { closeDetail, detailWord, isReviewOpen, mainTab, setReviewOpen } from "./src/store/nav";
+import { ReviewPage, REVIEW_WINDOW_ID } from "./src/pages/ReviewPage";
+import { startReviewReminders } from "./src/reminder";
 import { StarDetailPage } from "./src/pages/StarDetailPage";
 import { PopupPage, POPUP_ID } from "./src/pages/PopupPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
@@ -60,12 +62,20 @@ Tray.set({
   menu: [
     { label: "翻译剪贴板", shortcut: "alt+q", onSelect: openQuickLookup },
     { label: "显示主窗口", onSelect: () => showMain() },
+    { label: "复习", onSelect: () => openReview() },
     { label: "设置", onSelect: () => settingsOpen.set(true) },
     { type: "separator" },
     { label: "退出", onSelect: () => Application.quit() },
   ],
   onClick: () => showMain(),
 });
+
+function openReview() {
+  setReviewOpen(true);
+  const w = Window.get(REVIEW_WINDOW_ID);
+  w?.restore();
+  w?.focus();
+}
 
 function showMain() {
   mainOpen.set(true);
@@ -116,6 +126,17 @@ function AppRoot() {
       >
         <StarDetailPage />
       </Window>
+      <Window
+        id={REVIEW_WINDOW_ID}
+        title="复习"
+        open={isReviewOpen()}
+        onOpenChange={(e) => setReviewOpen(e.open)}
+        closeOnEscape
+        defaultSize={{ width: 520, height: 620 }}
+        minSize={{ width: 420, height: 480 }}
+      >
+        <ReviewPage />
+      </Window>
     </>
   );
 }
@@ -132,5 +153,6 @@ Application.on("quit", () => flushLibrary());
 Promise.all([loadSettings(), loadLibrary()]).finally(() => {
   watchTheme();
   watchHelperSettings();
+  startReviewReminders(openReview);
   mount(AppRoot);
 });
