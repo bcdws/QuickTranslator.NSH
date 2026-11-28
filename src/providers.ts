@@ -157,7 +157,7 @@ const dictcn: Provider = {
     let detail = match1(html, /<div class="layout detail">([\s\S]*?)<\/div>/);
     if (detail) {
       // 中文释义 li 里是纯文本（\S*）；英英/例句的 li 可能含标签，用 [\s\S]* 再清标签
-      lines.push(...parseGroupedMeanings(detail, /<li>(\S*)<\/li>/g));
+      lines.push(...parseGroupedMeanings(detail, /<li>([\s\S]*?)<\/li>/g));
     } else {
       // 短语页没有 layout detail，退回 basic 块：<span>词性</span>…<strong>释义</strong>
       detail = match1(html, /<div class="basic clearfix">([\s\S]*?)<\/div>/);
