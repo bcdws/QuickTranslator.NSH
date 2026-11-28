@@ -163,8 +163,8 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
         <View class="px-3 pb-3 pt-2">
           <If when={soloAi()}>
             <PrimarySections
-              mode="ai"
-              primary={null}
+              mode="sentence"
+              primary={session.lookup.primary()}
               ai={session.lookup.slots().find((s) => s.id === "ai") ?? null}
               slots={session.lookup.slots()}
               scale={settings().popupFontSize}
