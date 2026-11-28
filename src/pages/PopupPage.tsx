@@ -10,6 +10,7 @@ import { CopyButton, PronounceButton, SessionInfo, StarButton } from "../compone
 import { createLookupSession, starInBackground } from "../session";
 import type { CaptureContext } from "../context";
 import { settings } from "../settings";
+import { termTypeOf } from "../lemma";
 
 export const POPUP_ID = "quick-lookup";
 
@@ -26,6 +27,9 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
   /** 普通翻译里的例句开关 */
   const showExamples = signal(true);
   const aiConfigured = () => !!settings().ai.endpoint;
+  /** 大段句子交给模型：只展示 AI 一块；AI 未配置时退回机器翻译 */
+  const sentence = () => termTypeOf(draft()) === "sentence";
+  const soloAi = () => sentence() && aiConfigured();
   session.run(original, props.context);
   // 弹框关闭（失焦/Esc）后中止进行中的查询：迟到的流式增量不再写回已释放的窗口节点
   effect(() => () => session.cancel());
@@ -156,39 +160,55 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
         </If>
       </View>
 
-      <View class="flex-row items-center gap-2 px-3 pt-1">
-        <View class="flex-1" />
-        <Switch
-          testID="toggle-examples"
-          checked={showExamples()}
-          onChange={showExamples.set}
-          label="例句"
-          accessibilityLabel="显示例句"
-        />
-      </View>
+      <If when={!sentence()}>
+        <View class="flex-row items-center gap-2 px-3 pt-1">
+          <View class="flex-1" />
+          <Switch
+            testID="toggle-examples"
+            checked={showExamples()}
+            onChange={showExamples.set}
+            label="例句"
+            accessibilityLabel="显示例句"
+          />
+        </View>
+      </If>
 
       <Scroll class="flex-1">
-        <View class="flex-row items-start gap-3 px-3 pb-3 pt-2">
-          <View class="min-w-0 flex-1">
+        <View class="px-3 pb-3 pt-2">
+          <If when={soloAi()}>
             <PrimarySections
-              mode="translation"
-              primary={session.lookup.primary()}
-              ai={null}
+              mode="ai"
+              primary={null}
+              ai={session.lookup.slots().find((s) => s.id === "ai") ?? null}
               slots={session.lookup.slots()}
-              showExamples={showExamples()}
+              showExamples={false}
               scale={settings().popupFontSize}
             />
-          </View>
-          <If when={aiConfigured()}>
-            <View class="min-w-0 flex-1">
-              <PrimarySections
-                mode="ai"
-                primary={null}
-                ai={session.lookup.slots().find((s) => s.id === "ai") ?? null}
-                slots={session.lookup.slots()}
-                showExamples={showExamples()}
-                scale={settings().popupFontSize}
-              />
+          </If>
+          <If when={!soloAi()}>
+            <View class="flex-row items-start gap-3">
+              <View class="min-w-0 flex-1">
+                <PrimarySections
+                  mode="translation"
+                  primary={session.lookup.primary()}
+                  ai={null}
+                  slots={session.lookup.slots()}
+                  showExamples={showExamples()}
+                  scale={settings().popupFontSize}
+                />
+              </View>
+              <If when={aiConfigured()}>
+                <View class="min-w-0 flex-1">
+                  <PrimarySections
+                    mode="ai"
+                    primary={null}
+                    ai={session.lookup.slots().find((s) => s.id === "ai") ?? null}
+                    slots={session.lookup.slots()}
+                    showExamples={showExamples()}
+                    scale={settings().popupFontSize}
+                  />
+                </View>
+              </If>
             </View>
           </If>
         </View>
