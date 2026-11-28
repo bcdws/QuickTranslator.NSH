@@ -216,7 +216,7 @@ export function PrimarySections(props: {
   const senses = (text: string) =>
     text
       .split("；")
-      .map((x) => x.replace(/s+/g, " ").trim())
+      .map((x) => x.replace(/\s+/g, " ").trim())
       .filter(Boolean);
   /** 每个词性：普通源最多 4 条、AI 最多 3 条，合计最多 7 条，避免刷屏 */
   const MAX_BASE_PER_GROUP = 4;

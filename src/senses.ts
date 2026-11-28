@@ -89,12 +89,11 @@ export function parseAiSenses(text: string): { groups: SenseGroup[]; notes: stri
       notes.push(line);
       continue;
     }
-    const senses = pipe
-      ? [m[2].trim()]
-      : m[2]
-          .split(/[；;]/)
-          .map((s) => s.trim())
-          .filter(Boolean);
+    // 模型偶尔在一行里用「；」并列多个义项，按同样规则拆开，保证计数与展示一致
+    const senses = m[2]
+      .split(/[；;]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
     if (senses.length) groups.push({ pos: m[1], senses });
   }
   return { groups, notes };
