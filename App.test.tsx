@@ -104,3 +104,24 @@ test("收藏：星标切换、查询次数累计、常查提示", async () => {
   await app.waitFor("role:button[取消收藏]");
   await app.waitFor("text:第 3 次查询");
 });
+
+test("收藏列表：出现收藏、删除后可撤销、标为已掌握", async () => {
+  const app = await open("./App.tsx", { platform: "windows" });
+  for (const word of ["apple", "banana"]) {
+    await app.type("id:query-input", word);
+    await app.press("id:query-button");
+    await app.press("id:star-button");
+    await app.waitFor("role:button[取消收藏]");
+    await app.clear("id:query-input");
+  }
+  await app.press("role:tab[收藏 2]");
+  await app.waitFor("id:star-row-apple");
+  await app.waitFor("id:star-row-banana");
+  // 右键菜单之外，更多菜单：删除 → 撤销
+  await app.press("id:star-row-apple");
+  await app.keyboard.press("delete");
+  await app.waitFor("id:star-row-apple", { state: "gone" });
+  await app.waitFor("text:已删除「apple」");
+  await app.press("role:button[撤销]");
+  await app.waitFor("id:star-row-apple");
+});

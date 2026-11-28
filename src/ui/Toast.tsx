@@ -21,6 +21,8 @@ let seq = 0;
 
 export function createToaster(): Toaster {
   const manager = new ToastManager();
+  // ToastManager 的值存在原生侧（函数带不过去）：消息本身留在 JS，按 id 取
+  const messages = new Map<string, ToastMessage>();
   const entries = signal<ToastEntry[]>([]);
   let timer: ReturnType<typeof setInterval> | null = null;
   let paused = false;
@@ -28,6 +30,7 @@ export function createToaster(): Toaster {
   const refresh = () => entries.set(manager.visible(3));
   const tick = () => {
     const r = manager.advance(paused);
+    for (const e of r.removed) messages.delete(e.id);
     if (r.changed) refresh();
     if (manager.isEmpty() && timer) {
       clearInterval(timer);
@@ -37,7 +40,8 @@ export function createToaster(): Toaster {
 
   function show(message: ToastMessage, options?: { id?: string; timeout?: number }) {
     const id = options?.id ?? `t${++seq}`;
-    manager.push(id, message, { timeout: options?.timeout ?? 4000 });
+    messages.set(id, message);
+    manager.push(id, id, { timeout: options?.timeout ?? 4000 });
     refresh();
     if (!timer) timer = setInterval(tick, 100);
     return id;
@@ -49,7 +53,7 @@ export function createToaster(): Toaster {
 
   function Host() {
     return (
-      <View class="absolute bottom-3 left-3 right-3 items-center" style={{ pointerEvents: "box-none" }}>
+      <View class="absolute bottom-12 left-3 right-3 items-center" style={{ pointerEvents: "box-none" }}>
         <ToastStack
           placement="bottomCenter"
           onExpandedChange={(e) => (paused = e.expanded)}
@@ -61,7 +65,7 @@ export function createToaster(): Toaster {
         >
           <Each of={entries()} key={(e) => e.id}>
             {(entry) => {
-              const msg = () => entry().value as ToastMessage;
+              const msg = () => messages.get(entry().id) ?? { text: "" };
               return (
                 <Toast
                   transitionStatus={entry().status}

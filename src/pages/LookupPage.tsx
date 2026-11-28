@@ -6,12 +6,7 @@ import { ResultCard, isSlotHidden } from "../components/ResultCard";
 import { CopyButton, SessionInfo, StarButton } from "../components/SessionActions";
 import { createLookupSession } from "../session";
 
-/** 其他页面（收藏列表）请求在主窗口查词 */
-const pending = signal<{ text: string; seq: number } | null>(null);
-let seq = 0;
-export function lookupInMain(text: string) {
-  pending.set({ text, seq: ++seq });
-}
+import { pendingMainLookup } from "../store/nav";
 
 export function LookupPage() {
   const session = createLookupSession();
@@ -21,7 +16,7 @@ export function LookupPage() {
 
   let handled = 0;
   effect(() => {
-    const p = pending();
+    const p = pendingMainLookup();
     if (p && p.seq !== handled) {
       handled = p.seq;
       untracked(() => {
