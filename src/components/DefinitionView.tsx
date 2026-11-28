@@ -3,7 +3,7 @@
 // 每节标题左边 2px 强调色竖条、13px 半粗小标题；内容字号跟随「弹框字号」档位（12/13/15/17），
 // 来源之间不再各占一张玻璃卡，也没有每源复制按钮——复制统一在标题栏。
 import { Text, View, type JSX } from "nsh";
-import { Icon } from "../ui";
+import { Icon, WordWrapText } from "../ui";
 import type { Slot } from "../lookup";
 import { providerLabel, type ProviderId } from "../providers";
 import { errorText, type TextScale } from "./ResultCard";
@@ -282,9 +282,7 @@ export function PrimarySections(props: {
                       </If>
                       <Text class="text-[10px] text-muted-foreground">{g().senses.length} 条</Text>
                     </View>
-                    <Text class="text-foreground" style={body()}>
-                      {g().senses.join("；")}
-                    </Text>
+                    <WordWrapText text={g().senses.join("；")} class="text-foreground" style={body()} />
                   </View>
                 )}
               </Each>
@@ -294,17 +292,17 @@ export function PrimarySections(props: {
             <View class="mt-1">
               <Each of={aiParsed().notes}>
                 {(n) => (
-                  <Text class="text-xs text-muted-foreground" style={{ lineHeight: 18 }}>
-                    {n()}
-                  </Text>
+                  <WordWrapText
+                    text={n()}
+                    class="text-xs text-muted-foreground"
+                    style={{ lineHeight: 18 }}
+                  />
                 )}
               </Each>
             </View>
           </If>
           <If when={!!machineText()}>
-            <Text class="text-foreground" style={body()}>
-              {machineText()}
-            </Text>
+            <WordWrapText text={machineText()} class="text-foreground" style={body()} />
           </If>
           <If when={examples().length}>
             <View class="mt-2 gap-1">
@@ -314,13 +312,13 @@ export function PrimarySections(props: {
               <Each of={examples().slice(0, settings().exampleCount)} key={(ex) => ex.en}>
                 {(ex) => (
                   <View class="mb-1.5">
-                    <Text class="text-foreground" style={body()}>
-                      {ex().en}
-                    </Text>
+                    <WordWrapText text={ex().en} class="text-foreground" style={body()} />
                     <View class="mt-0.5 border-l-2 border-border pl-2">
-                      <Text class="text-muted-foreground" style={{ fontSize: px - 1, lineHeight: lineOf(px - 1) }}>
-                        {ex().zh.join(" ")}
-                      </Text>
+                      <WordWrapText
+                        text={ex().zh.join(" ")}
+                        class="text-muted-foreground"
+                        style={{ fontSize: px - 1, lineHeight: lineOf(px - 1) }}
+                      />
                     </View>
                   </View>
                 )}
@@ -330,9 +328,7 @@ export function PrimarySections(props: {
         </If>
 
         <If when={props.mode === "sentence" && !!sentenceText()}>
-          <Text class="text-foreground" style={body()}>
-            {sentenceText()}
-          </Text>
+          <WordWrapText text={sentenceText()} class="text-foreground" style={body()} />
         </If>
 
         <If when={props.mode === "translation" && !groups().length && !!aiText()}>
