@@ -3,15 +3,16 @@
   "version": "2.0.0",
   "capabilities": {
     "application": true,
+    "windows": true,
     "clipboard": true,
     "audio": true,
     "network": {
       "hosts": [
-        { "host": "api.dictionaryapi.dev", "pathPrefixes": ["/api/v2"] },
-        { "host": "api.mymemory.translated.net" },
-        { "host": "dict.cn" },
-        { "host": "audio.dict.cn" },
-        { "host": "dict.youdao.com" }
+        "api.dictionaryapi.dev",
+        "api.mymemory.translated.net",
+        "dict.cn",
+        "audio.dict.cn",
+        "dict.youdao.com"
       ]
     },
     "fs": { "write": ["${dataDir}"] }
