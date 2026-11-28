@@ -1,8 +1,9 @@
-// 轻提示：每个窗口一个 Toaster（ToastManager 管生命周期），从底边滑入，可带一个操作（撤销）。
+// 轻提示：每个窗口一个 Toaster（ToastManager 管生命周期），玻璃浮条从底边弹入，可带一个操作（撤销）。
 import { signal, Text, View } from "nsh";
 import { Toast, ToastManager, ToastStack, type ToastEntry } from "nsh/base";
 import { Button } from "./Button";
 import { Icon, type IconName } from "./Icon";
+import { glassClass, glassStyle } from "./material";
 
 export interface ToastMessage {
   text: string;
@@ -71,8 +72,9 @@ export function createToaster(): Toaster {
                   transitionStatus={entry().status}
                   accessibilityLabel={msg().text}
                   onDismissRequest={() => dismiss(entry().id)}
-                  class="flex-row items-center gap-2 rounded-(--radius) border border-border bg-popover px-3 py-2 transition duration-240 ease-out motion-reduce:transition-none"
-                  startingClass="opacity-0 translate-y-4"
+                  class={`flex-row items-center gap-2 rounded-(--radius-xl) py-2 ps-4 pe-2 ${glassClass("popover")} transition ease-spring-[380,34] motion-reduce:transition-none`}
+                  style={glassStyle("popover")}
+                  startingClass="opacity-0 translate-y-4 scale-[0.9]"
                   endingClass="opacity-0 translate-y-2 duration-180 ease-in"
                 >
                   {msg().icon ? (

@@ -5,7 +5,7 @@ import type { ResizeEdge } from "nsh/types";
 
 export function DragBar(props: { children?: JSX.Element }) {
   return (
-    <TitleBar class="h-10 flex-row items-center gap-1 border-b border-border pl-3 pr-1.5">{props.children}</TitleBar>
+    <TitleBar class="h-10 flex-row items-center gap-1 pl-3 pr-1.5">{props.children}</TitleBar>
   );
 }
 

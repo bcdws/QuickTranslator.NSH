@@ -22,30 +22,44 @@ export const easing = {
 /** 距离（pt） */
 export const distance = { label: 4, popup: 8, item: 16 } as const;
 
+/**
+ * 弹簧（iOS 的手感：按压、弹层、选中块都落在弹簧上，自己决定时长）
+ * - snappy 按压回弹、开关滑块：几乎不过冲
+ * - smooth 弹层 / 内容进入：临界阻尼附近
+ * - bouncy 小小的庆祝（收藏星标）：明显回弹
+ */
+export const spring = {
+  snappy: { stiffness: 600, damping: 40 },
+  smooth: { stiffness: 380, damping: 34 },
+  bouncy: { stiffness: 300, damping: 15 },
+} as const;
+
 // ---- class 形式（Tailwind v4 刻度；motion-reduce: 下全部瞬时） ----
 
 /** 悬停底色淡入 */
 export const hoverTransition = "transition-colors duration-120 ease-out motion-reduce:transition-none";
-/** 整个控件按压缩放 0.97（柔和回弹） */
+/** 整个控件按压缩放 0.96，松开时弹簧回弹（snappy） */
 export const pressScale =
-  "transition duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100";
-/** 图标按钮按压缩放 0.95 */
+  "transition ease-spring-[600,40] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100";
+/** 图标按钮按压缩放 0.92 */
 export const pressScaleIcon =
-  "transition duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.95] motion-reduce:transition-none motion-reduce:active:scale-100";
+  "transition ease-spring-[600,40] active:scale-[0.92] motion-reduce:transition-none motion-reduce:active:scale-100";
+/** 开关滑块、选中块：弹簧滑动（snappy） */
+export const springMove = "transition ease-spring-[600,40] motion-reduce:transition-none";
 
-/** 弹层（菜单 / 下拉 / 提示）从触发处长出：首帧 0.97 + 透明 + 上移 4pt，离开更快 */
-export const popupTransition = "transition duration-180 ease-out motion-reduce:transition-none";
-export const popupStarting = "opacity-0 scale-[0.97] -translate-y-1";
-export const popupEnding = "opacity-0 scale-[0.97] duration-120 ease-in";
+/** 弹层（菜单 / 下拉 / 提示）从触发处弹出：首帧 0.9 + 透明 + 上移 4pt，弹簧落定（smooth）；离开更快、不过冲 */
+export const popupTransition = "transition ease-spring-[380,34] motion-reduce:transition-none";
+export const popupStarting = "opacity-0 scale-[0.9] -translate-y-1";
+export const popupEnding = "opacity-0 scale-[0.96] duration-120 ease-in";
 
 // ---- createMotion 预设 ----
 
-/** 内容到达：上浮 8pt 淡入（结果卡片、复习卡片） */
+/** 内容到达：上浮 8pt、从 0.98 放大、淡入（结果卡片、复习卡片） */
 export function riseIn(delay = 0): MotionSpec {
   return {
-    keyframes: { opacity: [0, 1], translateY: [distance.popup, 0] },
+    keyframes: { opacity: [0, 1], translateY: [distance.popup, 0], scale: [0.98, 1] },
     duration: duration.slow,
-    easing: easing.enter,
+    easing: easing.settle,
     delay,
   };
 }
@@ -69,6 +83,12 @@ export const pop: MotionSpec = {
   keyframes: { scale: [1, 1.3, 0.92, 1] },
   duration: duration.slow,
   easing: easing.move,
+};
+
+/** 图标切换的弹簧版：新图标从 0.5 弹到 1（固定图钉等需要「落定」手感的切换） */
+export const glyphSpring: MotionSpec = {
+  keyframes: { opacity: [0, 1], scale: [0.5, 1] },
+  spring: spring.bouncy,
 };
 
 /** 列表波浪：前 10 行逐行延迟 40ms，之后不再等待 */

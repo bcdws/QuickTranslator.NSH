@@ -1,5 +1,5 @@
 // 主窗口：顶部分区（查词 / 收藏）+ 内容 + 底栏（提示、设置）。
-// 动效：分区下划线滑动（Tabs, base）；切换分区内容淡入上浮 4pt（labelIn）。
+// 动效：分区选中块在胶囊轨道里弹簧滑动（Tabs segmented，原生 indicator）；切换分区内容淡入上浮 4pt（labelIn）。
 import { createMotion, effect, Text, View } from "nsh";
 import { Button, Icon, IconButton, Surface, Tabs, Tip, motion } from "../ui";
 import { MOUSE_BUTTON_LABEL, dismissFirstRun, isFirstRun, settings } from "../settings";
@@ -17,8 +17,9 @@ export function MainWindow(props: { onOpenSettings: () => void }) {
   });
   return (
     <View class="flex-1 bg-background">
-      <View class="px-4 pt-2">
+      <View class="px-4 pt-3">
         <Tabs
+          variant="segmented"
           accessibilityLabel="主窗口分区"
           options={[
             { value: "lookup", label: "查词" },
@@ -27,7 +28,7 @@ export function MainWindow(props: { onOpenSettings: () => void }) {
           value={mainTab()}
           onChange={(v) => setMainTab(v as MainTab)}
           trailing={
-            <View class="flex-row items-center gap-1 pb-1">
+            <View class="flex-1 flex-row items-center justify-end gap-1">
               <If when={reviewStats().streak > 0}>
                 <View
                   class="flex-row items-center gap-0.5 px-1"
@@ -72,7 +73,7 @@ export function MainWindow(props: { onOpenSettings: () => void }) {
         {/* 两个分区都保持挂载：切回时保留输入、滚动位置与查询结果 */}
         <View class="flex-1" classList={{ hidden: mainTab() !== "lookup" }}>
           <LookupPage />
-          <View class="h-10 flex-row items-center border-t border-border px-4">
+          <View class="h-9 flex-row items-center px-4">
             <LookupHint />
           </View>
         </View>

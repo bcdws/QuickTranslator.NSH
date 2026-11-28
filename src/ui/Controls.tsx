@@ -1,17 +1,13 @@
-// 选择类控件：Switch、Select、Segmented（单选分段，ToggleGroup）、Tabs（下划线滑动指示）。
+// 选择类控件：Switch、Slider、Select、Segmented（单选分段）、Tabs（顶部 / 筛选标签）、SideTabs（左侧导航）。
 // 每个都包裹 nsh/base 的同名元素，样式与状态在这里。
-import { Text, View, type JSX } from "nsh";
-import {
-  Select as BaseSelect,
-  Slider as BaseSlider,
-  Switch as BaseSwitch,
-  Tab,
-  Tabs as BaseTabs,
-  Toggle,
-  ToggleGroup,
-} from "nsh/base";
-import { Icon } from "./Icon";
-import { hoverTransition, popupEnding, popupStarting, popupTransition, pressScale } from "./motion";
+// iOS 的手感：开关滑块、分段与标签的选中块都是「一块」在弹簧上滑过去（Tabs 的 indicator 由 NSH 原生弹簧驱动）。
+import { Scroll, Text, View, type JSX } from "nsh";
+import { Select as BaseSelect, Slider as BaseSlider, Switch as BaseSwitch, Tab, Tabs as BaseTabs } from "nsh/base";
+import { Icon, type IconName } from "./Icon";
+import { glassClass, glassStyle } from "./material";
+import { hoverTransition, popupEnding, popupStarting, popupTransition, pressScale, springMove } from "./motion";
+
+const FOCUS = "focus-visible:ring-2 focus-visible:ring-ring";
 
 // ---------- Switch ----------
 
@@ -24,6 +20,7 @@ export function Switch(props: {
   disabled?: boolean;
   testID?: string;
 }) {
+  // iOS 的比例（约 1.65 : 1），按桌面紧凑档缩小：24 × 40pt，白色滑块带投影，打开时轨道为 on 色
   return (
     <BaseSwitch
       testID={props.testID}
@@ -32,8 +29,8 @@ export function Switch(props: {
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       onChange={(e) => props.onChange(e.checked)}
       class="flex-row items-center gap-2 disabled:opacity-50"
-      trackClass="h-5 w-9 rounded-full bg-input p-0.5 transition-colors duration-180 ease-out checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
-      thumbClass="size-4 rounded-full bg-background transition-transform duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] checked:translate-x-4 motion-reduce:transition-none"
+      trackClass={`h-6 w-10 rounded-full bg-fill p-0.5 transition-colors duration-180 ease-out checked:bg-on ${FOCUS} motion-reduce:transition-none`}
+      thumbClass={`size-5 rounded-full bg-thumb shadow-sm checked:translate-x-4 checked:bg-on-thumb active:scale-x-110 ${springMove}`}
     >
       {props.label ? <Text class="text-sm text-foreground">{props.label}</Text> : null}
     </BaseSwitch>
@@ -61,11 +58,11 @@ export function Slider(props: {
       max={props.max}
       step={props.step ?? 1}
       onChange={(e) => props.onChange(e.value as number)}
-      class={`h-5 justify-center ${props.class ?? ""}`}
-      trackClass="h-5 justify-center"
-      indicatorClass="h-1.5 rounded-full bg-input"
+      class={`h-6 justify-center ${props.class ?? ""}`}
+      trackClass="h-6 justify-center"
+      indicatorClass="h-1 rounded-full bg-fill"
       rangeClass="rounded-full bg-primary"
-      thumbClass="size-4 rounded-full border border-input bg-background focus-visible:ring-2 focus-visible:ring-ring active:scale-110 transition-transform duration-120 motion-reduce:transition-none"
+      thumbClass={`size-5 rounded-full bg-thumb shadow-md inset-ring inset-ring-border ${FOCUS} active:scale-110 ${springMove}`}
     />
   );
 }
@@ -76,6 +73,10 @@ export interface SelectOption {
   value: string;
   label: string;
 }
+
+/** 弹层（下拉、菜单）的统一外观：玻璃、大圆角、内边距 4（行圆角 = 外圆角 − 4，同心） */
+export const POPUP_CLASS = `rounded-(--radius-lg) p-1 ${popupTransition}`;
+export const POPUP_ITEM = "h-7 flex-row items-center gap-2 rounded-(--radius) px-2.5";
 
 export function Select(props: {
   options: SelectOption[];
@@ -95,7 +96,7 @@ export function Select(props: {
       onChange={(e) => {
         if (e.value) props.onChange(e.value);
       }}
-      class={`h-8 flex-row items-center justify-between gap-2 rounded-(--radius) border border-input bg-card px-2.5 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring ${hoverTransition} ${props.class ?? ""}`}
+      class={`h-8 flex-row items-center justify-between gap-2 rounded-full bg-card/70 px-3.5 shadow-xs inset-ring inset-ring-border hover:bg-card ${FOCUS} ${hoverTransition} ${props.class ?? ""}`}
       trigger={
         <View class="flex-1 flex-row items-center justify-between gap-2">
           <Text class="text-sm text-foreground" style={{ numberOfLines: 1 }}>
@@ -105,15 +106,16 @@ export function Select(props: {
         </View>
       }
       cover={false}
-      popupClass={`rounded-(--radius) border border-border bg-popover p-1 ${popupTransition}`}
+      popupClass={`${POPUP_CLASS} ${glassClass("popover")}`}
+      popupStyle={glassStyle("popover")}
       popupStartingClass={popupStarting}
       popupEndingClass={popupEnding}
-      itemClass="h-7 flex-row items-center rounded-(--radius-sm) px-2 text-sm text-popover-foreground focus:bg-accent selected:font-semibold"
+      itemClass={`${POPUP_ITEM} text-sm text-popover-foreground focus:bg-accent selected:font-semibold`}
     />
   );
 }
 
-// ---------- Segmented（单选分段） ----------
+// ---------- Segmented（单选分段：iOS 的分段控件） ----------
 
 export function Segmented(props: {
   options: SelectOption[];
@@ -123,63 +125,27 @@ export function Segmented(props: {
   size?: "sm" | "md";
   testID?: string;
 }) {
+  // 胶囊轨道 + 一块白色选中块在弹簧上滑到所选项（Tabs 的原生 indicator）
   return (
-    <ToggleGroup
+    <BaseTabs
       testID={props.testID}
-      class="flex-row self-start rounded-(--radius) bg-muted p-0.5"
+      orientation="horizontal"
+      accessibilityLabel={props.accessibilityLabel}
+      class="flex-row self-start rounded-full bg-fill p-0.5"
+      indicatorClass="inset-y-0.5 rounded-full bg-segment shadow-sm"
     >
       <Each of={props.options} key={(o) => o.value}>
         {(o) => (
-          <Toggle
-            pressed={props.value === o().value}
-            onChange={() => props.onChange(o().value)}
+          <Tab
+            selected={props.value === o().value}
+            onPress={() => props.onChange(o().value)}
             accessibilityLabel={o().label}
-            class={`${props.size === "sm" ? "h-6 px-2" : "h-7 px-3"} items-center justify-center rounded-(--radius-sm) hover:bg-accent/60 aria-pressed:bg-card focus-visible:ring-2 focus-visible:ring-ring ${hoverTransition} ${pressScale}`}
+            class={`${props.size === "sm" ? "h-6 px-2.5" : "h-7 px-3.5"} min-w-9 items-center justify-center rounded-full ${FOCUS} ${pressScale}`}
           >
             <Text
               class={`${props.size === "sm" ? "text-xs" : "text-sm"}`}
               classList={{
                 "text-foreground font-medium": props.value === o().value,
-                "text-muted-foreground": props.value !== o().value,
-              }}
-            >
-              {o().label}
-            </Text>
-          </Toggle>
-        )}
-      </Each>
-    </ToggleGroup>
-  );
-}
-
-// ---------- SideTabs（左侧导航：竖排标签 + 滑动选中底） ----------
-
-export function SideTabs(props: {
-  options: (TabOption & { icon?: import("./Icon").IconName })[];
-  value: string;
-  onChange: (value: string) => void;
-  accessibilityLabel: string;
-}) {
-  return (
-    <BaseTabs
-      orientation="vertical"
-      accessibilityLabel={props.accessibilityLabel}
-      class="gap-0.5"
-      indicatorClass="inset-x-0 rounded-(--radius) bg-accent transition-all duration-240 ease-in-out motion-reduce:transition-none"
-    >
-      <Each of={props.options} key={(o) => o.value}>
-        {(o) => (
-          <Tab
-            testID={`nav-${o().value}`}
-            selected={props.value === o().value}
-            onPress={() => props.onChange(o().value)}
-            class={`h-8 flex-row items-center gap-2 rounded-(--radius) px-2.5 hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring ${hoverTransition}`}
-          >
-            {o().icon ? <Icon name={o().icon!} size="sm" tone={props.value === o().value ? "default" : "muted"} /> : null}
-            <Text
-              class="text-sm"
-              classList={{
-                "font-medium text-foreground": props.value === o().value,
                 "text-muted-foreground": props.value !== o().value,
               }}
             >
@@ -192,7 +158,48 @@ export function SideTabs(props: {
   );
 }
 
-// ---------- Tabs（文字标签 + 滑动下划线） ----------
+// ---------- SideTabs（左侧导航：选中行是浮起的白色卡片 + 柔和投影，文字保持正文色） ----------
+
+export function SideTabs(props: {
+  options: (TabOption & { icon?: IconName })[];
+  value: string;
+  onChange: (value: string) => void;
+  accessibilityLabel: string;
+}) {
+  return (
+    <BaseTabs
+      orientation="vertical"
+      accessibilityLabel={props.accessibilityLabel}
+      class="gap-0.5"
+      indicatorClass="inset-x-0 rounded-(--radius) bg-card shadow-sm"
+    >
+      <Each of={props.options} key={(o) => o.value}>
+        {(o) => (
+          <Tab
+            testID={`nav-${o().value}`}
+            selected={props.value === o().value}
+            onPress={() => props.onChange(o().value)}
+            class={`h-8 flex-row items-center gap-2 rounded-(--radius) px-2.5 ${FOCUS} ${hoverTransition}`}
+            classList={{ "hover:bg-accent": props.value !== o().value }}
+          >
+            {o().icon ? <Icon name={o().icon!} size="sm" tone={props.value === o().value ? "default" : "muted"} /> : null}
+            <Text
+              class="text-sm"
+              classList={{
+                "font-medium text-foreground": props.value === o().value,
+                "text-foreground": props.value !== o().value,
+              }}
+            >
+              {o().label}
+            </Text>
+          </Tab>
+        )}
+      </Each>
+    </BaseTabs>
+  );
+}
+
+// ---------- Tabs（标签：segmented 为胶囊轨道 + 白色滑块；plain 为无轨道、浅色滑块的筛选标签） ----------
 
 export interface TabOption {
   value: string;
@@ -206,39 +213,48 @@ export function Tabs(props: {
   value: string;
   onChange: (value: string) => void;
   accessibilityLabel: string;
+  /** segmented：主分区切换（胶囊轨道）；plain：同一页里的筛选（默认） */
+  variant?: "segmented" | "plain";
   trailing?: JSX.Element;
 }) {
-  return (
-    <View class="flex-row items-center gap-2 border-b border-border">
-      <BaseTabs
-        orientation="horizontal"
-        accessibilityLabel={props.accessibilityLabel}
-        class="flex-1 flex-row gap-1"
-        indicatorClass="bottom-0 h-0.5 rounded-full bg-primary transition-all duration-240 ease-in-out motion-reduce:transition-none"
-      >
-        <Each of={props.options} key={(o) => o.value}>
-          {(o) => (
-            <Tab
-              selected={props.value === o().value}
-              onPress={() => props.onChange(o().value)}
-              class={`h-8 flex-row items-center gap-1 rounded-t-(--radius-sm) px-2 hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring ${hoverTransition}`}
+  const segmented = () => props.variant === "segmented";
+  const list = () => (
+    <BaseTabs
+      orientation="horizontal"
+      accessibilityLabel={props.accessibilityLabel}
+      class={segmented() ? "flex-row self-center rounded-full bg-fill p-0.5" : "flex-row gap-0.5"}
+      indicatorClass={segmented() ? "inset-y-0.5 rounded-full bg-segment shadow-sm" : "inset-y-0 rounded-full bg-accent"}
+    >
+      <Each of={props.options} key={(o) => o.value}>
+        {(o) => (
+          <Tab
+            selected={props.value === o().value}
+            onPress={() => props.onChange(o().value)}
+            class={`flex-row items-center justify-center gap-1 rounded-full ${segmented() ? "h-7 px-4" : "h-7 px-2.5"} ${FOCUS} ${pressScale}`}
+          >
+            <Text
+              class="text-sm"
+              classList={{
+                "font-medium text-foreground": props.value === o().value,
+                "text-muted-foreground": props.value !== o().value,
+              }}
             >
-              <Text
-                class="text-sm"
-                classList={{
-                  "font-medium text-foreground": props.value === o().value,
-                  "text-muted-foreground": props.value !== o().value,
-                }}
-              >
-                {o().label}
-              </Text>
-              <If when={o().count !== undefined}>
-                <Text class="text-xs text-muted-foreground">{o().count}</Text>
-              </If>
-            </Tab>
-          )}
-        </Each>
-      </BaseTabs>
+              {o().label}
+            </Text>
+            <If when={o().count !== undefined}>
+              <Text class="text-xs text-muted-foreground">{o().count}</Text>
+            </If>
+          </Tab>
+        )}
+      </Each>
+    </BaseTabs>
+  );
+  return (
+    <View class="flex-row items-center gap-2">
+      {/* 筛选标签放不下时横向滚动（窗口最窄 360pt），不压到尾部操作上 */}
+      <If when={segmented()} else={<Scroll horizontal scrollbar={false} class="min-w-0 flex-1">{list()}</Scroll>}>
+        {list()}
+      </If>
       {props.trailing}
     </View>
   );
