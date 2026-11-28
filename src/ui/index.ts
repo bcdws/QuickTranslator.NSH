@@ -5,7 +5,7 @@ export { TextField, TextArea, Field } from "./TextField";
 export { Switch, Slider, Select, Segmented, Tabs, SideTabs, type SelectOption, type TabOption } from "./Controls";
 export { Menu, MenuItem, MenuSeparator } from "./Menu";
 export { Tip } from "./Tooltip";
-export { Surface, Badge, Separator, Empty, Spinner, Skeleton, Kbd, SectionTitle } from "./Surface";
+export { Surface, Badge, Separator, Empty, Spinner, ProgressBar, Skeleton, Kbd, SectionTitle } from "./Surface";
 export { createToaster, type Toaster, type ToastMessage } from "./Toast";
 export * as motion from "./motion";
 export { DragBar, ResizeEdges } from "./WindowChrome";

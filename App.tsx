@@ -19,7 +19,8 @@ import { capturePaused, setCapturePaused, setHelperCallbacks, watchHelperSetting
 import { extractSentence, type CaptureContext } from "./src/context";
 import { placePopup } from "./src/popupPlacement";
 import trayIcon from "./assets/app-32.png";
-import { checkForUpdatesNow, startUpdateChecks } from "./src/update";
+import { checkForUpdatesNow, isUpdateWindowOpen, setUpdateWindowOpen, startUpdateChecks } from "./src/update";
+import { UpdatePage, UPDATE_WINDOW_ID } from "./src/pages/UpdatePage";
 import { startAutoSync, syncConfigured, syncNow } from "./src/sync";
 
 // 窗口开闭（受控）：关闭只是隐藏，托盘菜单可再打开
@@ -200,6 +201,19 @@ function AppRoot() {
         minSize={{ width: 420, height: 480 }}
       >
         <ReviewPage />
+      </Window>
+      <Window
+        id={UPDATE_WINDOW_ID}
+        title="软件更新"
+        kind="dialog"
+        defaultPosition="center"
+        open={isUpdateWindowOpen()}
+        onOpenChange={(e) => setUpdateWindowOpen(e.open)}
+        closeOnEscape
+        defaultSize={{ width: 500, height: 460 }}
+        minSize={{ width: 420, height: 340 }}
+      >
+        <UpdatePage />
       </Window>
     </>
   );

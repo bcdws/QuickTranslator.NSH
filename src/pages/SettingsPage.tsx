@@ -609,6 +609,12 @@ function AboutSection() {
           />
         </View>
       </Field>
+      <Switch
+        testID="about-auto-update"
+        label="自动下载更新，退出时安装"
+        checked={settings().autoUpdate}
+        onChange={(v) => updateSettings((s) => ({ ...s, autoUpdate: v }))}
+      />
       <Field label="数据目录" description="设置、收藏、查词记录、AI 用量统计和导出的文件都保存在这里。">
         <View class="flex-row items-center gap-2">
           <Text class="flex-1 text-xs text-foreground font-mono" style={{ numberOfLines: 2 }}>

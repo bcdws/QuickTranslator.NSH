@@ -120,3 +120,15 @@ export function SectionTitle(props: { title: string; trailing?: JSX.Element }) {
     </View>
   );
 }
+
+/** 确定进度：0–100（下载等） */
+export function ProgressBar(props: { value: number; label: string }) {
+  return (
+    <Progress
+      value={props.value}
+      accessibilityLabel={props.label}
+      trackClass="h-1.5 rounded-full bg-input overflow-hidden"
+      indicatorClass="h-1.5 rounded-full bg-primary transition-all duration-180 ease-out motion-reduce:transition-none"
+    />
+  );
+}
