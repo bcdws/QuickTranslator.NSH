@@ -2,8 +2,8 @@
 // 按原版顺序一节接一节：GPT → 释义 → 例句 → 有道翻译 → 百度翻译（额外的免费源排在后面）。
 // 每节标题左边 2px 强调色竖条、13px 半粗小标题；内容字号跟随「弹框字号」档位（12/13/15/17），
 // 来源之间不再各占一张玻璃卡，也没有每源复制按钮——复制统一在标题栏。
-import { Text, View, type JSX } from "nsh";
-import { Icon } from "../ui";
+import { Text, View, signal, type JSX } from "nsh";
+import { Button, Icon } from "../ui";
 import type { Slot } from "../lookup";
 import { providerLabel, type ProviderId } from "../providers";
 import { errorText, type TextScale } from "./ResultCard";
@@ -218,8 +218,9 @@ export function PrimarySections(props: {
       .split("；")
       .map((x) => x.trim())
       .filter(Boolean);
-  /** 最多展示 6 条义项，避免 record 这类多义词刷屏 */
-  const MAX_MEANINGS = 6;
+  /** 默认最多展示 6 条义项，避免 record/deep 这类多义词刷屏；可展开看全部 */
+  const expanded = signal(false);
+  const MAX_MEANINGS = () => (expanded() ? 999 : 6);
   const baseGroups = () => {
     const out: { pos: string; senses: string[] }[] = [];
     for (const l of allLines()) {
@@ -231,7 +232,7 @@ export function PrimarySections(props: {
       }
       g.senses.push(...senses(l.text));
     }
-    let left = MAX_MEANINGS;
+    let left = MAX_MEANINGS();
     for (const g of out) {
       g.senses = g.senses.slice(0, Math.max(0, left));
       left -= g.senses.length;
@@ -242,10 +243,7 @@ export function PrimarySections(props: {
   /** 词典义项在前，AI 义项按词性并进同一组（同词性、去重、限量） */
   const groups = () => mergeSenses(baseGroups(), aiParsed().groups);
   const totalSenses = () => allLines().reduce((n, l) => n + senses(l.text).length, 0);
-  const moreLines = () => {
-    const shown = baseGroups().reduce((n, g) => n + g.senses.length, 0);
-    return Math.max(0, totalSenses() - shown);
-  };
+  const truncated = () => !expanded() && totalSenses() > MAX_MEANINGS();
   const examples = () => (primary()?.status === "ok" ? (primary()!.value?.examples ?? []) : []);
   const dict = () => primary()?.id === "dictcn";
   const machineText = () =>
@@ -294,9 +292,28 @@ export function PrimarySections(props: {
                   </View>
                 )}
               </Each>
-              <If when={moreLines()}>
-                <Text class="text-xs text-muted-foreground">还有 {moreLines()} 条释义</Text>
-              </If>
+              <View class="flex-row">
+                <If when={truncated()}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    testID="toggle-more-senses"
+                    class="self-start"
+                    label="展开全部释义"
+                    onPress={() => expanded.set(true)}
+                  />
+                </If>
+                <If when={expanded()}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    testID="collapse-senses"
+                    class="self-start"
+                    label="收起"
+                    onPress={() => expanded.set(false)}
+                  />
+                </If>
+              </View>
             </View>
           </If>
           <If when={!!groups().length && aiParsed().notes.length}>
