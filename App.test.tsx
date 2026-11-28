@@ -217,6 +217,28 @@ test("句子弹框：隐藏输入框，只显示译文", async () => {
   expect(app.value("id:popup-source")).toBe(null);
 });
 
+test("长文本弹框：不显示原文，只显示译文，收藏在标题栏", async () => {
+  const long = "The quick brown fox jumps over the lazy dog, and then it runs away.";
+  const app = await launch({
+    platform: "windows",
+    clipboard: long,
+    network: {
+      "GET *://api.mymemory.translated.net/get*": {
+        status: 200,
+        body: JSON.stringify({ responseData: { translatedText: "敏捷的棕色狐狸跳过了懒狗，然后跑开了。" } }),
+      },
+    },
+  });
+  await app.keyboard.press("alt+q");
+  await app.waitFor("id:section-sentence");
+  // 译文按字换行渲染成多段文字：拼起来比较
+  await app.waitUntil(() => app.texts().join("").includes("敏捷的棕色狐狸跳过了懒狗"));
+  expect(app.windowIds()).toContain("quick-lookup");
+  expect(app.texts().join("")).not.toContain("quick brown fox");
+  expect(app.value("id:popup-query")).toBe(null);
+  await app.waitFor("id:star-button");
+});
+
 test("翻译源：设置中关闭的源不查询、不显示", async () => {
   const app = await launch({
     platform: "windows",

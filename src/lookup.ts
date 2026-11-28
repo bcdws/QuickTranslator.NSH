@@ -7,6 +7,9 @@ import type { CaptureContext } from "./context";
 import { isSingleWord, splitLemma } from "./lemma";
 import { targetLanguage } from "./providers";
 
+/** 流式输出刷新界面的最短间隔（毫秒） */
+const STREAM_FLUSH_MS = 120;
+
 export interface Slot {
   id: ProviderId;
   status: "loading" | "ok" | "error";
@@ -69,6 +72,18 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
 
       if (p.stream) {
         let raw = "";
+        // 流式增量节流：最多每 STREAM_FLUSH_MS 刷新一次界面（模型一秒能推几十个小块，
+        // 每块都整段重渲染会让长译文反复重建大量文字节点，内存持续上涨）
+        let flushTimer: ReturnType<typeof setTimeout> | null = null;
+        const flush = () => {
+          flushTimer = null;
+          const body = shown(false);
+          patch(gen, p.id, (r) => ({ ...r, partial: body }));
+        };
+        const stopFlush = () => {
+          if (flushTimer) clearTimeout(flushTimer);
+          flushTimer = null;
+        };
         const shown = (completed: boolean): string => {
           if (!wantLemma) return raw;
           const split = splitLemma(raw, completed);
@@ -81,18 +96,21 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
             trimmed,
             (delta) => {
               raw += delta;
-              const body = shown(false);
-              patch(gen, p.id, (r) => ({ ...r, partial: body }));
+              if (!flushTimer) flushTimer = setTimeout(flush, STREAM_FLUSH_MS);
             },
             context,
             controller.signal
           )
           .then(() => {
+            stopFlush();
             const body = shown(true).trim();
             if (!body) throw new Error("no-entry");
             done({ lines: [{ text: body }] });
           })
-          .catch(fail);
+          .catch((e) => {
+            stopFlush();
+            fail(e);
+          });
       } else {
         p.run(trimmed).then(done).catch(fail);
       }
