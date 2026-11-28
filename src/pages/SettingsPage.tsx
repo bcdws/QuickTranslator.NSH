@@ -33,13 +33,14 @@ import {
   MOUSE_BUTTON_LABEL, dataDir, normalizeAppList, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
 import { launchAtLogin, setLaunchAtLogin } from "../launch";
 import { run } from "process";
-import { checkForUpdatesNow } from "../update";
+import { checkForUpdatesNow, updateState } from "../update";
+import { currentSettingsSection, setSettingsSection, type SettingsSection } from "../store/nav";
 import { syncConfigured, syncNow, syncStatus, testSyncTarget, type SyncStatus } from "../sync";
 import { providerLabel } from "../providers";
 
 const BUTTON_OPTIONS = (Object.keys(MOUSE_BUTTON_LABEL) as MouseButtonName[]).map((value) => ({ value, label: MOUSE_BUTTON_LABEL[value] }));
 
-type Section = "general" | "providers" | "ai" | "baidu" | "sync" | "about";
+type Section = SettingsSection;
 
 const SECTIONS: { value: Section; label: string; icon: "settings" | "sparkles" | "languages" | "info" | "listChecks" | "refresh" }[] = [
   { value: "general", label: "常规", icon: "settings" },
@@ -589,6 +590,44 @@ function SyncSection() {
   );
 }
 
+/** 检查更新的结果：不弹窗，显示在按钮下面 */
+function UpdateStatusLine() {
+  const line = (): { text: string; tone: "muted" | "success" | "destructive" | "primary" } | null => {
+    const s = updateState();
+    switch (s.phase) {
+      case "checking":
+        return { text: "正在检查更新…", tone: "muted" };
+      case "upToDate":
+        return { text: `已是最新版本（${formatTime(s.at)} 检查）`, tone: "success" };
+      case "error":
+        return { text: `${s.update ? "更新失败" : "检查更新失败"}：${s.message}`, tone: "destructive" };
+      case "available":
+        return { text: `发现新版本 ${s.update.version}`, tone: "primary" };
+      case "downloading":
+        return { text: `正在下载新版本 ${s.update.version}…`, tone: "primary" };
+      case "ready":
+        return { text: s.onQuit ? `新版本 ${s.update.version} 将在退出时安装` : `新版本 ${s.update.version} 已下载，等待安装`, tone: "primary" };
+      default:
+        return null;
+    }
+  };
+  const TONE = { muted: "text-muted-foreground", success: "text-success", destructive: "text-destructive", primary: "text-highlight" };
+  return (
+    <If when={line()}>
+      {(l) => (
+        <View class="flex-row items-center gap-2">
+          <Text testID="update-status" class={`text-xs ${TONE[l().tone]}`}>
+            {l().text}
+          </Text>
+          <If when={["available", "downloading", "ready"].includes(updateState().phase)}>
+            <Button size="sm" variant="ghost" label="查看" onPress={checkForUpdatesNow} />
+          </If>
+        </View>
+      )}
+    </If>
+  );
+}
+
 function AboutSection() {
   return (
     <View class="gap-5">
@@ -599,7 +638,15 @@ function AboutSection() {
       >
         <View class="flex-row items-center gap-3">
           <Text class="text-sm text-foreground font-mono">{appInfo().version ?? "开发版"}</Text>
-          <Button testID="check-update" size="sm" icon="refresh" label="检查更新" onPress={checkForUpdatesNow} />
+          <Button
+            testID="check-update"
+            size="sm"
+            icon="refresh"
+            label="检查更新"
+            loading={updateState().phase === "checking"}
+            disabled={updateState().phase === "checking"}
+            onPress={checkForUpdatesNow}
+          />
           <Button
             size="sm"
             variant="ghost"
@@ -608,6 +655,7 @@ function AboutSection() {
             onPress={() => void openUrl("https://github.com/bcdws/QuickTranslator.NSH/releases").catch(() => {})}
           />
         </View>
+        <UpdateStatusLine />
       </Field>
       <Switch
         testID="about-auto-update"
@@ -631,7 +679,7 @@ function AboutSection() {
 }
 
 export function SettingsPage() {
-  const section = signal<Section>("general");
+  const section = currentSettingsSection;
   const toaster = createToaster();
   const content = createMotion();
   effect(() => {
@@ -646,7 +694,7 @@ export function SettingsPage() {
           accessibilityLabel="设置分区"
           options={SECTIONS}
           value={section()}
-          onChange={(v) => section.set(v as Section)}
+          onChange={(v) => setSettingsSection(v as Section)}
         />
       </View>
       <Scroll class="flex-1">

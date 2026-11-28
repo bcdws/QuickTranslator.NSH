@@ -3,7 +3,16 @@
 import { effect, mount, signal, Clipboard } from "nsh";
 import { Window, Application, Menu, Tray, GlobalShortcut, type WindowRef } from "nsh/desktop";
 import { MainWindow } from "./src/pages/MainWindow";
-import { closeDetail, detailWord, isReviewOpen, mainTab, setReviewOpen } from "./src/store/nav";
+import {
+  closeDetail,
+  detailWord,
+  isReviewOpen,
+  isSettingsOpen,
+  mainTab,
+  openSettings,
+  setReviewOpen,
+  setSettingsOpen,
+} from "./src/store/nav";
 import { ReviewPage, REVIEW_WINDOW_ID } from "./src/pages/ReviewPage";
 import { startReviewReminders } from "./src/reminder";
 import { StarDetailPage } from "./src/pages/StarDetailPage";
@@ -26,7 +35,6 @@ import { startAutoSync, syncConfigured, syncNow } from "./src/sync";
 // 窗口开闭（受控）：关闭只是隐藏，托盘菜单可再打开
 // 启动时驻留托盘（旧版行为）；第一次运行时打开主窗口并提示用法
 const mainOpen = signal(false);
-const settingsOpen = signal(false);
 
 // 弹框宽度档位（旧版 PopupWidth 360–640，默认 420）
 const POPUP_WIDTH = { narrow: 360, normal: 420, wide: 560 } as const;
@@ -104,8 +112,11 @@ effect(() => {
       { label: "暂停取词", checked: paused, onSelect: () => setCapturePaused(!paused) },
       { label: "开机启动", checked: launchAtLogin(), onSelect: () => setLaunchAtLogin(!launchAtLogin()) },
       syncConfigured() && { label: "立即同步收藏", onSelect: () => void syncNow() },
-      { label: "检查更新", onSelect: () => checkForUpdatesNow() },
-      { label: "设置", onSelect: () => settingsOpen.set(true) },
+      { label: "检查更新", onSelect: () => {
+        openSettings("about");
+        checkForUpdatesNow();
+      } },
+      { label: "设置", onSelect: () => openSettings() },
       { type: "separator" },
       { label: "退出", onSelect: () => Application.quit() },
     ],
@@ -136,7 +147,7 @@ Menu.setApplicationMenu([
     submenu: [
       { label: "翻译剪贴板", shortcut: "alt+q", onSelect: openQuickLookup },
       { label: "复习", shortcut: "mod+r", onSelect: () => openReview() },
-      { label: "设置", shortcut: "mod+,", onSelect: () => settingsOpen.set(true) },
+      { label: "设置", shortcut: "mod+,", onSelect: () => openSettings() },
       { type: "separator" },
       { label: "退出", role: "quit" },
     ],
@@ -158,16 +169,16 @@ function AppRoot() {
         defaultSize={{ width: 460, height: 620 }}
         minSize={{ width: 360, height: 420 }}
       >
-        <MainWindow onOpenSettings={() => settingsOpen.set(true)} />
+        <MainWindow onOpenSettings={() => openSettings()} />
       </Window>
       <Window
         id="settings"
+        taskbar
         defaultPosition="center"
         restoreBounds
         title="设置"
-        kind="dialog"
-        open={settingsOpen()}
-        onOpenChange={(e) => settingsOpen.set(e.open)}
+        open={isSettingsOpen()}
+        onOpenChange={(e) => setSettingsOpen(e.open)}
         defaultSize={{ width: 640, height: 560 }}
         minSize={{ width: 520, height: 420 }}
       >
@@ -175,10 +186,10 @@ function AppRoot() {
       </Window>
       <Window
         id="star-detail"
+        taskbar
         defaultPosition="center"
         restoreBounds
         title="收藏详情"
-        kind="dialog"
         open={detailWord() !== null}
         onOpenChange={(e) => {
           if (!e.open) closeDetail();
@@ -191,6 +202,7 @@ function AppRoot() {
       </Window>
       <Window
         id={REVIEW_WINDOW_ID}
+        taskbar
         defaultPosition="center"
         restoreBounds
         title="复习"
@@ -204,8 +216,8 @@ function AppRoot() {
       </Window>
       <Window
         id={UPDATE_WINDOW_ID}
+        taskbar
         title="软件更新"
-        kind="dialog"
         defaultPosition="center"
         open={isUpdateWindowOpen()}
         onOpenChange={(e) => setUpdateWindowOpen(e.open)}

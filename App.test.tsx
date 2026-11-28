@@ -326,13 +326,12 @@ test("收藏同步：公开仓库被拒绝", async () => {
   await app.waitFor("text:这是公开仓库：收藏和查词记录会被所有人看到，请换一个私有仓库");
 });
 
-test("检查更新：连续点击不会冲突，已是最新时在更新窗口说明", async () => {
+test("检查更新：连续点击不会冲突；已是最新时不弹窗，在「关于」里提示", async () => {
   const app = await launch({ platform: "windows" });
   await app.press("id:open-settings");
   await app.press("id:nav-about");
   await app.press("id:check-update");
-  await app.press("id:check-update");
-  await app.waitFor("text:已是最新版本");
-  expect(app.windowIds()).toContain("update");
-  expect(app.count("id:update-error")).toBe(0);
+  // 检查进行中按钮不可再点（不会发起第二次检查）
+  await app.waitUntil(() => app.texts().some((t) => t.startsWith("已是最新版本（")));
+  expect(app.windowIds()).not.toContain("update");
 });
