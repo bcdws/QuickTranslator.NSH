@@ -32,6 +32,8 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
   const lemma = signal<string | null>(null);
   /** 第一个完成的非 AI 源（弹框只显示它，其余丢掉） */
   const primaryId = signal<ProviderId | null>(null);
+  /** 当前查询文本（primary 判断是否需要词典结果） */
+  const queried = signal("");
   let generation = 0;
   /** 进行中的 AI 请求：新查询或取消时中止，迟到的增量不再写回已关闭的窗口 */
   let inFlight: AbortController | null = null;
@@ -51,6 +53,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
     const wantLemma = isSingleWord(trimmed);
     lemma.set(null);
     primaryId.set(null);
+    queried.set(trimmed);
     const providers = activeProviders();
     slots.set(providers.map((p) => ({ id: p.id, status: "loading" as const })));
     let aiDone: Promise<void> = Promise.resolve();
@@ -100,8 +103,14 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
     slots: () => slots(),
     primary: () => {
       if (!options?.primaryOnly) return null;
+      const all = slots();
+      // 单词优先给词典结果（带词性/音标/例句）；短语和句子用最先返回的翻译源
+      if (isSingleWord(queried())) {
+        const dict = all.find((s) => (s.id === "dictcn" || s.id === "dictionary") && s.status === "ok");
+        if (dict) return dict;
+      }
       const id = primaryId();
-      return id ? (slots().find((s) => s.id === id) ?? null) : null;
+      return id ? (all.find((s) => s.id === id) ?? null) : null;
     },
     lemma: () => lemma(),
     run,
