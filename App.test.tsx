@@ -5,6 +5,13 @@
 // 目前仅验证主窗口流程；Alt+Q/托盘/全局快捷键是宿主桌面能力，无头桩不覆盖，待真机验证。
 import { expect, open, test } from "nsh/test";
 
+// 程序启动时驻留托盘：测试里像用户从托盘 / Dock 唤起一样显示主窗口
+async function launch(options: Parameters<typeof open>[1]): ReturnType<typeof open> {
+  const app = await open("./App.tsx", options);
+  await app.reopen();
+  return app;
+}
+
 const dictStub = {
   status: 200,
   headers: { "content-type": "text/html; charset=utf-8" },
@@ -16,7 +23,7 @@ const dictStub = {
 };
 
 test("主窗口查询与结果渲染", async () => {
-  const app = await open("./App.tsx", {
+  const app = await launch({
     platform: "windows",
     clipboard: "hello",
     network: {
@@ -61,7 +68,7 @@ test("主窗口查询与结果渲染", async () => {
 });
 
 test("填写百度 APP ID 与密钥后出现百度翻译结果", async () => {
-  const app = await open("./App.tsx", {
+  const app = await launch({
     platform: "windows",
     network: {
       "GET *://fanyi-api.baidu.com/api/trans/vip/translate*": {
@@ -83,7 +90,7 @@ test("填写百度 APP ID 与密钥后出现百度翻译结果", async () => {
 });
 
 test("收藏：星标切换、查询次数累计、常查提示", async () => {
-  const app = await open("./App.tsx", {
+  const app = await launch({
     platform: "windows",
     network: {
       "GET *://api.mymemory.translated.net/get?q=hello&langpair=en|zh-CN": {
@@ -106,7 +113,7 @@ test("收藏：星标切换、查询次数累计、常查提示", async () => {
 });
 
 test("收藏列表：出现收藏、删除后可撤销、标为已掌握", async () => {
-  const app = await open("./App.tsx", { platform: "windows" });
+  const app = await launch({ platform: "windows" });
   for (const word of ["apple", "banana"]) {
     await app.type("id:query-input", word);
     await app.press("id:query-button");
@@ -127,7 +134,7 @@ test("收藏列表：出现收藏、删除后可撤销、标为已掌握", async
 });
 
 test("收藏详情：从更多菜单打开，显示释义与查词历史", async () => {
-  const app = await open("./App.tsx", {
+  const app = await launch({
     platform: "windows",
     network: {
       "GET *://api.mymemory.translated.net/get*": { status: 200, body: JSON.stringify({ responseData: { translatedText: "苹果" } }) },
@@ -147,7 +154,7 @@ test("收藏详情：从更多菜单打开，显示释义与查词历史", async
 });
 
 test("复习：收藏后主窗口显示「复习 1」，空格显示释义，记得后本轮完成", async () => {
-  const app = await open("./App.tsx", { platform: "windows" });
+  const app = await launch({ platform: "windows" });
   await app.type("id:query-input", "hello");
   await app.press("id:query-button");
   await app.press("id:star-button");
@@ -167,7 +174,7 @@ test("复习：收藏后主窗口显示「复习 1」，空格显示释义，记
 const sse = (...chunks: object[]) => chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
 
 test("AI：流式回复第一行是原形，显示原形徽标；用量统计记录服务返回的 Token", async () => {
-  const app = await open("./App.tsx", {
+  const app = await launch({
     platform: "windows",
     network: {
       "POST https://ai.example.com/v1/chat/completions": {
@@ -198,7 +205,7 @@ test("AI：流式回复第一行是原形，显示原形徽标；用量统计记
 });
 
 test("划词弹框：Alt+Q 翻译剪贴板，原文显示在可编辑框中", async () => {
-  const app = await open("./App.tsx", { platform: "windows", clipboard: "take into account the cost" });
+  const app = await launch({ platform: "windows", clipboard: "take into account the cost" });
   await app.keyboard.press("alt+q");
   await app.waitFor("id:popup-source");
   expect(app.windowIds()).toContain("quick-lookup");

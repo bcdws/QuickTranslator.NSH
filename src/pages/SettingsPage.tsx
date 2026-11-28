@@ -21,19 +21,13 @@ import {
 } from "../ui";
 import { parseExtraParams } from "../ai";
 import { clearUsage, usageFilePath, usageSummary, PURPOSE_LABEL, type AiPurpose, type TokenUsage } from "../store/usage";
-import { formatTime } from "../export";
+import { formatTime, openFolder } from "../export";
 import { THEME_OPTIONS } from "../theme";
-import { DEFAULT_AI_PROMPT, normalizeAppList, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
+import { DEFAULT_AI_PROMPT, MOUSE_BUTTON_LABEL, dataDir, normalizeAppList, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
 import { launchAtLogin, setLaunchAtLogin } from "../launch";
 import { run } from "process";
 
-const BUTTON_OPTIONS: { value: MouseButtonName; label: string }[] = [
-  { value: "left", label: "左键" },
-  { value: "right", label: "右键" },
-  { value: "middle", label: "中键" },
-  { value: "x1", label: "侧键 1" },
-  { value: "x2", label: "侧键 2" },
-];
+const BUTTON_OPTIONS = (Object.keys(MOUSE_BUTTON_LABEL) as MouseButtonName[]).map((value) => ({ value, label: MOUSE_BUTTON_LABEL[value] }));
 
 type Section = "general" | "ai" | "baidu" | "about";
 
@@ -426,6 +420,14 @@ function AboutSection() {
       <SectionTitle title="关于" />
       <Field label="版本">
         <Text class="text-sm text-foreground font-mono">{appInfo().version ?? "开发版"}</Text>
+      </Field>
+      <Field label="数据目录" description="设置、收藏、查词记录、AI 用量统计和导出的文件都保存在这里。">
+        <View class="flex-row items-center gap-2">
+          <Text class="flex-1 text-xs text-foreground font-mono" style={{ numberOfLines: 2 }}>
+            {dataDir()}
+          </Text>
+          <Button size="sm" icon="folderOpen" label="打开" disabled={!dataDir()} onPress={() => openFolder(dataDir())} />
+        </View>
       </Field>
       <Text class="text-xs text-muted-foreground">
         Quick Translator：选中文字长按鼠标键即可查词翻译。设置与数据保存在本机的应用数据目录中。

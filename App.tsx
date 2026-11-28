@@ -9,7 +9,7 @@ import { startReviewReminders } from "./src/reminder";
 import { StarDetailPage } from "./src/pages/StarDetailPage";
 import { PopupPage, POPUP_ID } from "./src/pages/PopupPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
-import { loadSettings, settings } from "./src/settings";
+import { isFirstRun, loadSettings, settings } from "./src/settings";
 import { openIfLink } from "./src/links";
 import { launchAtLogin, setLaunchAtLogin } from "./src/launch";
 import { watchTheme } from "./src/theme";
@@ -20,7 +20,8 @@ import { extractSentence, type CaptureContext } from "./src/context";
 import { placePopup } from "./src/popupPlacement";
 
 // 窗口开闭（受控）：关闭只是隐藏，托盘菜单可再打开
-const mainOpen = signal(true);
+// 启动时驻留托盘（旧版行为）；第一次运行时打开主窗口并提示用法
+const mainOpen = signal(false);
 const settingsOpen = signal(false);
 
 // 弹框宽度档位（旧版 PopupWidth 360–640，默认 420）
@@ -176,6 +177,8 @@ setHelperCallbacks({
 });
 // 单实例（nsh.json singleInstance）：二次启动唤起已有实例的主窗口
 Application.on("secondInstance", () => showMain());
+// 系统要求显示程序（macOS 点 Dock 图标等）
+Application.on("reopen", () => showMain());
 
 Application.on("quit", () => flushLibrary());
 
@@ -183,5 +186,6 @@ Promise.all([loadSettings(), loadLibrary(), loadUsage()]).finally(() => {
   watchTheme();
   watchHelperSettings();
   startReviewReminders(openReview);
+  if (isFirstRun()) mainOpen.set(true);
   mount(AppRoot);
 });
