@@ -77,7 +77,28 @@ test("AI 义项与词典义项重复时不再追加（深处/深渊/深刻的/�
     { maxPerGroup: 7, maxExtraPerGroup: 3 }
   );
   expect(merged).toEqual([
-    { pos: "n", senses: ["海，海渊，大洋", "深处，深渊", "深度", "正当中", "深水处"] },
+    { pos: "n", senses: ["海，海渊，大洋", "深处，深渊", "深度", "正当中"] },
     { pos: "adj", senses: ["深的，有…深的", "深刻的，深奥的", "深沉的"] },
+  ]);
+});
+
+test("近义义项不再追加（深入地/深深地、深海/海，海渊，大洋），真正新的仍保留（难懂的）", () => {
+  const merged = mergeSenses(
+    [
+      { pos: "adv", senses: ["迟，晚", "深深地", "在深处，至深处", "在内心深处，在心底"] },
+      { pos: "n", senses: ["海，海渊，大洋", "深处，深渊", "深度", "正当中"] },
+      { pos: "adj", senses: ["深的，有…深的", "深刻的，深奥的", "深沉的"] },
+    ],
+    [
+      { pos: "adv", senses: ["深入地"] },
+      { pos: "n", senses: ["深海"] },
+      { pos: "adj", senses: ["难懂的"] },
+    ],
+    { maxPerGroup: 7, maxExtraPerGroup: 3 }
+  );
+  expect(merged).toEqual([
+    { pos: "adv", senses: ["迟，晚", "深深地", "在深处，至深处", "在内心深处，在心底"] },
+    { pos: "n", senses: ["海，海渊，大洋", "深处，深渊", "深度", "正当中"] },
+    { pos: "adj", senses: ["深的，有…深的", "深刻的，深奥的", "深沉的", "难懂的"] },
   ]);
 });
