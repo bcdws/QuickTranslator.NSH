@@ -188,7 +188,7 @@ export function bodyFontSize(scale: TextScale): number {
   return FONT[scale];
 }
 
-export type ResultMode = "translation" | "ai";
+export type ResultMode = "translation" | "ai" | "sentence";
 
 /**
  * 弹框结果：普通翻译与 AI 左右并排对比。
@@ -248,6 +248,12 @@ export function PrimarySections(props: {
     return a.status === "ok" ? textOf(a) : "";
   };
   const ordinary = () => props.slots.filter((s) => s.id !== "ai");
+  /** 句子：模型译文优先，模型没配/失败时退回最先返回的机翻；只显示一块「翻译」 */
+  const machine = () => ordinary().find((s) => s.status === "ok" && !hiddenError(s)) ?? null;
+  const sentenceText = () => aiText() || textOf(machine() ?? undefined);
+  const sentenceBusy = () =>
+    (ai()?.status === "loading" && !aiText()) ||
+    (!aiText() && ordinary().some((s) => s.status === "loading"));
   const settled = () => ordinary().length > 0 && ordinary().every((s) => s.status !== "loading");
   const empty = () => props.mode === "translation" && !primary();
 
@@ -303,6 +309,21 @@ export function PrimarySections(props: {
             {settled() ? "没有查到结果" : "查询中…"}
           </Text>
         </If>
+      </If>
+
+      <If when={props.mode === "sentence"}>
+        <Section title="翻译" testID="section-sentence" loading={sentenceBusy()}>
+          <If when={sentenceText()}>
+            <Text class="text-foreground" style={body()}>
+              {sentenceText()}
+            </Text>
+          </If>
+          <If when={!sentenceText() && !sentenceBusy()}>
+            <Text class="text-muted-foreground" style={body()}>
+              没有查到结果
+            </Text>
+          </If>
+        </Section>
       </If>
 
       <If when={props.mode === "ai"}>
