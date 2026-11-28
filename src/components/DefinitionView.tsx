@@ -196,16 +196,27 @@ export function bodyFontSize(scale: TextScale): number {
   return FONT[scale];
 }
 
+export type ResultTab = "translation" | "ai";
+
 /**
- * 弹框：普通源只保留最快完成的一个，整块显示（翻译/释义 + 例句），其余丢掉；再显示一个 AI 回答。
- * 注意：props 里的值是响应式 getter，组件体只执行一次，所以全部用函数在 JSX 里现取。
+ * 弹框结果：左右两个页签（普通翻译 / AI），点哪个看哪个。
+ * 普通翻译只保留一个供应商——单词优先词典（带词性、可显示例句），短语/句子用最先返回的翻译源。
+ * props 是响应式 getter，组件体只执行一次，所以全部用函数在 JSX 里现取。
  */
-export function PrimarySections(props: { primary: Slot | null; ai: Slot | null; slots: Slot[]; scale?: TextScale }) {
+export function PrimarySections(props: {
+  primary: Slot | null;
+  ai: Slot | null;
+  slots: Slot[];
+  tab: ResultTab;
+  showExamples: boolean;
+  scale?: TextScale;
+}) {
   const px = FONT[props.scale ?? "md"];
   const body = () => ({ fontSize: px, lineHeight: lineOf(px) });
   const usable = (s: Slot | null) => (s && !hiddenError(s) ? s : null);
   const primary = () => usable(props.primary);
   const ai = () => usable(props.ai);
+  const translation = () => props.tab === "translation";
   const lines = () => valueLines(primary() ?? undefined);
   const examples = () => (primary()?.status === "ok" ? (primary()!.value?.examples ?? []) : []);
   const dict = () => primary()?.id === "dictcn" || primary()?.id === "dictionary";
@@ -217,55 +228,62 @@ export function PrimarySections(props: { primary: Slot | null; ai: Slot | null; 
   };
   const ordinary = () => props.slots.filter((s) => s.id !== "ai");
   const settled = () => ordinary().length > 0 && ordinary().every((s) => s.status !== "loading");
-  const empty = () => !primary() && !ai();
+  const empty = () => translation() && !primary() && (ai() === null || props.tab === "translation");
 
   return (
     <View>
-      <If when={primary()}>
-        <Section
-          title={dict() ? "释义" : "翻译"}
-          testID="section-primary"
-          loading={primary()?.status === "loading"}
-        >
-          <View class="gap-0.5">
-            <Each of={lines()} key={(l) => `${l.pos ?? ""}|${l.text}`}>
-              {(line) => (
-                <Text class="text-foreground" style={body()}>
-                  <If when={line().pos}>
-                    <Text class="text-muted-foreground">{line().pos} </Text>
-                  </If>
-                  {line().text}
-                </Text>
-              )}
-            </Each>
-          </View>
-          <If when={examples().length}>
-            <View class="mt-2 gap-1">
-              <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 16 }}>
-                例句
-              </Text>
-              <Each of={examples().slice(0, 3)} key={(ex) => ex.en}>
-                {(ex) => (
-                  <View class="gap-0.5">
-                    <Text class="text-foreground" style={body()}>
-                      {ex().en}
-                    </Text>
-                    <Each of={ex().zh}>
-                      {(z) => (
-                        <Text class="text-muted-foreground" style={body()}>
-                          {z()}
-                        </Text>
-                      )}
-                    </Each>
-                  </View>
+      <If when={translation()}>
+        <If when={primary()}>
+          <Section
+            title={dict() ? "释义" : "翻译"}
+            testID="section-primary"
+            loading={primary()?.status === "loading"}
+          >
+            <View class="gap-0.5">
+              <Each of={lines()} key={(l) => `${l.pos ?? ""}|${l.text}`}>
+                {(line) => (
+                  <Text class="text-foreground" style={body()}>
+                    <If when={line().pos}>
+                      <Text class="text-muted-foreground">{line().pos} </Text>
+                    </If>
+                    {line().text}
+                  </Text>
                 )}
               </Each>
             </View>
-          </If>
-        </Section>
+            <If when={props.showExamples && examples().length}>
+              <View class="mt-2 gap-1">
+                <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 16 }}>
+                  例句
+                </Text>
+                <Each of={examples().slice(0, 3)} key={(ex) => ex.en}>
+                  {(ex) => (
+                    <View class="gap-0.5">
+                      <Text class="text-foreground" style={body()}>
+                        {ex().en}
+                      </Text>
+                      <Each of={ex().zh}>
+                        {(z) => (
+                          <Text class="text-muted-foreground" style={body()}>
+                            {z()}
+                          </Text>
+                        )}
+                      </Each>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </If>
+          </Section>
+        </If>
+        <If when={empty()}>
+          <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 20 }}>
+            {settled() ? "没有查到结果" : "查询中…"}
+          </Text>
+        </If>
       </If>
 
-      <If when={ai()}>
+      <If when={!translation()}>
         <Section title="AI" testID="section-ai" loading={ai()?.status === "loading" && !aiText()}>
           <If when={aiText()}>
             <Text class="text-foreground" style={body()}>
@@ -278,12 +296,6 @@ export function PrimarySections(props: { primary: Slot | null; ai: Slot | null; 
             </Text>
           </If>
         </Section>
-      </If>
-
-      <If when={empty()}>
-        <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 20 }}>
-          {settled() ? "没有查到结果" : "查询中…"}
-        </Text>
       </If>
     </View>
   );
