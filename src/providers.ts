@@ -122,8 +122,10 @@ const youdao: Provider = {
 };
 
 // 3) dict.cn 刮削源：没有官方 API，下载 https://dict.cn/search?q=<word> 的整页 HTML，
-//    用正则抠出音标/发音/中文释义/英英/例句/近义词。移植自旧版
+//    用正则抠出音标/发音/中文释义/例句/近义词。移植自旧版
 //    DC.Translator.Core/TransApi/DictApi.cs + WordDefinition.cs（正则逐条对应）。
+//    旧版只展示中文释义（DetailMeanings）与例句，不展示英英释义（EnMeanings）——
+//    check 这类词的英英一屏几十条，弹框里显得「数据太多」，这里保持一致。
 //    隐患（旧版一直存在）：依赖 dict.cn 页面 HTML 结构，网站改版会失效，需跟着修。
 const DICT_CN_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36";
@@ -193,12 +195,8 @@ const dictcn: Provider = {
       }
     }
 
-    // —— 英英释义（对应 ParseEnMeaning）——
-    const en = parseGroupedMeanings(
-      match1(html, /<div class="layout en">([\s\S]*?)<\/div>/),
-      /<li>([\s\S]*?)<\/li>/g
-    );
-    for (const l of en) lines.push({ pos: l.pos ? `${l.pos}·英英` : "英英", text: l.text });
+    // —— 英英释义（ParseEnMeaning）不再展示：旧版解析了但界面从不显示，
+    //    且长词的英英一屏几十条，是弹框「数据太多」的主要来源。
 
     // —— 例句（对应 ParseExamples）：<b>英文例句</b> … <ol>…<li>中文翻译</li>…</ol> ——
     const examples: { en: string; zh: string[] }[] = [];
