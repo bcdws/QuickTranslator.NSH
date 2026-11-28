@@ -39,6 +39,8 @@ function openQuickLookupWith(info: CapturedInfo | null) {
   Clipboard.readText()
     .then(async (text) => {
       const trimmed = text.trim();
+      // 取词复制的内容读到后，把用户原来的剪贴板文本放回去
+      if (info?.previous !== undefined && info.previous !== text) Clipboard.writeText(info.previous).catch(() => {});
       if (!trimmed) return;
       // 取到的是网址或文件路径：直接打开，不翻译（设置「打开网址和路径」）
       if (info && settings().openLinks && (await openIfLink(trimmed))) return;
