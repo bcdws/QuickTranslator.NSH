@@ -1,0 +1,119 @@
+# 发布：推送 v* 标签（如 v2.1.0）→ Windows 上打包 → 生成并签名更新清单 → 创建 GitHub Release。
+# 程序内的「检查更新」读取最新 Release 的 latest.json（nsh.json "updater.github"），用 updater.publicKey 验签。
+#
+# 需要的仓库密钥：UPDATE_SIGNING_KEY = keys/update.secret 的内容（nsh keygen 生成，私钥不入库）。
+# 手动运行（workflow_dispatch）只打包并上传构建产物，不发布 Release，用来检查流水线。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "试打包的版本号（不发布 Release）"
+        required: false
+        default: "0.0.0-dev"
+
+permissions:
+  contents: write
+
+env:
+  NSH_VERSION: v0.7.2
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 版本号
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") { $v = "${{ github.ref_name }}".TrimStart("v") } else { $v = "${{ inputs.version }}" }
+          if ($v -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$') { throw "版本号不是 semver：$v" }
+          # 写入 nsh.json 的 version（只替换第一处，保留文件其余格式）
+          $json = Get-Content nsh.json -Raw
+          $json = ([regex]'"version":\s*"[^"]*"').Replace($json, "`"version`": `"$v`"", 1)
+          Set-Content nsh.json $json -NoNewline -Encoding utf8
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: 安装 NSH
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\nsh\bin" >> $env:GITHUB_PATH
+
+      - name: 编译取词 helper（系统自带 csc）
+        shell: pwsh
+        run: |
+          $gac = "C:\Windows\Microsoft.NET\assembly\GAC_MSIL"
+          & C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /out:helper\helper.exe helper\Helper.cs `
+            /r:"$gac\UIAutomationClient\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationClient.dll" `
+            /r:"$gac\UIAutomationTypes\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationTypes.dll"
+          if ($LASTEXITCODE -ne 0) { throw "helper 编译失败" }
+
+      - name: 检查与测试
+        shell: pwsh
+        run: |
+          nsh check
+          nsh test
+
+      - name: 安装 Inno Setup（生成安装器）
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: 打包
+        shell: pwsh
+        run: nsh package App.tsx --target windows -o dist
+
+      - name: 更新说明
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $prev = git describe --tags --abbrev=0 "HEAD^" 2>$null
+          $range = if ($prev) { "$prev..HEAD" } else { "HEAD" }
+          $log = git log $range --no-merges --pretty=format:"- %s"
+          "Quick Translator $v`n`n$($log -join "`n")" | Set-Content dist\notes.md -Encoding utf8
+
+      - name: 生成并签名更新清单
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if (-not $env:UPDATE_SIGNING_KEY) { throw "缺少仓库密钥 UPDATE_SIGNING_KEY" }
+          $key = Join-Path $env:RUNNER_TEMP "update.secret"
+          [IO.File]::WriteAllText($key, $env:UPDATE_SIGNING_KEY.Trim())
+          $zip = Get-ChildItem dist -Filter "quick-translator-*-windows-x86_64.zip" | Select-Object -First 1
+          nsh update-manifest $zip.FullName --notes dist\notes.md --key $key -o dist
+          Remove-Item $key
+
+      - name: 整理发布文件
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          New-Item -ItemType Directory release | Out-Null
+          Copy-Item dist\quick-translator-*-windows-x86_64.zip release\
+          Copy-Item dist\latest.json*, dist\notes.md release\ -ErrorAction SilentlyContinue
+          $setup = Get-ChildItem dist -Filter *.exe | Where-Object { $_.Name -ne "quick-translator.exe" } | Select-Object -First 1
+          if ($setup) { Copy-Item $setup.FullName "release\QuickTranslator-Setup-$v.exe" }
+          Get-ChildItem release
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: quick-translator-${{ steps.ver.outputs.version }}
+          path: release/
+
+      - name: 创建 Release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" (Get-ChildItem release -File | ForEach-Object FullName) `
+            --title "Quick Translator ${{ steps.ver.outputs.version }}" --notes-file release\notes.md

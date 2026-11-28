@@ -3,6 +3,10 @@
   "id": "com.dc.quicktranslator",
   "version": "2.0.0",
   "icon": "assets/app-128.png",
+  "updater": {
+    "github": "bcdws/QuickTranslator.NSH",
+    "publicKey": "fFjmZt64pAmbppFWptVs1C4zM0zqI1XrcVDHIkE+4Sw="
+  },
   "singleInstance": true,
   "capabilities": {
     "application": true,
