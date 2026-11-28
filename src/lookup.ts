@@ -9,6 +9,8 @@ export interface Slot {
   status: "loading" | "ok" | "error";
   value?: ProviderResult;
   error?: string;
+  /** 流式源（AI）：已到达的增量文本（value 在流结束后才有完整结果） */
+  partial?: string;
 }
 
 export interface Lookup {
@@ -24,17 +26,26 @@ export function createLookup(initialText?: string): Lookup {
     if (!trimmed) return;
     slots.set(providers.map((p) => ({ id: p.id, status: "loading" as const })));
     for (const p of providers) {
-      p.run(trimmed)
-        .then((value) =>
-          slots.update((rs) => rs.map((r) => (r.id === p.id ? { ...r, status: "ok" as const, value } : r)))
-        )
-        .catch((e: unknown) =>
-          slots.update((rs) =>
-            rs.map((r) =>
-              r.id === p.id ? { ...r, status: "error" as const, error: String((e as Error)?.message ?? e) } : r
-            )
+      const done = (value: ProviderResult) =>
+        slots.update((rs) => rs.map((r) => (r.id === p.id ? { ...r, status: "ok" as const, value } : r)));
+      const fail = (e: unknown) =>
+        slots.update((rs) =>
+          rs.map((r) =>
+            r.id === p.id ? { ...r, status: "error" as const, error: String((e as Error)?.message ?? e) } : r
           )
         );
+      if (p.stream) {
+        // 流式源：增量先落到 partial（弹窗实时出字），流结束再落完整 value
+        p.stream(trimmed, (delta) =>
+          slots.update((rs) =>
+            rs.map((r) => (r.id === p.id ? { ...r, partial: (r.partial ?? "") + delta } : r))
+          )
+        )
+          .then(done)
+          .catch(fail);
+      } else {
+        p.run(trimmed).then(done).catch(fail);
+      }
     }
   }
 

@@ -66,7 +66,13 @@ export function ResultCard(props: { slot: Slot; compact?: boolean }) {
       </View>
 
       <If when={props.slot.status === "loading"}>
-        <Text style={{ color: token("muted"), fontSize: 13 }}>查询中…</Text>
+        <If when={props.slot.partial}>
+          {/* 流式源（AI）：增量文本实时显示 */}
+          <Text style={{ color: token("fg"), fontSize: props.compact ? 14 : 15 }}>{props.slot.partial}</Text>
+        </If>
+        <If when={!props.slot.partial}>
+          <Text style={{ color: token("muted"), fontSize: 13 }}>查询中…</Text>
+        </If>
       </If>
 
       <If when={props.slot.status === "error"}>

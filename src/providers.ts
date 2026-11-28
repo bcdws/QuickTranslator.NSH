@@ -3,7 +3,7 @@
 // 每个 Provider 把查询文本转成统一的展示模型（音标 + 释义行 + 可选发音 URL + 例句/近义词）。
 // TODO 需要百度的 appKey/appSecret 时走自建 Worker（Backend/translator，直接复用不改）。
 
-export type ProviderId = "dictionary" | "mymemory" | "dictcn";
+export type ProviderId = "dictionary" | "mymemory" | "dictcn" | "ai";
 
 export interface ProviderResult {
   phonetic?: string;
@@ -17,6 +17,8 @@ export interface Provider {
   id: ProviderId;
   label: string;
   run(text: string): Promise<ProviderResult>;
+  /** 流式源（AI）：增量文本通过 onDelta 交付；返回 Promise 表示流结束。未实现的源 undefined */
+  stream?(text: string, onDelta: (delta: string) => void): Promise<ProviderResult>;
 }
 
 // 单词/短语（允许字母、空格、连字符、撇号）；长句走机器翻译源
@@ -169,6 +171,83 @@ const dictcn: Provider = {
   },
 };
 
+// 4) AI：OpenAI 兼容 chat/completions 流式（设置里配地址/key/模型，对应旧版 ChatGptService.cs）
+// network.hosts 需放行 "*"：端点由用户运行时配置，打包前无法枚举
+const ai: Provider = {
+  id: "ai",
+  label: "AI",
+  async run(text) {
+    // 非流式兜底：走同一请求收完整文本（不支持读流的实现路径）
+    return this.stream!(text, () => {});
+  },
+  async stream(text, onDelta) {
+    const { settings } = await import("./settings");
+    const { endpoint, apiKey, model, prompt } = settings().ai;
+    if (!endpoint) throw new Error("ai-not-configured");
+    const url = endpoint.replace(/\/+$/, "") + "/chat/completions";
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: "system", content: prompt },
+          { role: "user", content: text },
+        ],
+        stream: true,
+        temperature: 0.3, // 旧版 ChatGptService.cs：查词固定 0.3
+      }),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new Error(`HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
+    }
+    if (!res.body) throw new Error("no-body");
+
+    // SSE 解析（对应旧版 ChatGptService.ParseSseLine：data: 前缀、[DONE] 结束、choices[0].delta.content）
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let full = "";
+    let streamError: string | undefined;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (payload === "[DONE]") continue;
+        try {
+          const chunk = JSON.parse(payload);
+          if (chunk.error) {
+            streamError = chunk.error.message ?? String(chunk.error);
+            continue;
+          }
+          const delta = chunk.choices?.[0]?.delta?.content;
+          if (typeof delta === "string" && delta) {
+            full += delta;
+            onDelta(delta);
+          }
+        } catch {
+          // 不完整或非 JSON 行：忽略（SSE 允许注释/空行）
+        }
+      }
+    }
+    if (streamError) throw new Error(streamError);
+    if (!full.trim()) throw new Error("no-entry");
+    // AI 结果没有词性/例句结构：整体作为一条释义行展示
+    return { lines: [{ text: full.trim() }] };
+  },
+};
+
 // 当前启用的翻译源（dict.cn 放最前：单词查询内容最全；长句时它快速抛 not-a-word 落到机翻）
 // nsh.json 的 network.hosts 已放行：dict.cn、audio.dict.cn、dict.youdao.com（发音兜底）等本文件用到的域
-export const providers: Provider[] = [dictcn, dictionary, mymemory];
+// AI 放最后（流式，配置了端点才有内容，未配置时报 ai-not-configured）
+export const providers: Provider[] = [dictcn, dictionary, mymemory, ai];
