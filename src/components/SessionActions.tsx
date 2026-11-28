@@ -65,15 +65,24 @@ export function CopyButton(props: { session: LookupSession; size?: "sm" | "md" }
 
 /** 标题栏的发音（原版 Definition.xaml 只有一个发音按钮）：有道美式音频，失败退回结果源音源。 */
 export function PronounceButton(props: { session: LookupSession; size?: "sm" | "md" }) {
+  const failed = signal(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const press = async () => {
+    const ok = await props.session.pronounce();
+    if (ok) return;
+    failed.set(true);
+    clearTimeout(timer);
+    timer = setTimeout(() => failed.set(false), 2000);
+  };
   return (
     <IconButton
       testID="pronounce-button"
       size={props.size ?? "sm"}
       icon="volume"
-      label="发音"
-      tone="muted"
+      label={failed() ? "发音加载失败，请检查网络" : "发音"}
+      tone={failed() ? "destructive" : "muted"}
       disabled={!props.session.query()}
-      onPress={() => void props.session.pronounce()}
+      onPress={() => void press()}
     />
   );
 }
