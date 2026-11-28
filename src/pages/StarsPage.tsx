@@ -25,6 +25,7 @@ import {
   frequentUnstarred,
   keyOf,
   libraryLoaded,
+  libraryLoadError,
   allLookups,
   masteryOfStar,
   removeStars,
@@ -261,6 +262,15 @@ export function StarsPage() {
             onSubmit={(t) => t.trim() && lookupInMain(t.trim())}
             placeholder="搜索，Enter 查词"
           />
+        </View>
+      </If>
+
+      {/* 读词库失败：提示本次改动不会保存（不覆盖磁盘上的词库） */}
+      <If when={libraryLoadError()}>
+        <View class="mx-3 mt-2 rounded-(--radius) border border-destructive/40 bg-destructive/10 px-3 py-2">
+          <Text testID="library-load-error" class="text-xs text-destructive">
+            {libraryLoadError()}
+          </Text>
         </View>
       </If>
 

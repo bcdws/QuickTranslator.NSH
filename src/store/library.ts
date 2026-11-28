@@ -1,6 +1,8 @@
 // 本地词库：收藏、查词记录、复习进度与每日复习次数，保存在 ${dataDir}/library.json。
 // 旧版这些数据在 Cloudflare Worker（words / lookups / reviews / review_days 表）并同步到本地 stars-sync.json；
 // NSH 版只保留本地存储：单词不区分大小写（键为小写），同一个词再次收藏时保留最新的上下文。
+// 读失败（权限/被占用/IO）时绝不写盘：宁可这次的新收藏不保存，也不能拿空词库覆盖用户已有的收藏。
+// 文件损坏时保留原文，第一次写盘前先备份成 library.json.bak。
 // 信号私有，页面通过下面导出的函数读写（Coding Guides「State ownership」）。
 import { signal } from "nsh";
 import process from "process";
@@ -63,6 +65,13 @@ const MAX_LOOKUPS = 20000;
 
 const data = signal<LibraryData>(EMPTY);
 const loaded = signal(false);
+/** 最近一次读词库失败的原因（收藏页顶部提示；此时不会写盘，避免覆盖磁盘上的词库） */
+export const libraryLoadError = signal("");
+
+/** 内存里的词库是否可信：成功读过磁盘或确认本来没有文件。读失败时为 false */
+let trusted = false;
+/** 读到但解析失败的原文件内容：第一次写盘前先备份成 library.json.bak */
+let corruptText: string | null = null;
 
 export const keyOf = (word: string) => word.trim().toLowerCase();
 
@@ -126,7 +135,14 @@ function scheduleSave() {
 async function flush(): Promise<void> {
   const path = libraryPath();
   if (!path) return;
+  // 读失败过：这次运行不知道磁盘上有什么，写下去就是整份覆盖——跳过，等下次能读时再说
+  if (!trusted && corruptText === null) return;
+  const backup = corruptText;
   await mkdir(dirname(path), { recursive: true });
+  if (backup !== null) {
+    await writeFile(`${path}.bak`, backup).catch(() => {});
+    if (corruptText === backup) corruptText = null;
+  }
   await writeFile(path, JSON.stringify(data()));
 }
 
@@ -159,21 +175,51 @@ export function applySyncedLibrary(next: LibraryData): void {
   scheduleSave();
 }
 
+const errorCode = (e: unknown) => (e as { code?: unknown } | null)?.code;
+/** 文件不存在：优先看 code；有些运行环境/测试替身只保留 message，补一个兜底 */
+const isNotFound = (e: unknown) => {
+  if (errorCode(e) === "ENOENT") return true;
+  return /ENOENT|no such file/i.test(String((e as Error)?.message ?? e));
+};
+
 export async function loadLibrary(): Promise<void> {
   const path = libraryPath();
+  if (!path) {
+    loaded.set(true);
+    return;
+  }
+  let text: string;
   try {
-    if (path) {
-      const raw = JSON.parse(await readFile(path, "utf8")) as Partial<LibraryData>;
-      data.set({
-        version: 1,
-        stars: Array.isArray(raw.stars) ? raw.stars.filter((s) => s && typeof s.word === "string") : [],
-        lookups: Array.isArray(raw.lookups) ? raw.lookups.filter((l) => l && typeof l.word === "string") : [],
-        reviewDays: typeof raw.reviewDays === "object" && raw.reviewDays ? raw.reviewDays : {},
-        deleted: typeof raw.deleted === "object" && raw.deleted ? raw.deleted : {},
-      });
+    text = await readFile(path, "utf8");
+  } catch (e) {
+    loaded.set(true);
+    if (isNotFound(e)) {
+      // 第一次运行：本来就没有文件，之后可以正常写
+      trusted = true;
+      return;
     }
-  } catch {
-    // 第一次运行或文件损坏：空词库
+    const msg = `读取词库失败：${String((e as Error)?.message ?? e)}；本次改动不会保存`;
+    libraryLoadError.set(msg);
+    console.log(`[library] ${msg}`);
+    return;
+  }
+  try {
+    const raw = JSON.parse(text) as Partial<LibraryData>;
+    data.set({
+      version: 1,
+      stars: Array.isArray(raw.stars) ? raw.stars.filter((s) => s && typeof s.word === "string") : [],
+      lookups: Array.isArray(raw.lookups) ? raw.lookups.filter((l) => l && typeof l.word === "string") : [],
+      reviewDays: typeof raw.reviewDays === "object" && raw.reviewDays ? raw.reviewDays : {},
+      deleted: typeof raw.deleted === "object" && raw.deleted ? raw.deleted : {},
+    });
+    trusted = true;
+    libraryLoadError.set("");
+  } catch (e) {
+    // 文件损坏：本次按空词库运行，但保留原文件（第一次写盘前先备份成 library.json.bak）
+    corruptText = text;
+    const msg = `词库文件损坏：${String((e as Error)?.message ?? e)}`;
+    libraryLoadError.set(msg);
+    console.log(`[library] ${msg}`);
   }
   loaded.set(true);
 }
