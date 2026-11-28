@@ -4,6 +4,7 @@ import { createMotion, effect, signal, Scroll, Text, View, appInfo, openUrl } fr
 import {
   Button,
   Field,
+  Icon,
   Menu,
   MenuItem,
   SectionTitle,
@@ -414,13 +415,17 @@ const PROVIDER_INFO: Record<ProviderKey, string> = {
 };
 
 function providerNote(id: ProviderKey): string {
-  if (id === "baidu" && !(settings().baidu.appId && settings().baidu.secretKey)) return "未配置：展开下方填写 APP ID 与密钥";
+  if (id === "baidu" && !(settings().baidu.appId && settings().baidu.secretKey)) return "未配置：点击展开填写 APP ID 与密钥";
   if (id === "ai" && !settings().ai.endpoint.trim()) return "未配置，到「模型配置」中填写";
   return "";
 }
 
 function ProvidersSection() {
   const enabled = (id: ProviderKey) => !settings().disabledProviders.includes(id);
+  // 只有需要配置的源才显示抽屉（目前是百度）；一次只展开一个
+  const configurable = (id: ProviderKey) => id === "baidu";
+  const drawer = signal<ProviderKey | null>(null);
+  const toggleDrawer = (id: ProviderKey) => drawer.set(drawer() === id ? null : id);
   return (
     <View class="gap-5">
       <SectionTitle
@@ -440,29 +445,38 @@ function ProvidersSection() {
         获取规则：查词弹框只显示一个普通源（最先返回的）和一个 AI；单词优先用词典的中文释义、词性、例句，词典没结果时用最快的机器翻译；句子和大段文本只显示译文（模型优先，失败自动退回机翻）。主窗口会显示所有已启用的源。
       </Text>
       <Surface variant="card" padding="none" class="overflow-hidden">
-        <Each of={[...PROVIDER_IDS]}>
+        <Each of={PROVIDER_IDS.filter((id) => id !== "ai")}>
           {(id, index) => (
             <View classList={{ "border-t border-border": index() > 0 }}>
-              <View testID={`provider-row-${id()}`} class="min-h-12 flex-row items-center gap-3 px-3 py-2">
-                <View class="flex-1 gap-0.5">
-                  <Text class="text-sm text-foreground" classList={{ "text-muted-foreground": !enabled(id()) }}>
-                    {providerLabel(id())}
-                  </Text>
+              <View testID={`provider-row-${id()}`} class="min-h-12 flex-row items-center gap-2 px-3 py-2">
+                <View
+                  role="button"
+                  focusable
+                  testID={configurable(id()) ? `provider-config-${id()}` : undefined}
+                  accessibilityLabel={configurable(id()) ? `配置「${providerLabel(id())}」` : providerLabel(id())}
+                  onPress={configurable(id()) ? () => toggleDrawer(id()) : undefined}
+                  class="flex-1 gap-0.5"
+                >
+                  <View class="flex-row items-center gap-1">
+                    <Text class="text-sm text-foreground" classList={{ "text-muted-foreground": !enabled(id()) }}>
+                      {providerLabel(id())}
+                    </Text>
+                    <If when={configurable(id())}>
+                      <View style={{ transform: [{ rotate: drawer() === id() ? "180deg" : "0deg" }] }}>
+                        <Icon name="chevronDown" size="sm" tone="muted" />
+                      </View>
+                    </If>
+                  </View>
                   <Text class="text-xs text-muted-foreground">{providerNote(id()) || PROVIDER_INFO[id()]}</Text>
                 </View>
-                <If when={id() !== "ai"}>
-                  <Switch
-                    testID={`provider-${id()}`}
-                    accessibilityLabel={`启用「${providerLabel(id())}」`}
-                    checked={enabled(id())}
-                    onChange={(v) => setProviderEnabled(id(), v)}
-                  />
-                </If>
-                <If when={id() === "ai"}>
-                  <Text class="text-xs text-muted-foreground">始终开启</Text>
-                </If>
+                <Switch
+                  testID={`provider-${id()}`}
+                  accessibilityLabel={`启用「${providerLabel(id())}」`}
+                  checked={enabled(id())}
+                  onChange={(v) => setProviderEnabled(id(), v)}
+                />
               </View>
-              <If when={id() === "baidu" && enabled(id())}>
+              <If when={configurable(id()) && drawer() === id()}>
                 <BaiduFields />
               </If>
             </View>
