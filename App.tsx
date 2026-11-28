@@ -2,38 +2,41 @@
 // 旧版对应：DC.Translator（WPF）主窗口 + 托盘 + 全局热键 + 划词弹窗
 // 范围（按需求裁剪）：查词/翻译 + 多源结果 + 发音 + 复制。
 // 不做：收藏、单词复习、国际化（界面纯中文）、OCR 截图取词（后期扩展）。
-//
-// ⚠️ 本骨架按文档记忆编写，以下 API 名需对照本地 .nsh/types 或文档核对后微调：
-//   signal 元组解构、<Window> 初始 size 属性、Window.open 选项（kind/size）、
-//   set_tray / register_global_shortcut 形参、Clipboard 读/写方法名、
-//   Input 组件来源与属性（可能来自 nsh/base）、Sound.play、
-//   View/Text/Scroll 是模块导出还是全局元素（若是全局元素，从 import 中去掉）。
-
+// API 依据 .nsh/types（nsh 0.7.2）：
+//   Tray.set(TrayOptions)（desktop.d.ts:303）、GlobalShortcut.register(shortcut, onPress)（:310）、
+//   Window.open(() => Element, WindowOptions)（:36，options.id 必填）、
+//   Application.setQuitMode("explicit")（:543，关窗不退出、驻留托盘）、
+//   Clipboard.readText()（index.d.ts:391）、Input 来自 nsh/base（base.d.ts:6444）。
 import { mount, signal, token } from "nsh";
-import { Window, Application, set_tray, register_global_shortcut } from "nsh/desktop";
-import { View, Text, Scroll, Clipboard, Input } from "nsh";
+import { Window, Application, Tray, GlobalShortcut } from "nsh/desktop";
+import { View, Text, Scroll, Clipboard } from "nsh";
+import { Input } from "nsh/base";
 import { createLookup } from "./src/lookup";
 import { ResultCard } from "./src/components/ResultCard";
 
+// 主窗口开闭（受控）：右上角 X 关闭只是隐藏，托盘菜单可再打开。
+const mainOpen = signal(true);
+
 // ---------- 全局热键动作：读剪贴板 → 弹窗翻译（对应旧版划词取词） ----------
 function openQuickLookup() {
-  let text = "";
-  try {
-    text = Clipboard.getText() ?? ""; // TODO 方法名核对（readText?）
-  } catch {
-    /* 剪贴板非文本或无能力 */
-  }
-  if (!text.trim()) text = "剪贴板没有文本";
-  Window.open(<QuickLookup text={text} />, {
-    kind: "popup", // 无边框、失焦自动关闭，适合划词小窗
-    size: { width: 400, height: 260 }, // TODO 选项名核对；定位到鼠标位置待实现（displays）
-  });
+  Clipboard.readText()
+    .then((text) => {
+      const trimmed = text.trim();
+      Window.open(() => <QuickLookup text={trimmed || "剪贴板没有文本"} />, {
+        id: "quick-lookup",
+        kind: "popup", // 无边框、失焦自动关闭，适合划词小窗
+        defaultSize: { width: 400, height: 260 },
+      });
+    })
+    .catch(() => {
+      /* 剪贴板不可用 */
+    });
 }
 
 // ---------- 主窗口 ----------
 function MainApp() {
   const lookup = createLookup();
-  const [input, setInput] = signal("");
+  const input = signal("");
 
   return (
     <View style={{ flex: 1, backgroundColor: token("bg") }}>
@@ -50,10 +53,11 @@ function MainApp() {
       >
         <Input
           value={input()}
-          onChangeText={setInput} // TODO 属性名核对（onChange?）
+          onChange={(e) => input.set(e.value)}
+          onSubmit={() => lookup.run(input())}
           placeholder="输入单词或句子，回车查询"
+          selectTextOnFocus
           style={{ flex: 1, color: token("fg"), fontSize: 14 }}
-          onSubmit={() => lookup.run(input())} // TODO 属性名核对（onSubmitEditing?）
         />
         <Text onPress={() => lookup.run(input())} style={{ color: token("accentFg"), fontSize: 14 }}>
           查询
@@ -63,9 +67,9 @@ function MainApp() {
       {/* 结果列表：每个翻译源一张卡片 */}
       <Scroll style={{ flex: 1 }}>
         <View style={{ padding: 12, gap: 10 }}>
-          {lookup.slots().map((slot) => (
-            <ResultCard key={slot.id} slot={slot} />
-          ))}
+          <Each of={lookup.slots()} key="index">
+            {(slot) => <ResultCard slot={slot()} />}
+          </Each>
         </View>
       </Scroll>
 
@@ -81,14 +85,12 @@ function QuickLookup({ text }: { text: string }) {
   const lookup = createLookup(text); // 打开即查
   return (
     <View style={{ flex: 1, backgroundColor: token("bg"), padding: 12, gap: 8 }}>
-      <Text numberOfLines={2} style={{ color: token("muted"), fontSize: 12 }}>
-        {text}
-      </Text>
+      <Text style={{ color: token("muted"), fontSize: 12, numberOfLines: 2 }}>{text}</Text>
       <Scroll style={{ flex: 1 }}>
         <View style={{ gap: 8 }}>
-          {lookup.slots().map((slot) => (
-            <ResultCard key={slot.id} slot={slot} compact />
-          ))}
+          <Each of={lookup.slots()} key="index">
+            {(slot) => <ResultCard slot={slot()} compact />}
+          </Each>
         </View>
       </Scroll>
     </View>
@@ -96,17 +98,36 @@ function QuickLookup({ text }: { text: string }) {
 }
 
 // ---------- 桌面集成：托盘 + 全局热键（需 capabilities.application: true） ----------
-set_tray({
-  // TODO 形状核对：菜单项字段名（label/title、action/onPress）
+// 关闭最后一个窗口不退出（驻留托盘）；托盘菜单可重新打开主窗口。
+Application.setQuitMode("explicit");
+
+Tray.set({
+  tooltip: "Quick Translator",
   menu: [
-    { label: "划词翻译", action: openQuickLookup },
-    { label: "退出", action: () => Application.quit() },
+    { label: "划词翻译（Alt+Q）", onSelect: openQuickLookup },
+    { label: "显示主窗口", onSelect: () => mainOpen.set(true) },
+    { label: "退出", onSelect: () => Application.quit() },
   ],
 });
-register_global_shortcut("Alt+Q", openQuickLookup); // TODO 键名格式核对
 
-mount(
-  <Window title="Quick Translator" size={{ width: 440, height: 600 }} minSize={{ width: 340, height: 420 }}>
-    <MainApp />
-  </Window>
-);
+GlobalShortcut.register("alt+q", openQuickLookup).catch(() => {
+  // 热键被其他程序占用时不致命：主窗口仍可用
+});
+
+// ---------- 应用根：主窗口（受控开闭） ----------
+function AppRoot() {
+  return (
+    <Window
+      id="main"
+      title="Quick Translator"
+      open={mainOpen()}
+      onOpenChange={(e) => mainOpen.set(e.open)}
+      defaultSize={{ width: 440, height: 600 }}
+      minSize={{ width: 340, height: 420 }}
+    >
+      <MainApp />
+    </Window>
+  );
+}
+
+mount(AppRoot);
