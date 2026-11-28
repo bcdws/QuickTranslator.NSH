@@ -63,6 +63,21 @@ export function CopyButton(props: { session: LookupSession; size?: "sm" | "md" }
   );
 }
 
+/** 标题栏的发音（原版 Definition.xaml 只有一个发音按钮）：有道美式音频，失败退回结果源音源。 */
+export function PronounceButton(props: { session: LookupSession; size?: "sm" | "md" }) {
+  return (
+    <IconButton
+      testID="pronounce-button"
+      size={props.size ?? "sm"}
+      icon="volume"
+      label="发音"
+      tone="muted"
+      disabled={!props.session.query()}
+      onPress={() => void props.session.pronounce()}
+    />
+  );
+}
+
 /** 原形徽标 + 「第 N 次查询」/「已查 N 次，收藏？」 */
 export function SessionInfo(props: { session: LookupSession }) {
   const label = createMotion();

@@ -1,8 +1,9 @@
-// 单个翻译源的结果卡片：源名 + 操作（发音 / 复制）+ 加载 / 出错 / 结果。
+// 单个翻译源的结果行（同一块结果面板内）：源名 + 复制 + 加载 / 出错 / 结果。
+// 发音统一放在标题栏（SessionActions.PronounceButton），不再每个源一个喇叭。
 // 只用 ui 层控件；颜色、圆角、字号都来自令牌与刻度。
 // 动效：结果到达时上浮 8pt 淡入（slow, ease-out）；复制成功图标由「复制」切换为「对勾」（base）。
-import { createMotion, effect, signal, Text, View, Clipboard, Sound, type JSX } from "nsh";
-import { Icon, IconButton, Skeleton, Spinner, Surface, motion } from "../ui";
+import { createMotion, effect, signal, Text, View, Clipboard, type JSX } from "nsh";
+import { Icon, IconButton, Skeleton, Spinner, motion } from "../ui";
 import { providerLabel } from "../providers";
 import type { Slot } from "../lookup";
 
@@ -11,7 +12,7 @@ export function isSlotHidden(slot: Slot): boolean {
   return slot.status === "error" && /not-a-word|not-configured/.test(slot.error ?? "");
 }
 
-function errorText(error?: string): string {
+export function errorText(error?: string): string {
   if (!error) return "查询失败";
   if (/no-entry|no-translation/.test(error)) return "没有查到结果";
   if (/HTTP 401|HTTP 403/.test(error)) return "认证失败，请检查设置中的密钥";
@@ -52,23 +53,15 @@ export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: stri
       .catch(() => {});
   }
 
-  function play() {
-    const url = props.slot.status === "ok" ? props.slot.value?.audioUrl : undefined;
-    if (url) Sound.load(url).then((s) => s.play()).catch(() => {});
-  }
-
   const label = () => providerLabel(props.slot.id);
 
   return (
-    <Surface variant="glass" padding="md" testID={props.testID}>
+    <View testID={props.testID} class="gap-1.5 px-3 py-2.5">
       <View class="gap-2">
         {/* 标题行：源名 + 操作 */}
         <View class="h-6 flex-row items-center gap-1">
           {props.handle}
           <Text class="flex-1 text-xs font-medium text-muted-foreground">{label()}</Text>
-          <If when={props.slot.status === "ok" && props.slot.value?.audioUrl}>
-            <IconButton size="sm" icon="volume" tone="muted" label="发音" onPress={play} />
-          </If>
           <If when={props.slot.status === "ok"}>
             <IconButton size="sm" icon="copy" label={copied() ? "已复制" : "复制释义"} onPress={copy}>
               <View style={glyph.style}>
@@ -149,6 +142,6 @@ export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: stri
           </View>
         </If>
       </View>
-    </Surface>
+    </View>
   );
 }
