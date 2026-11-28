@@ -4,7 +4,7 @@
 // 纵向仍靠鼠标下沿展开，放不下就翻到上方，始终限制在鼠标所在屏幕的工作区内（不遮挡任务栏）。
 import { displays } from "nsh/desktop";
 
-const MARGIN = 20;
+const MARGIN = 5;
 
 type Rect = { origin: { x: number; y: number }; size: { width: number; height: number } };
 
