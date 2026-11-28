@@ -20,6 +20,7 @@ import { extractSentence, type CaptureContext } from "./src/context";
 import { placePopup } from "./src/popupPlacement";
 import trayIcon from "./assets/app-32.png";
 import { checkForUpdatesNow, startUpdateChecks } from "./src/update";
+import { startAutoSync, syncConfigured, syncNow } from "./src/sync";
 
 // 窗口开闭（受控）：关闭只是隐藏，托盘菜单可再打开
 // 启动时驻留托盘（旧版行为）；第一次运行时打开主窗口并提示用法
@@ -101,6 +102,7 @@ effect(() => {
       { type: "separator" },
       { label: "暂停取词", checked: paused, onSelect: () => setCapturePaused(!paused) },
       { label: "开机启动", checked: launchAtLogin(), onSelect: () => setLaunchAtLogin(!launchAtLogin()) },
+      syncConfigured() && { label: "立即同步收藏", onSelect: () => void syncNow() },
       { label: "检查更新", onSelect: () => checkForUpdatesNow() },
       { label: "设置", onSelect: () => settingsOpen.set(true) },
       { type: "separator" },
@@ -219,6 +221,7 @@ Promise.all([loadSettings(), loadLibrary(), loadUsage()]).finally(() => {
   watchHelperSettings();
   startReviewReminders(openReview);
   startUpdateChecks();
+  startAutoSync();
   if (isFirstRun()) mainOpen.set(true);
   mount(AppRoot);
 });

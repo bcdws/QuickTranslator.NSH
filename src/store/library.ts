@@ -47,15 +47,17 @@ export interface LookupRecord {
   createdAt: number;
 }
 
-interface LibraryData {
+export interface LibraryData {
   version: 1;
   stars: Star[];
   lookups: LookupRecord[];
   /** 本地日期 yyyy-MM-dd → 当天复习次数（连续复习天数） */
   reviewDays: Record<string, number>;
+  /** 删除记录：单词键 → 删除时间（同步时让其他电脑也删掉；重新收藏晚于它则保留） */
+  deleted: Record<string, number>;
 }
 
-const EMPTY: LibraryData = { version: 1, stars: [], lookups: [], reviewDays: {} };
+const EMPTY: LibraryData = { version: 1, stars: [], lookups: [], reviewDays: {}, deleted: {} };
 /** 查词记录上限（超过时丢弃最早的） */
 const MAX_LOOKUPS = 20000;
 
@@ -138,8 +140,22 @@ export function flushLibrary(): Promise<void> {
   return saving;
 }
 
+const revision = signal(0);
+/** 本机改动计数（自动同步据此判断有没有要上传的） */
+export const libraryRevision = () => revision();
+
 function mutate(fn: (d: LibraryData) => LibraryData) {
   data.set(fn(data()));
+  revision.update((r) => r + 1);
+  scheduleSave();
+}
+
+/** 同步用：当前词库的快照 */
+export const librarySnapshot = (): LibraryData => data();
+
+/** 同步用：换成合并后的词库（不算本机改动） */
+export function applySyncedLibrary(next: LibraryData): void {
+  data.set(next);
   scheduleSave();
 }
 
@@ -153,6 +169,7 @@ export async function loadLibrary(): Promise<void> {
         stars: Array.isArray(raw.stars) ? raw.stars.filter((s) => s && typeof s.word === "string") : [],
         lookups: Array.isArray(raw.lookups) ? raw.lookups.filter((l) => l && typeof l.word === "string") : [],
         reviewDays: typeof raw.reviewDays === "object" && raw.reviewDays ? raw.reviewDays : {},
+        deleted: typeof raw.deleted === "object" && raw.deleted ? raw.deleted : {},
       });
     }
   } catch {
@@ -169,6 +186,13 @@ export interface StarInput {
   app?: string;
   title?: string;
   url?: string;
+}
+
+function withoutKeys(map: Record<string, number>, keys: string[]): Record<string, number> {
+  if (!keys.some((k) => k in map)) return map;
+  const next = { ...map };
+  for (const k of keys) delete next[k];
+  return next;
 }
 
 /** 收藏（已收藏时更新释义与上下文，保留复习进度与例句），移到列表最前 */
@@ -191,7 +215,7 @@ export function addStar(input: StarInput): Star {
     review: existing?.review ?? null,
   };
   const k = keyOf(star.word);
-  mutate((d) => ({ ...d, stars: [star, ...d.stars.filter((s) => keyOf(s.word) !== k)] }));
+  mutate((d) => ({ ...d, stars: [star, ...d.stars.filter((s) => keyOf(s.word) !== k)], deleted: withoutKeys(d.deleted, [k]) }));
   return star;
 }
 
@@ -199,7 +223,13 @@ export function addStar(input: StarInput): Star {
 export function removeStars(words: string[]): Star[] {
   const keys = new Set(words.map(keyOf));
   const removed = data().stars.filter((s) => keys.has(keyOf(s.word)));
-  if (removed.length) mutate((d) => ({ ...d, stars: d.stars.filter((s) => !keys.has(keyOf(s.word))) }));
+  const now = Date.now();
+  if (removed.length)
+    mutate((d) => ({
+      ...d,
+      stars: d.stars.filter((s) => !keys.has(keyOf(s.word))),
+      deleted: { ...d.deleted, ...Object.fromEntries(removed.map((s) => [keyOf(s.word), now])) },
+    }));
   return removed;
 }
 
@@ -209,7 +239,9 @@ export function restoreStars(stars: Star[]): void {
   const keys = new Set(stars.map((s) => keyOf(s.word)));
   mutate((d) => ({
     ...d,
-    stars: [...d.stars.filter((s) => !keys.has(keyOf(s.word))), ...stars].sort((a, b) => b.createdAt - a.createdAt),
+    deleted: withoutKeys(d.deleted, [...keys]),
+    // 修改时间改成现在：已同步出去的删除记录不会再把它删掉
+    stars: [...d.stars.filter((s) => !keys.has(keyOf(s.word))), ...stars.map((s) => ({ ...s, updatedAt: Date.now() }))].sort((a, b) => b.createdAt - a.createdAt),
   }));
 }
 

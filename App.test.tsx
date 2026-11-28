@@ -259,3 +259,69 @@ test("拖动结果卡片的手柄调整翻译源顺序并记住", async () => {
   // 设置中的顺序同步变化：「翻译」排第一，不能再上移
   expect(app.enabled("role:button[上移「翻译」]")).toBe(false);
 });
+
+test("收藏同步：私有仓库里别的电脑的收藏合并进来，本机收藏上传", async () => {
+  const remote = {
+    version: 1,
+    stars: [{ word: "remote", pronounce: "", explain: "来自另一台电脑", termType: "word", context: "", app: "", title: "", url: "", examples: "", createdAt: 1, updatedAt: 1, mastered: false, review: null }],
+    lookups: [],
+    reviewDays: {},
+    deleted: {},
+  };
+  const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+  const app = await launch({
+    platform: "windows",
+    network: {
+      "GET https://api.github.com/repos/me/vocab": {
+        status: 200,
+        body: JSON.stringify({ full_name: "me/vocab", private: true, default_branch: "main", permissions: { push: true } }),
+      },
+      "GET https://api.github.com/repos/me/vocab/contents/quick-translator/library.json": {
+        status: 200,
+        body: JSON.stringify({ sha: "s1", encoding: "base64", content: b64(JSON.stringify(remote)) }),
+      },
+      "PUT https://api.github.com/repos/me/vocab/contents/quick-translator/library.json": {
+        status: 200,
+        body: JSON.stringify({ content: { sha: "s2" } }),
+      },
+    },
+  });
+  await app.type("id:query-input", "local");
+  await app.press("id:query-button");
+  await app.press("id:star-button");
+  await app.waitFor("role:button[取消收藏]");
+  await app.press("id:open-settings");
+  await app.press("id:nav-sync");
+  await app.type("id:sync-repo", "me/vocab");
+  await app.type("id:sync-token", "github_pat_test");
+  await app.press("id:sync-test");
+  await app.waitFor("text:可以同步到私有仓库 me/vocab");
+  await app.press("id:sync-now");
+  await app.waitUntil(() => app.texts().some((t) => t.startsWith("上次同步：")));
+  // 上传的是合并后的词库：本机的 local + 远端的 remote
+  const put = app.requests().find((r) => r.method === "PUT");
+  const uploaded = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(JSON.parse(put!.body!).content), (c) => c.charCodeAt(0))));
+  expect(uploaded.stars.map((s: { word: string }) => s.word).sort()).toEqual(["local", "remote"]);
+  expect(JSON.parse(put!.body!).sha).toBe("s1");
+  // 远端的收藏出现在本机收藏列表
+  await app.press("role:tab[收藏 2]");
+  await app.waitFor("id:star-row-remote");
+});
+
+test("收藏同步：公开仓库被拒绝", async () => {
+  const app = await launch({
+    platform: "windows",
+    network: {
+      "GET https://api.github.com/repos/me/public": {
+        status: 200,
+        body: JSON.stringify({ full_name: "me/public", private: false, default_branch: "main" }),
+      },
+    },
+  });
+  await app.press("id:open-settings");
+  await app.press("id:nav-sync");
+  await app.type("id:sync-repo", "me/public");
+  await app.type("id:sync-token", "github_pat_test");
+  await app.press("id:sync-test");
+  await app.waitFor("text:这是公开仓库：收藏和查词记录会被所有人看到，请换一个私有仓库");
+});
