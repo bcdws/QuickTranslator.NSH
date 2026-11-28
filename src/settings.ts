@@ -11,6 +11,13 @@ import { dirname, join } from "path";
 
 // 鼠标取词触发键（对应旧版 Dtos.MouseButton：Left/Right/Middle/XButton1/XButton2）
 export type MouseButtonName = "left" | "right" | "middle" | "x1" | "x2";
+export const MOUSE_BUTTON_LABEL: Record<MouseButtonName, string> = {
+  left: "左键",
+  right: "右键",
+  middle: "中键",
+  x1: "侧键 1",
+  x2: "侧键 2",
+};
 
 export interface AiSettings {
   /** OpenAI 兼容端点，如 https://api.moonshot.cn/v1（请求发到 {endpoint}/chat/completions） */
@@ -165,6 +172,13 @@ function settingsPath(): string | null {
 /** 全应用共享的设置 signal（设置窗口与各 provider 同一引擎，改了即生效） */
 export const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 
+const firstRunFlag = signal(false);
+/** 第一次运行（还没有设置文件，旧版 IsNewConfig）：打开主窗口并提示用法 */
+export const isFirstRun = () => firstRunFlag();
+export function dismissFirstRun() {
+  firstRunFlag.set(false);
+}
+
 export async function loadSettings(): Promise<void> {
   const path = settingsPath();
   if (!path) return;
@@ -172,9 +186,14 @@ export async function loadSettings(): Promise<void> {
     const text = await readFile(path, "utf8");
     settings.set(coerce(JSON.parse(text)));
   } catch {
-    // 文件不存在或损坏：保持默认值（对应旧版 IsNewConfig）
+    // 文件不存在或损坏：保持默认值，并写出设置文件（下次启动不再是第一次）
+    firstRunFlag.set(true);
+    saveSettings(settings()).catch(() => {});
   }
 }
+
+/** 设置与数据所在目录 */
+export const dataDir = () => process.dataDir ?? "";
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 /** 最近一次落盘失败的原因（设置页在出错时提示） */
