@@ -240,6 +240,9 @@ Application.on("secondInstance", () => showMain());
 // 系统要求显示程序（macOS 点 Dock 图标等）
 Application.on("reopen", () => showMain());
 
+// 用户要求退出（Ctrl+Q、应用菜单的“退出”、系统会话结束）：先把待写改动 flush，再真正退出。
+// 有 quitRequest 监听时，这几条路径不会自行退出，由这里调用 quit()；quit 监听返回的 promise 会被等待（最多 200ms）。
+Application.on("quitRequest", () => Application.quit());
 // 退出（含安装更新后的重启）时把还在合并窗口里的改动写完：返回 promise，NSH 会等它（最多 200ms）
 Application.on("quit", () => Promise.all([flushLibrary(), flushSettings()]).then(() => {}));
 
