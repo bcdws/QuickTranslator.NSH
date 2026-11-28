@@ -19,6 +19,7 @@ import { capturePaused, setCapturePaused, setHelperCallbacks, watchHelperSetting
 import { extractSentence, type CaptureContext } from "./src/context";
 import { placePopup } from "./src/popupPlacement";
 import trayIcon from "./assets/app-32.png";
+import { checkForUpdatesNow, startUpdateChecks } from "./src/update";
 
 // 窗口开闭（受控）：关闭只是隐藏，托盘菜单可再打开
 // 启动时驻留托盘（旧版行为）；第一次运行时打开主窗口并提示用法
@@ -100,6 +101,7 @@ effect(() => {
       { type: "separator" },
       { label: "暂停取词", checked: paused, onSelect: () => setCapturePaused(!paused) },
       { label: "开机启动", checked: launchAtLogin(), onSelect: () => setLaunchAtLogin(!launchAtLogin()) },
+      { label: "检查更新", onSelect: () => checkForUpdatesNow() },
       { label: "设置", onSelect: () => settingsOpen.set(true) },
       { type: "separator" },
       { label: "退出", onSelect: () => Application.quit() },
@@ -216,6 +218,7 @@ Promise.all([loadSettings(), loadLibrary(), loadUsage()]).finally(() => {
   watchTheme();
   watchHelperSettings();
   startReviewReminders(openReview);
+  startUpdateChecks();
   if (isFirstRun()) mainOpen.set(true);
   mount(AppRoot);
 });

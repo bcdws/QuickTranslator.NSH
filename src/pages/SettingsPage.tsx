@@ -1,6 +1,6 @@
 // 设置窗口：左侧导航（常规 / 模型配置 / 关于），右侧内容淡入。改动即时生效并自动保存。
 // 动效：导航选中底滑动（SideTabs, base, ease-in-out）；切换分区时内容上浮 4pt 淡入（labelIn）。
-import { createMotion, effect, signal, Scroll, Text, View, appInfo, LayoutAnimation, reduceMotion } from "nsh";
+import { createMotion, effect, signal, Scroll, Text, View, appInfo, openUrl, LayoutAnimation, reduceMotion } from "nsh";
 import {
   Button,
   Field,
@@ -33,6 +33,7 @@ import {
   MOUSE_BUTTON_LABEL, dataDir, normalizeAppList, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
 import { launchAtLogin, setLaunchAtLogin } from "../launch";
 import { run } from "process";
+import { checkForUpdatesNow } from "../update";
 import { providerLabel } from "../providers";
 
 const BUTTON_OPTIONS = (Object.keys(MOUSE_BUTTON_LABEL) as MouseButtonName[]).map((value) => ({ value, label: MOUSE_BUTTON_LABEL[value] }));
@@ -518,8 +519,21 @@ function AboutSection() {
   return (
     <View class="gap-5">
       <SectionTitle title="关于" />
-      <Field label="版本">
-        <Text class="text-sm text-foreground font-mono">{appInfo().version ?? "开发版"}</Text>
+      <Field
+        label="版本"
+        description="启动后和每 6 小时自动检查新版本（GitHub Releases），有更新时提示，可以立即安装并重启，或退出时安装。设置和收藏都会保留。"
+      >
+        <View class="flex-row items-center gap-3">
+          <Text class="text-sm text-foreground font-mono">{appInfo().version ?? "开发版"}</Text>
+          <Button testID="check-update" size="sm" icon="refresh" label="检查更新" onPress={checkForUpdatesNow} />
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="externalLink"
+            label="发布页"
+            onPress={() => void openUrl("https://github.com/bcdws/QuickTranslator.NSH/releases").catch(() => {})}
+          />
+        </View>
       </Field>
       <Field label="数据目录" description="设置、收藏、查词记录、AI 用量统计和导出的文件都保存在这里。">
         <View class="flex-row items-center gap-2">
