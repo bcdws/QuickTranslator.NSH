@@ -1,13 +1,11 @@
 // 翻译结果（弹框与主窗口共用）：所有已启用的源合成一块结果面板，源与源之间用细分隔线，而不是每源一张大卡；
 // 查不到的源（比如网络不通）不占卡片，收成面板下方一行小字，避免「启用的源一多就满屏卡片」。
-// 按设置中的顺序显示；拖动行左上角的手柄调整顺序并记住。
-// 拖动跟手（pan 直接驱动原生动画值，无 JS 逐帧）；松开时按行中线计算落点，其他行用 LayoutAnimation 让位。
-// 键盘与读屏：设置「翻译源」里可以用上移 / 下移调整同样的顺序。
-import { computed, createAnimatedValue, LayoutAnimation, reduceMotion, signal, Text, View } from "nsh";
-import { Icon, Surface, Tip } from "../ui";
+// 按固定顺序显示；顺序不再影响查询与弹框（弹框只取最快的一个普通源），所以不支持拖动排序。
+import { computed, Text, View } from "nsh";
+import { Icon, Surface } from "../ui";
 import { ResultCard, errorText, isSlotHidden, type TextScale } from "./ResultCard";
-import { providerLabel, providerRank, type ProviderId } from "../providers";
-import { reorderProviders, settings, type ProviderKey } from "../settings";
+import { providerLabel, providerRank } from "../providers";
+import { settings } from "../settings";
 import type { Slot } from "../lookup";
 
 export function ResultList(props: { slots: Slot[]; scale?: TextScale; testPrefix?: string }) {
@@ -28,68 +26,21 @@ export function ResultList(props: { slots: Slot[]; scale?: TextScale; testPrefix
     const reasons = [...new Set(list.map((s) => errorText(s.error)))].join("；");
     return `${labels}：${reasons}`;
   });
-  // 每行在面板中的位置（onLayout 记录，拖动落点用）
-  const frames = new Map<string, { y: number; h: number }>();
-  const dragging = signal<string | null>(null);
-
-  function drop(id: ProviderId, dy: number) {
-    const ids = results().map((s) => s.id);
-    const frame = frames.get(id);
-    if (!frame || Math.abs(dy) < 4) return;
-    const center = frame.y + frame.h / 2 + dy;
-    const rest = ids.filter((x) => x !== id);
-    let to = rest.findIndex((x) => {
-      const f = frames.get(x);
-      return !!f && center < f.y + f.h / 2;
-    });
-    if (to < 0) to = rest.length;
-    rest.splice(to, 0, id);
-    if (rest.join() === ids.join()) return;
-    if (!reduceMotion()) LayoutAnimation.configureNext(LayoutAnimation.create(240, "easeInEaseOut", "opacity"));
-    reorderProviders(rest as ProviderKey[]);
-  }
 
   return (
     <View class="gap-2">
       <If when={results().length}>
         <Surface variant="glass" padding="none">
           <Each of={results()} key={(s) => s.id}>
-            {(slot, index) => {
-              const dy = createAnimatedValue(0);
-              const lifted = () => dragging() === slot().id;
-              return (
-                <View
-                  onLayout={(e) => frames.set(slot().id, { y: e.bounds.origin.y, h: e.bounds.size.height })}
-                  class="border-border/60 transition-opacity duration-120 motion-reduce:transition-none"
-                  classList={{ "border-t": index() > 0, "opacity-90": lifted() }}
-                  style={{ transform: [{ translateY: dy }], zIndex: lifted() ? 10 : 0 }}
-                >
-                  <ResultCard
-                    slot={slot()}
-                    scale={props.scale}
-                    testID={props.testPrefix ? `${props.testPrefix}-${slot().id}` : undefined}
-                    handle={
-                      <View
-                        testID={`drag-${slot().id}`}
-                        accessibilityLabel={`拖动调整「${providerLabel(slot().id)}」的位置`}
-                        tooltip={<Tip text="拖动调整顺序" />}
-                        pan={{ y: dy }}
-                        onPanStart={() => dragging.set(slot().id)}
-                        onPanEnd={(e) => {
-                          dragging.set(null);
-                          dy.set(0);
-                          if (!e.cancelled) drop(slot().id, e.translation.y);
-                        }}
-                        class="-ml-1 size-5 items-center justify-center rounded-(--radius-sm) hover:bg-accent/70"
-                        style={{ cursor: lifted() ? "grabbing" : "grab" }}
-                      >
-                        <Icon name="gripVertical" size="sm" tone="muted" />
-                      </View>
-                    }
-                  />
-                </View>
-              );
-            }}
+            {(slot, index) => (
+              <View class="border-border/60" classList={{ "border-t": index() > 0 }}>
+                <ResultCard
+                  slot={slot()}
+                  scale={props.scale}
+                  testID={props.testPrefix ? `${props.testPrefix}-${slot().id}` : undefined}
+                />
+              </View>
+            )}
           </Each>
         </Surface>
       </If>

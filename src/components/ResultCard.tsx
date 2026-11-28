@@ -64,7 +64,7 @@ function MeaningLine(props: { pos?: string; text: string; body: string }) {
   );
 }
 
-export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: string; /** 标题行最前的拖动手柄 */ handle?: JSX.Element }) {
+export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: string }) {
   const copied = signal(false);
   const content = createMotion();
   const glyph = createMotion();
@@ -100,7 +100,6 @@ export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: stri
       <View class="gap-2">
         {/* 标题行：源名 + 操作 */}
         <View class="h-6 flex-row items-center gap-1">
-          {props.handle}
           <Text class="flex-1 text-xs font-medium text-muted-foreground">{label()}</Text>
           <If when={props.slot.status === "ok"}>
             <IconButton size="sm" icon="copy" label={copied() ? "已复制" : "复制释义"} onPress={copy}>

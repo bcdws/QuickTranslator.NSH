@@ -1,10 +1,9 @@
 // 设置窗口：左侧导航（常规 / 模型配置 / 关于），右侧内容淡入。改动即时生效并自动保存。
 // 动效：导航选中底滑动（SideTabs, base, ease-in-out）；切换分区时内容上浮 4pt 淡入（labelIn）。
-import { createMotion, effect, signal, Scroll, Text, View, appInfo, openUrl, LayoutAnimation, reduceMotion } from "nsh";
+import { createMotion, effect, signal, Scroll, Text, View, appInfo, openUrl } from "nsh";
 import {
   Button,
   Field,
-  IconButton,
   Menu,
   MenuItem,
   SectionTitle,
@@ -27,7 +26,6 @@ import { formatTime, openFolder } from "../export";
 import { THEME_OPTIONS } from "../theme";
 import {
   PROVIDER_IDS,
-  reorderProviders,
   setProviderEnabled,
   type ProviderKey,
   DEFAULT_AI_PROMPT,
@@ -408,11 +406,11 @@ function AiSection(props: { toast: (text: string) => void }) {
 }
 
 const PROVIDER_INFO: Record<ProviderKey, string> = {
-  dictcn: "海词词典：中文释义、音标、发音、例句",
+  dictcn: "海词词典：中文释义、词性、例句、音标与发音",
   mymemory: "MyMemory 机器翻译，免费",
   youdao: "有道翻译",
   baidu: "百度翻译开放平台，需要填写 APP ID 和密钥",
-  ai: "OpenAI 兼容的大模型，需要在「模型配置」中填写接口",
+  ai: "OpenAI 兼容的大模型，句子翻译与整句解释；始终开启，接口在「模型配置」里填写",
 };
 
 function providerNote(id: ProviderKey): string {
@@ -422,17 +420,7 @@ function providerNote(id: ProviderKey): string {
 }
 
 function ProvidersSection() {
-  const order = () => settings().providerOrder;
   const enabled = (id: ProviderKey) => !settings().disabledProviders.includes(id);
-  const move = (id: ProviderKey, delta: number) => {
-    const list = [...order()];
-    const i = list.indexOf(id);
-    const j = i + delta;
-    if (i < 0 || j < 0 || j >= list.length) return;
-    [list[i], list[j]] = [list[j], list[i]];
-    if (!reduceMotion()) LayoutAnimation.configureNext(LayoutAnimation.create(240, "easeInEaseOut", "opacity"));
-    reorderProviders(list);
-  };
   return (
     <View class="gap-5">
       <SectionTitle
@@ -442,53 +430,37 @@ function ProvidersSection() {
             size="sm"
             variant="ghost"
             icon="rotateCcw"
-            label="恢复默认"
-            disabled={order().join() === PROVIDER_IDS.join() && settings().disabledProviders.length === 0}
-            onPress={() => updateSettings((s) => ({ ...s, providerOrder: [...PROVIDER_IDS], disabledProviders: [] }))}
+            label="全部启用"
+            disabled={settings().disabledProviders.length === 0}
+            onPress={() => updateSettings((s) => ({ ...s, disabledProviders: [] }))}
           />
         }
       />
       <Text class="-mt-3 text-xs text-muted-foreground">
-        关闭的翻译源不再查询，也不在查词弹框和主窗口中显示。顺序即显示顺序，也可以在查词结果里拖动卡片左上角的手柄调整。
+        获取规则：查词弹框只显示一个普通源（最先返回的）和一个 AI；单词优先用词典的中文释义、词性、例句，词典没结果时用最快的机器翻译；句子和大段文本只显示译文（模型优先，失败自动退回机翻）。主窗口会显示所有已启用的源。
       </Text>
       <Surface variant="card" padding="none" class="overflow-hidden">
-        <Each of={order()}>
+        <Each of={[...PROVIDER_IDS]}>
           {(id, index) => (
             <View classList={{ "border-t border-border": index() > 0 }}>
-              <View
-                testID={`provider-row-${id()}`}
-                class="min-h-12 flex-row items-center gap-3 px-3 py-2"
-              >
-              <View class="flex-row">
-                <IconButton
-                  size="sm"
-                  icon="arrowUp"
-                  tone="muted"
-                  label={`上移「${providerLabel(id())}」`}
-                  disabled={index() === 0}
-                  onPress={() => move(id(), -1)}
-                />
-                <IconButton
-                  size="sm"
-                  icon="arrowDown"
-                  tone="muted"
-                  label={`下移「${providerLabel(id())}」`}
-                  disabled={index() === order().length - 1}
-                  onPress={() => move(id(), 1)}
-                />
-              </View>
-              <View class="flex-1 gap-0.5">
-                <Text class="text-sm text-foreground" classList={{ "text-muted-foreground": !enabled(id()) }}>
-                  {providerLabel(id())}
-                </Text>
-                <Text class="text-xs text-muted-foreground">{providerNote(id()) || PROVIDER_INFO[id()]}</Text>
-              </View>
-              <Switch
-                testID={`provider-${id()}`}
-                accessibilityLabel={`启用「${providerLabel(id())}」`}
-                checked={enabled(id())}
-                onChange={(v) => setProviderEnabled(id(), v)}
-              />
+              <View testID={`provider-row-${id()}`} class="min-h-12 flex-row items-center gap-3 px-3 py-2">
+                <View class="flex-1 gap-0.5">
+                  <Text class="text-sm text-foreground" classList={{ "text-muted-foreground": !enabled(id()) }}>
+                    {providerLabel(id())}
+                  </Text>
+                  <Text class="text-xs text-muted-foreground">{providerNote(id()) || PROVIDER_INFO[id()]}</Text>
+                </View>
+                <If when={id() !== "ai"}>
+                  <Switch
+                    testID={`provider-${id()}`}
+                    accessibilityLabel={`启用「${providerLabel(id())}」`}
+                    checked={enabled(id())}
+                    onChange={(v) => setProviderEnabled(id(), v)}
+                  />
+                </If>
+                <If when={id() === "ai"}>
+                  <Text class="text-xs text-muted-foreground">始终开启</Text>
+                </If>
               </View>
               <If when={id() === "baidu" && enabled(id())}>
                 <BaiduFields />
