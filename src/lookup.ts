@@ -2,7 +2,7 @@
 // AI 源流式输出：第一行是单词原形时拆出来（lemma），显示内容去掉这一行（旧版 LemmaParser）。
 // 主窗口和划词弹框各自 createLookup() 一个实例。
 import { signal } from "nsh";
-import { providers, type ProviderId, type ProviderResult } from "./providers";
+import { activeProviders, type ProviderId, type ProviderResult } from "./providers";
 import type { CaptureContext } from "./context";
 import { isSingleWord, splitLemma } from "./lemma";
 
@@ -41,6 +41,7 @@ export function createLookup(): Lookup {
     const gen = ++generation;
     const wantLemma = isSingleWord(trimmed);
     lemma.set(null);
+    const providers = activeProviders();
     slots.set(providers.map((p) => ({ id: p.id, status: "loading" as const })));
     let aiDone: Promise<void> = Promise.resolve();
 

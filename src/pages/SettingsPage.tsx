@@ -1,9 +1,10 @@
 // 设置窗口：左侧导航（常规 / 模型配置 / 关于），右侧内容淡入。改动即时生效并自动保存。
 // 动效：导航选中底滑动（SideTabs, base, ease-in-out）；切换分区时内容上浮 4pt 淡入（labelIn）。
-import { createMotion, effect, signal, Scroll, Text, View, appInfo } from "nsh";
+import { createMotion, effect, signal, Scroll, Text, View, appInfo, LayoutAnimation, reduceMotion } from "nsh";
 import {
   Button,
   Field,
+  IconButton,
   Menu,
   MenuItem,
   SectionTitle,
@@ -23,16 +24,24 @@ import { parseExtraParams } from "../ai";
 import { clearUsage, usageFilePath, usageSummary, PURPOSE_LABEL, type AiPurpose, type TokenUsage } from "../store/usage";
 import { formatTime, openFolder } from "../export";
 import { THEME_OPTIONS } from "../theme";
-import { DEFAULT_AI_PROMPT, MOUSE_BUTTON_LABEL, dataDir, normalizeAppList, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
+import {
+  PROVIDER_IDS,
+  reorderProviders,
+  setProviderEnabled,
+  type ProviderKey,
+  DEFAULT_AI_PROMPT,
+  MOUSE_BUTTON_LABEL, dataDir, normalizeAppList, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
 import { launchAtLogin, setLaunchAtLogin } from "../launch";
 import { run } from "process";
+import { providerLabel } from "../providers";
 
 const BUTTON_OPTIONS = (Object.keys(MOUSE_BUTTON_LABEL) as MouseButtonName[]).map((value) => ({ value, label: MOUSE_BUTTON_LABEL[value] }));
 
-type Section = "general" | "ai" | "baidu" | "about";
+type Section = "general" | "providers" | "ai" | "baidu" | "about";
 
-const SECTIONS: { value: Section; label: string; icon: "settings" | "sparkles" | "languages" | "info" }[] = [
+const SECTIONS: { value: Section; label: string; icon: "settings" | "sparkles" | "languages" | "info" | "listChecks" }[] = [
   { value: "general", label: "常规", icon: "settings" },
+  { value: "providers", label: "翻译源", icon: "listChecks" },
   { value: "ai", label: "模型配置", icon: "sparkles" },
   { value: "baidu", label: "百度翻译", icon: "languages" },
   { value: "about", label: "关于", icon: "info" },
@@ -181,7 +190,7 @@ function GeneralSection() {
             accessibilityLabel="弹框宽度"
             options={WIDTH_OPTIONS}
             value={settings().popupWidth}
-            onChange={(v) => updateSettings((s) => ({ ...s, popupWidth: v as typeof s.popupWidth }))}
+            onChange={(v) => updateSettings((s) => ({ ...s, popupWidth: v as typeof s.popupWidth, popupSize: null }))}
           />
         </Field>
       </View>
@@ -394,6 +403,97 @@ function AiSection(props: { toast: (text: string) => void }) {
   );
 }
 
+const PROVIDER_INFO: Record<ProviderKey, string> = {
+  dictcn: "海词词典：中文释义、音标、发音、例句",
+  dictionary: "英文词典（dictionaryapi.dev）：英文释义与发音",
+  mymemory: "MyMemory 机器翻译，免费",
+  youdao: "有道翻译",
+  baidu: "百度翻译开放平台，需要填写 APP ID 和密钥",
+  ai: "OpenAI 兼容的大模型，需要在「模型配置」中填写接口",
+};
+
+function providerNote(id: ProviderKey): string {
+  if (id === "baidu" && !(settings().baidu.appId && settings().baidu.secretKey)) return "未配置，到「百度翻译」中填写";
+  if (id === "ai" && !settings().ai.endpoint.trim()) return "未配置，到「模型配置」中填写";
+  return "";
+}
+
+function ProvidersSection() {
+  const order = () => settings().providerOrder;
+  const enabled = (id: ProviderKey) => !settings().disabledProviders.includes(id);
+  const move = (id: ProviderKey, delta: number) => {
+    const list = [...order()];
+    const i = list.indexOf(id);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    if (!reduceMotion()) LayoutAnimation.configureNext(LayoutAnimation.create(240, "easeInEaseOut", "opacity"));
+    reorderProviders(list);
+  };
+  return (
+    <View class="gap-5">
+      <SectionTitle
+        title="翻译源"
+        trailing={
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="rotateCcw"
+            label="恢复默认"
+            disabled={order().join() === PROVIDER_IDS.join() && settings().disabledProviders.length === 0}
+            onPress={() => updateSettings((s) => ({ ...s, providerOrder: [...PROVIDER_IDS], disabledProviders: [] }))}
+          />
+        }
+      />
+      <Text class="-mt-3 text-xs text-muted-foreground">
+        关闭的翻译源不再查询，也不在查词弹框和主窗口中显示。顺序即显示顺序，也可以在查词结果里拖动卡片左上角的手柄调整。
+      </Text>
+      <Surface variant="card" padding="none" class="overflow-hidden">
+        <Each of={order()}>
+          {(id, index) => (
+            <View
+              testID={`provider-row-${id()}`}
+              class="min-h-12 flex-row items-center gap-3 px-3 py-2"
+              classList={{ "border-t border-border": index() > 0 }}
+            >
+              <View class="flex-row">
+                <IconButton
+                  size="sm"
+                  icon="arrowUp"
+                  tone="muted"
+                  label={`上移「${providerLabel(id())}」`}
+                  disabled={index() === 0}
+                  onPress={() => move(id(), -1)}
+                />
+                <IconButton
+                  size="sm"
+                  icon="arrowDown"
+                  tone="muted"
+                  label={`下移「${providerLabel(id())}」`}
+                  disabled={index() === order().length - 1}
+                  onPress={() => move(id(), 1)}
+                />
+              </View>
+              <View class="flex-1 gap-0.5">
+                <Text class="text-sm text-foreground" classList={{ "text-muted-foreground": !enabled(id()) }}>
+                  {providerLabel(id())}
+                </Text>
+                <Text class="text-xs text-muted-foreground">{providerNote(id()) || PROVIDER_INFO[id()]}</Text>
+              </View>
+              <Switch
+                testID={`provider-${id()}`}
+                accessibilityLabel={`启用「${providerLabel(id())}」`}
+                checked={enabled(id())}
+                onChange={(v) => setProviderEnabled(id(), v)}
+              />
+            </View>
+          )}
+        </Each>
+      </Surface>
+    </View>
+  );
+}
+
 function BaiduSection() {
   const baidu = () => settings().baidu;
   const setBaidu = (patch: Partial<ReturnType<typeof baidu>>) =>
@@ -462,6 +562,9 @@ export function SettingsPage() {
           </If>
           <If when={section() === "ai"}>
             <AiSection toast={(text) => toaster.show({ icon: "check", text })} />
+          </If>
+          <If when={section() === "providers"}>
+            <ProvidersSection />
           </If>
           <If when={section() === "baidu"}>
             <BaiduSection />

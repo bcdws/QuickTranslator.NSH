@@ -1,8 +1,8 @@
 // 主窗口「查词」：输入框 + 原形 / 查询次数 / 收藏 / 复制 + 各翻译源结果卡。
 // 动效：结果卡上浮（ResultCard）；星标收藏弹一下、复制图标切换（SessionActions）。
-import { computed, effect, signal, untracked, Scroll, Text, View } from "nsh";
+import { effect, signal, untracked, Scroll, Text, View } from "nsh";
 import { Button, Empty, TextField } from "../ui";
-import { ResultCard, isSlotHidden } from "../components/ResultCard";
+import { ResultList } from "../components/ResultList";
 import { CopyButton, SessionInfo, StarButton } from "../components/SessionActions";
 import { createLookupSession } from "../session";
 
@@ -11,7 +11,6 @@ import { pendingMainLookup } from "../store/nav";
 export function LookupPage() {
   const session = createLookupSession();
   const input = signal("");
-  const visible = computed(() => session.lookup.slots().filter((s) => !isSlotHidden(s)));
   const submit = () => session.run(input());
 
   let handled = 0;
@@ -56,9 +55,7 @@ export function LookupPage() {
         </View>
         <Scroll class="flex-1">
           <View class="gap-2.5 px-4 pb-4">
-            <Each of={visible()} key={(s) => s.id}>
-              {(slot) => <ResultCard slot={slot()} testID={`result-${slot().id}`} />}
-            </Each>
+            <ResultList slots={session.lookup.slots()} testPrefix="result" />
           </View>
         </Scroll>
       </If>

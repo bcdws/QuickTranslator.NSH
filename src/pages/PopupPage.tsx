@@ -4,10 +4,10 @@
 //   查询时整段原文作为上下文，可「返回原文」；收藏在后台查出释义后连同上下文保存，下方显示进度；
 // - 来源、各翻译源结果；八方向缩放热区。
 // 动效：弹框上浮 8pt 淡入（slow）；选区操作条上浮 4pt 淡入（labelIn）；星标弹一下；复制、固定图标切换（base）。
-import { computed, createMotion, effect, signal, untracked, Scroll, Text, View } from "nsh";
+import { createMotion, effect, signal, untracked, Scroll, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { Button, DragBar, Icon, IconButton, ResizeEdges, TextArea, motion } from "../ui";
-import { ResultCard, isSlotHidden } from "../components/ResultCard";
+import { ResultList } from "../components/ResultList";
 import { CopyButton, SessionInfo, StarButton } from "../components/SessionActions";
 import { createLookupSession, starInBackground } from "../session";
 import type { CaptureContext } from "../context";
@@ -27,7 +27,6 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
   const starProgress = signal<StarProgress>(null);
   session.run(original, props.context);
 
-  const visible = computed(() => session.lookup.slots().filter((s) => !isSlotHidden(s)));
   const enter = createMotion({ enter: motion.riseIn() });
   const selectionBar = createMotion();
   const pinned = signal(false);
@@ -154,9 +153,7 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
 
       <Scroll class="flex-1">
         <View class="gap-2 p-3">
-          <Each of={visible()} key={(s) => s.id}>
-            {(slot) => <ResultCard slot={slot()} scale={settings().popupFontSize} />}
-          </Each>
+          <ResultList slots={session.lookup.slots()} scale={settings().popupFontSize} />
         </View>
       </Scroll>
       <ResizeEdges />

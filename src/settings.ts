@@ -42,6 +42,10 @@ export type ThemeName = "system" | "light" | "dark" | "pink";
 export type PopupFontSize = "sm" | "md" | "lg" | "xl";
 export type PopupWidth = "narrow" | "normal" | "wide";
 
+/** 全部翻译源（顺序即默认显示顺序）；与 providers.ts 的 ProviderId 一致 */
+export const PROVIDER_IDS = ["dictcn", "dictionary", "mymemory", "youdao", "baidu", "ai"] as const;
+export type ProviderKey = (typeof PROVIDER_IDS)[number];
+
 export interface Settings {
   /** 界面主题（旧版 Dark / Light / Pink，新增跟随系统） */
   theme: ThemeName;
@@ -56,6 +60,12 @@ export interface Settings {
   /** 查词弹框的字号与宽度 */
   popupFontSize: PopupFontSize;
   popupWidth: PopupWidth;
+  /** 用户拖动缩放后的弹框大小（改「弹框宽度」时清空）；null 时按宽度档位 */
+  popupSize: { width: number; height: number } | null;
+  /** 翻译源显示顺序（弹框里拖动排序或在设置中调整） */
+  providerOrder: ProviderKey[];
+  /** 关闭的翻译源：不查询、不显示 */
+  disabledProviders: ProviderKey[];
   /** 取词触发键，默认中键（旧版 ConfigService.cs:89） */
   mouseButton: MouseButtonName;
   /** 长按判定毫秒数，100–2000，默认 250（旧版 ConfigService.cs:89-93） */
@@ -97,6 +107,9 @@ export const DEFAULT_SETTINGS: Settings = {
   excludedApps: [],
   popupFontSize: "md",
   popupWidth: "normal",
+  popupSize: null,
+  providerOrder: [...PROVIDER_IDS],
+  disabledProviders: [],
   mouseButton: "middle",
   longPressDelay: 250,
   ai: {
@@ -137,6 +150,21 @@ export function normalizeAppList(list: unknown[]): string[] {
   return out;
 }
 
+function coerceSize(v: unknown): { width: number; height: number } | null {
+  const s = v as { width?: unknown; height?: unknown } | null;
+  if (!s || typeof s !== "object") return null;
+  const w = num(s.width, 280, 2000, 0);
+  const h = num(s.height, 160, 2000, 0);
+  return w && h ? { width: w, height: h } : null;
+}
+
+/** 认识的源按保存的顺序，新增的源接在后面 */
+function coerceOrder(v: unknown): ProviderKey[] {
+  const known = new Set<string>(PROVIDER_IDS);
+  const ordered = Array.isArray(v) ? (v as unknown[]).filter((id): id is ProviderKey => known.has(id as string)) : [];
+  return [...new Set([...ordered, ...PROVIDER_IDS])];
+}
+
 function coerce(value: unknown): Settings {
   const raw = (typeof value === "object" && value !== null ? value : {}) as Record<string, any>;
   const ai = (typeof raw.ai === "object" && raw.ai ? raw.ai : {}) as Record<string, any>;
@@ -150,6 +178,11 @@ function coerce(value: unknown): Settings {
     excludedApps: Array.isArray(raw.excludedApps) ? normalizeAppList(raw.excludedApps) : [],
     popupFontSize: oneOf(raw.popupFontSize, ["sm", "md", "lg", "xl"] as const, D.popupFontSize),
     popupWidth: oneOf(raw.popupWidth, ["narrow", "normal", "wide"] as const, D.popupWidth),
+    popupSize: coerceSize(raw.popupSize),
+    providerOrder: coerceOrder(raw.providerOrder),
+    disabledProviders: Array.isArray(raw.disabledProviders)
+      ? PROVIDER_IDS.filter((id) => (raw.disabledProviders as unknown[]).includes(id))
+      : [],
     mouseButton: oneOf(raw.mouseButton, ["left", "right", "middle", "x1", "x2"] as const, D.mouseButton),
     longPressDelay: num(raw.longPressDelay, 100, 2000, D.longPressDelay),
     ai: {
@@ -219,4 +252,20 @@ export async function saveSettings(next: Settings): Promise<void> {
   settings.set(coerce(next));
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, JSON.stringify(settings(), null, 2));
+}
+
+/** 调整翻译源顺序：visible 是当前显示的那些源的新顺序，其余源保持原位 */
+export function reorderProviders(visible: ProviderKey[]): void {
+  updateSettings((s) => {
+    const set = new Set(visible);
+    const queue = [...visible];
+    return { ...s, providerOrder: s.providerOrder.map((id) => (set.has(id) ? queue.shift()! : id)) };
+  });
+}
+
+export function setProviderEnabled(id: ProviderKey, enabled: boolean): void {
+  updateSettings((s) => ({
+    ...s,
+    disabledProviders: enabled ? s.disabledProviders.filter((x) => x !== id) : [...new Set([...s.disabledProviders, id])],
+  }));
 }

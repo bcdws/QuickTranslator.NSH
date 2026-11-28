@@ -212,3 +212,50 @@ test("划词弹框：Alt+Q 翻译剪贴板，原文显示在可编辑框中", as
   expect(app.value("id:popup-source")).toBe("take into account the cost");
   // 选中部分原文后的「查询 / 收藏」在 --target windows 上验证（无头驱动的按键只到主窗口）
 });
+
+test("翻译源：设置中关闭的源不查询、不显示；上移后主窗口按新顺序显示", async () => {
+  const app = await launch({
+    platform: "windows",
+    network: {
+      "GET *://api.mymemory.translated.net/get*": { status: 200, body: JSON.stringify({ responseData: { translatedText: "你好" } }) },
+      "GET *://api.dictionaryapi.dev/api/v2/entries/en/hello": {
+        status: 200,
+        body: JSON.stringify([{ word: "hello", meanings: [{ partOfSpeech: "noun", definitions: [{ definition: "a greeting" }] }] }]),
+      },
+    },
+  });
+  await app.press("id:open-settings");
+  await app.press("id:nav-providers");
+  await app.press("id:provider-youdao"); // 关闭有道
+  await app.press("role:button[上移「翻译」]");
+  await app.press("role:button[上移「翻译」]"); // 翻译（MyMemory）移到第一位
+  await app.type("id:query-input", "hello");
+  await app.press("id:query-button");
+  await app.waitFor("text:你好");
+  await app.waitFor("text:noun a greeting");
+  expect(app.count("id:result-youdao")).toBe(0);
+  expect(app.requests().some((r) => r.url.includes("youdao"))).toBe(false);
+  const texts = app.texts();
+  expect(texts.indexOf("翻译")).toBeLessThan(texts.indexOf("词典"));
+});
+
+test("拖动结果卡片的手柄调整翻译源顺序并记住", async () => {
+  const app = await launch({
+    platform: "windows",
+    network: {
+      "GET *://api.mymemory.translated.net/get*": { status: 200, body: JSON.stringify({ responseData: { translatedText: "你好" } }) },
+    },
+  });
+  await app.type("id:query-input", "hello");
+  await app.press("id:query-button");
+  await app.waitFor("text:你好");
+  const before = app.texts();
+  expect(before.indexOf("词典·dict.cn")).toBeLessThan(before.indexOf("翻译"));
+  // 把「翻译」拖到最上面
+  await app.drag("id:drag-mymemory", { x: 0, y: -400 });
+  await app.waitUntil(() => app.texts().indexOf("翻译") < app.texts().indexOf("词典·dict.cn"));
+  await app.press("id:open-settings");
+  await app.press("id:nav-providers");
+  // 设置中的顺序同步变化：「翻译」排第一，不能再上移
+  expect(app.enabled("role:button[上移「翻译」]")).toBe(false);
+});

@@ -2,6 +2,9 @@
 // 不用文字字符或 emoji 充当图标。
 import { Image, token } from "nsh";
 import arrowLeft from "./icons/arrow-left.svg";
+import arrowUp from "./icons/arrow-up.svg";
+import arrowDown from "./icons/arrow-down.svg";
+import gripVertical from "./icons/grip-vertical.svg";
 import ellipsis from "./icons/ellipsis.svg";
 import bookOpen from "./icons/book-open.svg";
 import bookmark from "./icons/bookmark.svg";
@@ -43,6 +46,9 @@ import x from "./icons/x.svg";
 
 const ICONS = {
   arrowLeft,
+  arrowUp,
+  arrowDown,
+  gripVertical,
   ellipsis,
   bookOpen,
   bookmark,
