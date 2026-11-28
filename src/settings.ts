@@ -21,6 +21,12 @@ export interface AiSettings {
   prompt: string;
 }
 
+export interface BaiduSettings {
+  /** 百度翻译开放平台 APP ID（fanyi-api.baidu.com） */
+  appId: string;
+  secretKey: string;
+}
+
 export type ThemeName = "system" | "light" | "dark" | "pink";
 
 export interface Settings {
@@ -31,6 +37,7 @@ export interface Settings {
   /** 长按判定毫秒数，100–2000，默认 250（旧版 ConfigService.cs:89-93） */
   longPressDelay: number;
   ai: AiSettings;
+  baidu: BaiduSettings;
 }
 
 // ---------- 默认值（对齐旧版） ----------
@@ -68,6 +75,7 @@ export const DEFAULT_SETTINGS: Settings = {
     model: "kimi-latest-8k", // 旧版 ConfigService.cs:112
     prompt: DEFAULT_AI_PROMPT,
   },
+  baidu: { appId: "", secretKey: "" },
 };
 
 const SETTINGS_FILE = "settings.json";
@@ -85,6 +93,7 @@ const bool = (v: unknown, d: boolean): boolean => (typeof v === "boolean" ? v : 
 function coerce(value: unknown): Settings {
   const raw = (typeof value === "object" && value !== null ? value : {}) as Record<string, any>;
   const ai = (typeof raw.ai === "object" && raw.ai ? raw.ai : {}) as Record<string, any>;
+  const baidu = (typeof raw.baidu === "object" && raw.baidu ? raw.baidu : {}) as Record<string, any>;
   const D = DEFAULT_SETTINGS;
   return {
     theme: oneOf(raw.theme, ["system", "light", "dark", "pink"] as const, D.theme),
@@ -96,6 +105,7 @@ function coerce(value: unknown): Settings {
       model: str(ai.model, D.ai.model, false),
       prompt: str(ai.prompt, D.ai.prompt, false),
     },
+    baidu: { appId: str(baidu.appId, "").trim(), secretKey: str(baidu.secretKey, "").trim() },
   };
 }
 void bool;
