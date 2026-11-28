@@ -13,9 +13,13 @@ import { View, Text, Scroll, Clipboard } from "nsh";
 import { Input } from "nsh/base";
 import { createLookup } from "./src/lookup";
 import { ResultCard } from "./src/components/ResultCard";
+import { SettingsWindow } from "./src/components/SettingsWindow";
+import { loadSettings, settings } from "./src/settings";
 
 // 主窗口开闭（受控）：右上角 X 关闭只是隐藏，托盘菜单可再打开。
 const mainOpen = signal(true);
+// 设置窗口开闭（kind: dialog，Escape/关钮可关）
+const settingsOpen = signal(false);
 
 // ---------- 全局热键动作：读剪贴板 → 弹窗翻译（对应旧版划词取词） ----------
 function openQuickLookup() {
@@ -75,7 +79,7 @@ function MainApp() {
       </Scroll>
 
       <Text style={{ color: token("muted"), fontSize: 11, padding: 8 }}>
-        全局热键 Alt+Q：翻译剪贴板内容
+        全局热键 Alt+Q：翻译剪贴板内容；选中后长按配置的鼠标键也可取词
       </Text>
     </View>
   );
@@ -107,6 +111,7 @@ Tray.set({
   menu: [
     { label: "划词翻译（Alt+Q）", onSelect: openQuickLookup },
     { label: "显示主窗口", onSelect: () => mainOpen.set(true) },
+    { label: "设置", onSelect: () => settingsOpen.set(true) },
     { label: "退出", onSelect: () => Application.quit() },
   ],
 });
@@ -115,20 +120,33 @@ GlobalShortcut.register("alt+q", openQuickLookup).catch(() => {
   // 热键被其他程序占用时不致命：主窗口仍可用
 });
 
-// ---------- 应用根：主窗口（受控开闭） ----------
+// ---------- 应用根：主窗口 + 设置窗口（受控开闭） ----------
 function AppRoot() {
   return (
-    <Window
-      id="main"
-      title="Quick Translator"
-      open={mainOpen()}
-      onOpenChange={(e) => mainOpen.set(e.open)}
-      defaultSize={{ width: 440, height: 600 }}
-      minSize={{ width: 340, height: 420 }}
-    >
-      <MainApp />
-    </Window>
+    <>
+      <Window
+        id="main"
+        title="Quick Translator"
+        open={mainOpen()}
+        onOpenChange={(e) => mainOpen.set(e.open)}
+        defaultSize={{ width: 440, height: 600 }}
+        minSize={{ width: 340, height: 420 }}
+      >
+        <MainApp />
+      </Window>
+      <Window
+        id="settings"
+        title="设置"
+        kind="dialog"
+        open={settingsOpen()}
+        onOpenChange={(e) => settingsOpen.set(e.open)}
+        defaultSize={{ width: 480, height: 640 }}
+      >
+        <SettingsWindow />
+      </Window>
+    </>
   );
 }
 
-mount(AppRoot);
+// 启动时加载持久化设置（${dataDir}/settings.json），完成后再挂载（AI 源读 settings()）
+loadSettings().finally(() => mount(AppRoot));
