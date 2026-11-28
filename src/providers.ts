@@ -3,7 +3,7 @@
 // 每个 Provider 把查询文本转成统一的展示模型（音标 + 释义行 + 可选发音 URL + 例句/近义词）。
 // TODO 需要百度的 appKey/appSecret 时走自建 Worker（Backend/translator，直接复用不改）。
 
-export type ProviderId = "dictionary" | "mymemory" | "dictcn" | "ai";
+export type ProviderId = "dictionary" | "mymemory" | "dictcn" | "youdao" | "ai";
 
 import type { CaptureContext } from "./context";
 import { renderPrompt } from "./context";
@@ -70,6 +70,46 @@ const mymemory: Provider = {
     const translated = data?.responseData?.translatedText;
     if (!translated || /MYMEMORY WARNING/i.test(translated)) throw new Error("no-translation");
     return { lines: [{ text: String(translated) }] };
+  },
+};
+
+// 2b) 有道翻译（移动版免 key 接口）：POST https://m.youdao.com/translate 表单 inputtext/AUTO，
+//     响应是整页 HTML，从 id="translateResult" 的 <li> 里取译文。
+//     移植自旧版 DC.Translator.Core/TransApi/YoudaoApi.cs：同样带移动端 UA/Referer/Origin
+//     头伪装浏览器（旧版还带了一串登录 Cookie，实测无 Cookie 也返回结果，故不携带）。
+const youdao: Provider = {
+  id: "youdao",
+  label: "有道",
+  async run(text) {
+    const res = await fetch("https://m.youdao.com/translate", {
+      method: "POST",
+      headers: {
+        // 旧版 YoudaoApi.cs 的请求头集（移动端 Safari）：缺少时可能被风控拦截
+        Accept:
+          "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+        "User-Agent":
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1",
+        "Content-Type": "application/x-www-form-urlencoded",
+        Dnt: "1",
+        Origin: "https://m.youdao.com",
+        Referer: "https://m.youdao.com/translate",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "same-origin",
+        "Sec-Fetch-User": "?1",
+        "Upgrade-Insecure-Requests": "1",
+      },
+      body: `inputtext=${encodeURIComponent(text.trim())}&type=AUTO`,
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const html = await res.text();
+    // 旧版正则：id="translateResult">\s*<li>([\s\S]*?)</li>，未命中按无结果处理
+    const m = html.match(/id="translateResult">\s*<li>([\s\S]*?)<\/li>/);
+    if (!m) throw new Error("no-translation");
+    // 旧版 dst 原样保留内嵌 HTML（如 <br> 换行）；纯文本化更稳妥，多余空白合并
+    const dst = m[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").trim();
+    if (!dst) throw new Error("no-translation");
+    return { lines: [{ text: dst }] };
   },
 };
 
@@ -254,6 +294,6 @@ const ai: Provider = {
 };
 
 // 当前启用的翻译源（dict.cn 放最前：单词查询内容最全；长句时它快速抛 not-a-word 落到机翻）
-// nsh.json 的 network.hosts 已放行：dict.cn、audio.dict.cn、dict.youdao.com（发音兜底）等本文件用到的域
-// AI 放最后（流式，配置了端点才有内容，未配置时报 ai-not-configured）
-export const providers: Provider[] = [dictcn, dictionary, mymemory, ai];
+// nsh.json 的 network.hosts 已放行：dict.cn、audio.dict.cn、dict.youdao.com（发音兜底）、
+// m.youdao.com（有道免 key 翻译）等本文件用到的域。AI 放最后（流式，未配置时报 ai-not-configured）
+export const providers: Provider[] = [dictcn, dictionary, mymemory, youdao, ai];

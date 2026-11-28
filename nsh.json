@@ -14,7 +14,8 @@
         "api.mymemory.translated.net",
         "dict.cn",
         "audio.dict.cn",
-        "dict.youdao.com"
+        "dict.youdao.com",
+        "m.youdao.com"
       ]
     },
     "fs": { "write": ["${dataDir}"] },
