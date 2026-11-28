@@ -17,6 +17,8 @@ export interface Slot {
 
 export interface Lookup {
   slots: () => Slot[];
+  /** 只保留最快完成的普通源（弹框用）：其余源照常查询但不展示 */
+  primary: () => Slot | null;
   /** AI 回复第一行给出的单词原形（只在查单个英文单词时） */
   lemma: () => string | null;
   /** 开始查询；返回的 Promise 在 AI 源结束（成功、失败或未配置）时完成 */
@@ -25,9 +27,11 @@ export interface Lookup {
   cancel: () => void;
 }
 
-export function createLookup(): Lookup {
+export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
   const slots = signal<Slot[]>([]);
   const lemma = signal<string | null>(null);
+  /** 第一个完成的非 AI 源（弹框只显示它，其余丢掉） */
+  const primaryId = signal<ProviderId | null>(null);
   let generation = 0;
   /** 进行中的 AI 请求：新查询或取消时中止，迟到的增量不再写回已关闭的窗口 */
   let inFlight: AbortController | null = null;
@@ -46,12 +50,16 @@ export function createLookup(): Lookup {
     const gen = ++generation;
     const wantLemma = isSingleWord(trimmed);
     lemma.set(null);
+    primaryId.set(null);
     const providers = activeProviders();
     slots.set(providers.map((p) => ({ id: p.id, status: "loading" as const })));
     let aiDone: Promise<void> = Promise.resolve();
 
     for (const p of providers) {
-      const done = (value: ProviderResult) => patch(gen, p.id, (r) => ({ ...r, status: "ok", value }));
+      const done = (value: ProviderResult) => {
+        if (gen === generation && options?.primaryOnly && p.id !== "ai" && primaryId() === null) primaryId.set(p.id);
+        patch(gen, p.id, (r) => ({ ...r, status: "ok", value }));
+      };
       const fail = (e: unknown) =>
         patch(gen, p.id, (r) => ({ ...r, status: "error", error: String((e as Error)?.message ?? e) }));
 
@@ -90,6 +98,11 @@ export function createLookup(): Lookup {
 
   return {
     slots: () => slots(),
+    primary: () => {
+      if (!options?.primaryOnly) return null;
+      const id = primaryId();
+      return id ? (slots().find((s) => s.id === id) ?? null) : null;
+    },
     lemma: () => lemma(),
     run,
     cancel: () => {
