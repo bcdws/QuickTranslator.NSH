@@ -5,6 +5,7 @@ import { signal } from "nsh";
 import { activeProviders, type ProviderId, type ProviderResult } from "./providers";
 import type { CaptureContext } from "./context";
 import { isSingleWord, splitLemma } from "./lemma";
+import { targetLanguage } from "./providers";
 
 export interface Slot {
   id: ProviderId;
@@ -105,7 +106,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
       if (!options?.primaryOnly) return null;
       const all = slots();
       // 单词优先给词典结果（带词性/音标/例句）；短语和句子用最先返回的翻译源
-      if (isSingleWord(queried())) {
+      if (isSingleWord(queried()) && targetLanguage(queried()) === "zh") {
         const dict = all.find((s) => (s.id === "dictcn" || s.id === "dictionary") && s.status === "ok");
         if (dict) return dict;
       }

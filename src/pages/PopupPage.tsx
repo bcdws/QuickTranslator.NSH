@@ -4,8 +4,8 @@
 // 选区查询、收藏、固定、八方向缩放等交互保持不变。
 import { createMotion, effect, signal, untracked, Scroll, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import { Button, DragBar, Icon, IconButton, ResizeEdges, Segmented, Switch, TextArea, motion } from "../ui";
-import { PrimarySections, type ResultTab } from "../components/DefinitionView";
+import { Button, DragBar, Icon, IconButton, ResizeEdges, Switch, TextArea, motion } from "../ui";
+import { PrimarySections } from "../components/DefinitionView";
 import { CopyButton, PronounceButton, SessionInfo, StarButton } from "../components/SessionActions";
 import { createLookupSession, starInBackground } from "../session";
 import type { CaptureContext } from "../context";
@@ -23,8 +23,6 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
   /** 正在查询原文中选出的一部分（可返回原文） */
   const inSelection = signal(false);
   const starProgress = signal<StarProgress>(null);
-  /** 结果页签：普通翻译 / AI */
-  const tab = signal<ResultTab>("translation");
   /** 普通翻译里的例句开关 */
   const showExamples = signal(true);
   const aiConfigured = () => !!settings().ai.endpoint;
@@ -159,41 +157,40 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
       </View>
 
       <View class="flex-row items-center gap-2 px-3 pt-1">
-        <If when={aiConfigured()}>
-          <Segmented
-            testID="result-tabs"
-            size="sm"
-            accessibilityLabel="结果切换"
-            options={[
-              { value: "translation", label: "翻译" },
-              { value: "ai", label: "AI" },
-            ]}
-            value={tab()}
-            onChange={(v) => tab.set(v as ResultTab)}
-          />
-        </If>
         <View class="flex-1" />
-        <If when={tab() === "translation"}>
-          <Switch
-            testID="toggle-examples"
-            checked={showExamples()}
-            onChange={showExamples.set}
-            label="例句"
-            accessibilityLabel="显示例句"
-          />
-        </If>
+        <Switch
+          testID="toggle-examples"
+          checked={showExamples()}
+          onChange={showExamples.set}
+          label="例句"
+          accessibilityLabel="显示例句"
+        />
       </View>
 
       <Scroll class="flex-1">
-        <View class="px-3 pb-3 pt-2">
-          <PrimarySections
-            primary={session.lookup.primary()}
-            ai={aiConfigured() ? (session.lookup.slots().find((s) => s.id === "ai") ?? null) : null}
-            slots={session.lookup.slots()}
-            tab={tab()}
-            showExamples={showExamples()}
-            scale={settings().popupFontSize}
-          />
+        <View class="flex-row items-start gap-3 px-3 pb-3 pt-2">
+          <View class="min-w-0 flex-1">
+            <PrimarySections
+              mode="translation"
+              primary={session.lookup.primary()}
+              ai={null}
+              slots={session.lookup.slots()}
+              showExamples={showExamples()}
+              scale={settings().popupFontSize}
+            />
+          </View>
+          <If when={aiConfigured()}>
+            <View class="min-w-0 flex-1">
+              <PrimarySections
+                mode="ai"
+                primary={null}
+                ai={session.lookup.slots().find((s) => s.id === "ai") ?? null}
+                slots={session.lookup.slots()}
+                showExamples={showExamples()}
+                scale={settings().popupFontSize}
+              />
+            </View>
+          </If>
         </View>
       </Scroll>
       <ResizeEdges />

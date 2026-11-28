@@ -43,7 +43,7 @@ const dictionary: Provider = {
   label: "词典",
   async run(text) {
     const word = text.trim();
-    if (!isWordLike(word)) throw new Error("not-a-word");
+    if (!isWordLike(word) || targetLanguage(word) !== "zh") throw new Error("not-a-word");
     const res = await fetch(
       `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.toLowerCase())}`
     );
@@ -70,8 +70,9 @@ const mymemory: Provider = {
   id: "mymemory",
   label: "翻译",
   async run(text) {
+    const pair = targetLanguage(text) === "zh" ? "en|zh-CN" : "zh-CN|en";
     const res = await fetch(
-      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text.trim())}&langpair=en|zh-CN`
+      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text.trim())}&langpair=${pair}`
     );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -162,7 +163,7 @@ const dictcn: Provider = {
   label: "词典·dict.cn",
   async run(text) {
     const word = text.trim();
-    if (!isWordLike(word)) throw new Error("not-a-word");
+    if (!isWordLike(word) || targetLanguage(word) !== "zh") throw new Error("not-a-word");
     // 旧版：3s 超时、非 200 按无结果处理；NSH fetch 为运行时实现，超时暂不单设
     const res = await fetch(`https://dict.cn/search?q=${encodeURIComponent(word)}`, {
       headers: { "User-Agent": DICT_CN_UA },
@@ -267,6 +268,11 @@ export function countEnglish(text: string): number {
   return (text.match(/[A-Za-z]/g) ?? []).length;
 }
 
+/** 目标语言：中文占优 → 译为英文，否则译为中文（英文/数字为主都按英文处理） */
+export function targetLanguage(text: string): "zh" | "en" {
+  return countChinese(text) * 2 > countEnglish(text) ? "en" : "zh";
+}
+
 export function baiduSign(appId: string, q: string, salt: string, secretKey: string): string {
   return createHash("md5").update(appId + q + salt + secretKey).digest("hex");
 }
@@ -279,9 +285,9 @@ const baidu: Provider = {
     const { appId, secretKey } = settings().baidu;
     if (!appId || !secretKey) throw new Error("baidu-not-configured");
     const q = text.trim();
-    const zhFirst = countChinese(q) > countEnglish(q);
-    const from = zhFirst ? "zh" : "en";
-    const to = zhFirst ? "en" : "zh";
+    const zhTarget = targetLanguage(q) === "zh";
+    const from = zhTarget ? "en" : "zh";
+    const to = zhTarget ? "zh" : "en";
     const salt = String(Math.floor(Math.random() * 100000));
     const sign = baiduSign(appId, q, salt, secretKey);
     const url =

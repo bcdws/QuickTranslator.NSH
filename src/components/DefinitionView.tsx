@@ -196,18 +196,18 @@ export function bodyFontSize(scale: TextScale): number {
   return FONT[scale];
 }
 
-export type ResultTab = "translation" | "ai";
+export type ResultMode = "translation" | "ai";
 
 /**
- * 弹框结果：左右两个页签（普通翻译 / AI），点哪个看哪个。
+ * 弹框结果：普通翻译与 AI 左右并排对比。
  * 普通翻译只保留一个供应商——单词优先词典（带词性、可显示例句），短语/句子用最先返回的翻译源。
  * props 是响应式 getter，组件体只执行一次，所以全部用函数在 JSX 里现取。
  */
 export function PrimarySections(props: {
+  mode: ResultMode;
   primary: Slot | null;
   ai: Slot | null;
   slots: Slot[];
-  tab: ResultTab;
   showExamples: boolean;
   scale?: TextScale;
 }) {
@@ -216,8 +216,21 @@ export function PrimarySections(props: {
   const usable = (s: Slot | null) => (s && !hiddenError(s) ? s : null);
   const primary = () => usable(props.primary);
   const ai = () => usable(props.ai);
-  const translation = () => props.tab === "translation";
   const lines = () => valueLines(primary() ?? undefined);
+  /** 相同词性的释义并成一组：词性单独一行，下面跟该词性的释义 */
+  const groups = () => {
+    const out: { pos: string; lines: { pos?: string; text: string }[] }[] = [];
+    for (const l of lines()) {
+      const pos = (l.pos ?? "").trim();
+      let g = out.find((x) => x.pos === pos);
+      if (!g) {
+        g = { pos, lines: [] };
+        out.push(g);
+      }
+      g.lines.push(l);
+    }
+    return out;
+  };
   const examples = () => (primary()?.status === "ok" ? (primary()!.value?.examples ?? []) : []);
   const dict = () => primary()?.id === "dictcn" || primary()?.id === "dictionary";
   const aiText = () => {
@@ -228,26 +241,32 @@ export function PrimarySections(props: {
   };
   const ordinary = () => props.slots.filter((s) => s.id !== "ai");
   const settled = () => ordinary().length > 0 && ordinary().every((s) => s.status !== "loading");
-  const empty = () => translation() && !primary() && (ai() === null || props.tab === "translation");
+  const empty = () => props.mode === "translation" && !primary();
 
   return (
     <View>
-      <If when={translation()}>
+      <If when={props.mode === "translation"}>
         <If when={primary()}>
           <Section
             title={dict() ? "释义" : "翻译"}
             testID="section-primary"
             loading={primary()?.status === "loading"}
           >
-            <View class="gap-0.5">
-              <Each of={lines()} key={(l) => `${l.pos ?? ""}|${l.text}`}>
-                {(line) => (
-                  <Text class="text-foreground" style={body()}>
-                    <If when={line().pos}>
-                      <Text class="text-muted-foreground">{line().pos} </Text>
+            <View class="gap-2">
+              <Each of={groups()} key={(g) => g.pos}>
+                {(g) => (
+                  <View class="gap-0.5">
+                    <If when={g().pos}>
+                      <Text class="text-xs font-medium text-muted-foreground">{g().pos}</Text>
                     </If>
-                    {line().text}
-                  </Text>
+                    <Each of={g().lines} key={(l) => l.text}>
+                      {(line) => (
+                        <Text class="text-foreground" style={body()}>
+                          {line().text}
+                        </Text>
+                      )}
+                    </Each>
+                  </View>
                 )}
               </Each>
             </View>
@@ -283,7 +302,7 @@ export function PrimarySections(props: {
         </If>
       </If>
 
-      <If when={!translation()}>
+      <If when={props.mode === "ai"}>
         <Section title="AI" testID="section-ai" loading={ai()?.status === "loading" && !aiText()}>
           <If when={aiText()}>
             <Text class="text-foreground" style={body()}>
