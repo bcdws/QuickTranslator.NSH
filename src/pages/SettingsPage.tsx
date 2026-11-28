@@ -1,7 +1,8 @@
 // 设置窗口：左侧导航（常规 / 模型配置 / 关于），右侧内容淡入。改动即时生效并自动保存。
 // 动效：导航选中底滑动（SideTabs, base, ease-in-out）；切换分区时内容上浮 4pt 淡入（labelIn）。
 import { createMotion, effect, signal, Scroll, Text, View, appInfo } from "nsh";
-import { Button, Field, SectionTitle, Select, SideTabs, Slider, TextArea, TextField, motion } from "../ui";
+import { Button, Field, SectionTitle, Segmented, Select, SideTabs, Slider, TextArea, TextField, motion } from "../ui";
+import { THEME_OPTIONS } from "../theme";
 import { DEFAULT_AI_PROMPT, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
 
 const BUTTON_OPTIONS: { value: MouseButtonName; label: string }[] = [
@@ -23,6 +24,16 @@ const SECTIONS: { value: Section; label: string; icon: "settings" | "sparkles" |
 function GeneralSection() {
   return (
     <View class="gap-5">
+      <SectionTitle title="外观" />
+      <Field label="主题">
+        <Segmented
+          testID="theme-select"
+          accessibilityLabel="主题"
+          options={THEME_OPTIONS}
+          value={settings().theme}
+          onChange={(v) => updateSettings((s) => ({ ...s, theme: v as typeof s.theme }))}
+        />
+      </Field>
       <SectionTitle title="取词" />
       <Field label="取词按键" description="选中文字后长按这个键查词；短按仍是按键原来的功能。">
         <Select

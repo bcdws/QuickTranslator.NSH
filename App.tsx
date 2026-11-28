@@ -7,6 +7,7 @@ import { LookupHint, LookupPage } from "./src/pages/LookupPage";
 import { PopupPage, POPUP_ID } from "./src/pages/PopupPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
 import { loadSettings } from "./src/settings";
+import { watchTheme } from "./src/theme";
 import { setHelperCallbacks, watchHelperSettings, type CapturedInfo } from "./src/helperProc";
 import { extractSentence, type CaptureContext } from "./src/context";
 import { placePopup } from "./src/popupPlacement";
@@ -127,6 +128,7 @@ setHelperCallbacks({
 Application.on("secondInstance", () => showMain());
 
 loadSettings().finally(() => {
+  watchTheme();
   watchHelperSettings();
   mount(AppRoot);
 });

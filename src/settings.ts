@@ -21,7 +21,11 @@ export interface AiSettings {
   prompt: string;
 }
 
+export type ThemeName = "system" | "light" | "dark" | "pink";
+
 export interface Settings {
+  /** 界面主题（旧版 Dark / Light / Pink，新增跟随系统） */
+  theme: ThemeName;
   /** 取词触发键，默认中键（旧版 ConfigService.cs:89） */
   mouseButton: MouseButtonName;
   /** 长按判定毫秒数，100–2000，默认 250（旧版 ConfigService.cs:89-93） */
@@ -55,6 +59,7 @@ export const DEFAULT_AI_PROMPT =
   "n. 爱好者；增益效果";
 
 export const DEFAULT_SETTINGS: Settings = {
+  theme: "system",
   mouseButton: "middle",
   longPressDelay: 250,
   ai: {
@@ -69,28 +74,31 @@ const SETTINGS_FILE = "settings.json";
 
 // ---------- 加载 / 保存 ----------
 
+// ---- 容错读取：不认识的形状一律落回默认值（对应旧版 Enum.TryParse / TryParse 的容错） ----
+const oneOf = <T extends string>(v: unknown, all: readonly T[], d: T): T => (all.includes(v as T) ? (v as T) : d);
+const str = (v: unknown, d: string, allowEmpty = true): string =>
+  typeof v === "string" && (allowEmpty || v) ? v : d;
+const num = (v: unknown, min: number, max: number, d: number): number =>
+  typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : d;
+const bool = (v: unknown, d: boolean): boolean => (typeof v === "boolean" ? v : d);
+
 function coerce(value: unknown): Settings {
-  // 不认识的形状一律落回默认值（对应旧版 Enum.TryParse/TryParse 的容错）
-  if (typeof value !== "object" || value === null) return { ...DEFAULT_SETTINGS };
-  const raw = value as Partial<Settings>;
-  const buttons: MouseButtonName[] = ["left", "right", "middle", "x1", "x2"];
-  const ai = (raw.ai ?? {}) as Partial<AiSettings>;
+  const raw = (typeof value === "object" && value !== null ? value : {}) as Record<string, any>;
+  const ai = (typeof raw.ai === "object" && raw.ai ? raw.ai : {}) as Record<string, any>;
+  const D = DEFAULT_SETTINGS;
   return {
-    mouseButton: buttons.includes(raw.mouseButton as MouseButtonName)
-      ? (raw.mouseButton as MouseButtonName)
-      : DEFAULT_SETTINGS.mouseButton,
-    longPressDelay:
-      typeof raw.longPressDelay === "number" && raw.longPressDelay >= 100 && raw.longPressDelay <= 2000
-        ? Math.round(raw.longPressDelay)
-        : DEFAULT_SETTINGS.longPressDelay,
+    theme: oneOf(raw.theme, ["system", "light", "dark", "pink"] as const, D.theme),
+    mouseButton: oneOf(raw.mouseButton, ["left", "right", "middle", "x1", "x2"] as const, D.mouseButton),
+    longPressDelay: num(raw.longPressDelay, 100, 2000, D.longPressDelay),
     ai: {
-      endpoint: typeof ai.endpoint === "string" ? ai.endpoint : "",
-      apiKey: typeof ai.apiKey === "string" ? ai.apiKey : "",
-      model: typeof ai.model === "string" && ai.model ? ai.model : DEFAULT_SETTINGS.ai.model,
-      prompt: typeof ai.prompt === "string" && ai.prompt ? ai.prompt : DEFAULT_SETTINGS.ai.prompt,
+      endpoint: str(ai.endpoint, ""),
+      apiKey: str(ai.apiKey, ""),
+      model: str(ai.model, D.ai.model, false),
+      prompt: str(ai.prompt, D.ai.prompt, false),
     },
   };
 }
+void bool;
 
 function settingsPath(): string | null {
   const dir = process.dataDir; // 打包版 = %APPDATA%\com.dc.quicktranslator（engine lib.rs:1441）
