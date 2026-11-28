@@ -12,12 +12,15 @@ export type UpdateState =
   | { phase: "checking"; manual: boolean }
   | { phase: "upToDate"; at: number }
   | { phase: "available"; update: AppUpdate }
-  | { phase: "downloading"; update: AppUpdate; received: number; total: number | null }
+  | { phase: "downloading"; update: AppUpdate }
   | { phase: "ready"; update: AppUpdate; onQuit: boolean }
   | { phase: "error"; message: string; update?: AppUpdate };
 
 const state = signal<UpdateState>({ phase: "idle" });
 const windowOpen = signal(false);
+// 下载进度单独一个 signal：进度每次变化只更新进度条，不让窗口其他部分重建 / 重播动效
+const progress = signal<{ received: number; total: number | null }>({ received: 0, total: null });
+export const updateProgress = () => progress();
 
 export const updateState = () => state();
 export const isUpdateWindowOpen = () => windowOpen();
@@ -88,9 +91,10 @@ export async function download(silent = false): Promise<void> {
   if (s.phase !== "available" && !(s.phase === "error" && s.update)) return;
   const update = s.update!;
   if (!update.canInstall) return;
-  state.set({ phase: "downloading", update, received: 0, total: null });
+  progress.set({ received: 0, total: null });
+  state.set({ phase: "downloading", update });
   try {
-    await downloadUpdate(({ received, total }) => state.set({ phase: "downloading", update, received, total: total ?? null }));
+    await downloadUpdate(({ received, total }) => progress.set({ received, total: total ?? null }));
     if (silent) {
       await installOnQuit();
       state.set({ phase: "ready", update, onQuit: true });

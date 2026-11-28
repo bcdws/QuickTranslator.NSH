@@ -1,6 +1,6 @@
 // 软件更新窗口：新版本说明 → 下载进度 → 立即安装并重启 / 退出时安装；也显示「已是最新」和失败原因。
 // 动效：阶段切换时内容上浮 4pt 淡入（labelIn）；下载进度条宽度平滑过渡（fast）。
-import { appInfo, createMotion, effect, openUrl, untracked, Scroll, Text, View } from "nsh";
+import { appInfo, computed, createMotion, effect, openUrl, untracked, Scroll, Text, View } from "nsh";
 import { Button, ButtonRow, Icon, ProgressBar, Separator, Spinner, Surface, Switch, motion } from "../ui";
 import {
   checkForUpdatesNow,
@@ -9,6 +9,7 @@ import {
   installNow,
   setUpdateWindowOpen,
   skipVersion,
+  updateProgress,
   updateState,
 } from "../update";
 import { settings, updateSettings } from "../settings";
@@ -19,9 +20,11 @@ const RELEASES = "https://github.com/bcdws/QuickTranslator.NSH/releases";
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
 export function UpdatePage() {
+  // 只在阶段变化时播放切换动效（computed 的值不变时不通知；进度在单独的 signal 里）
+  const phase = computed(() => updateState().phase);
   const content = createMotion();
   effect(() => {
-    void updateState().phase;
+    void phase();
     untracked(() => void content.play(motion.labelIn));
   });
   const current = () => appInfo().version ?? "开发版";
@@ -78,7 +81,7 @@ export function UpdatePage() {
 
         <If when={updateState().phase === "downloading"}>
           {(() => {
-            const s = () => updateState() as { received: number; total: number | null };
+            const s = updateProgress;
             return (
               <View class="gap-1.5">
                 <ProgressBar value={s().total ? (s().received / s().total!) * 100 : 0} label="下载进度" />
