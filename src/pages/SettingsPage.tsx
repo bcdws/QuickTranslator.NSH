@@ -14,6 +14,7 @@ import {
   Slider,
   Surface,
   Switch,
+  ProgressBar,
   TextArea,
   TextField,
   confirm,
@@ -33,7 +34,7 @@ import {
   MOUSE_BUTTON_LABEL, dataDir, normalizeAppList, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
 import { launchAtLogin, setLaunchAtLogin } from "../launch";
 import { run } from "process";
-import { checkForUpdatesNow, updateState } from "../update";
+import { checkForUpdatesNow, download, installLater, installNow, skipVersion, updateProgress, updateState } from "../update";
 import { currentSettingsSection, setSettingsSection, type SettingsSection } from "../store/nav";
 import { syncConfigured, syncNow, syncStatus, testSyncTarget, type SyncStatus } from "../sync";
 import { providerLabel } from "../providers";
@@ -592,7 +593,7 @@ function SyncSection() {
   );
 }
 
-/** 检查更新的结果：不弹窗，显示在按钮下面 */
+/** 检查更新的结果与操作：不弹窗，检查 / 下载进度 / 安装都在「检查更新」按钮下面完成 */
 function UpdateStatusLine() {
   const line = (): { text: string; tone: "muted" | "success" | "destructive" | "primary" } | null => {
     const s = updateState();
@@ -608,25 +609,64 @@ function UpdateStatusLine() {
       case "downloading":
         return { text: `正在下载新版本 ${s.update.version}…`, tone: "primary" };
       case "ready":
-        return { text: s.onQuit ? `新版本 ${s.update.version} 将在退出时安装` : `新版本 ${s.update.version} 已下载，等待安装`, tone: "primary" };
+        return { text: s.onQuit ? `新版本 ${s.update.version} 将在退出时安装` : `新版本 ${s.update.version} 已下载`, tone: "primary" };
       default:
         return null;
     }
   };
   const TONE = { muted: "text-muted-foreground", success: "text-success", destructive: "text-destructive", primary: "text-highlight" };
+  const percent = () => {
+    const p = updateProgress();
+    return p.total ? Math.min(100, Math.round((p.received / p.total) * 100)) : null;
+  };
+  const size = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
+  const readyOnQuit = () => {
+    const s = updateState();
+    return s.phase === "ready" && s.onQuit;
+  };
+  const retryable = () => {
+    const s = updateState();
+    return s.phase === "error" && !!s.update;
+  };
   return (
-    <If when={line()}>
-      {(l) => (
-        <View class="flex-row items-center gap-2">
+    <View class="gap-2">
+      <If when={line()}>
+        {(l) => (
           <Text testID="update-status" class={`text-xs ${TONE[l().tone]}`}>
             {l().text}
           </Text>
-          <If when={["available", "downloading", "ready"].includes(updateState().phase)}>
-            <Button size="sm" variant="ghost" label="查看" onPress={checkForUpdatesNow} />
+        )}
+      </If>
+      <If when={updateState().phase === "downloading"}>
+        <View class="gap-1.5">
+          <ProgressBar value={percent() ?? 0} label="更新下载进度" />
+          <Text testID="update-progress" class="text-xs text-muted-foreground">
+            {percent() === null
+              ? `${size(updateProgress().received)} 已下载`
+              : `${percent()}% · ${size(updateProgress().received)} / ${size(updateProgress().total ?? 0)}`}
+          </Text>
+        </View>
+      </If>
+      <If when={updateState().phase === "available"}>
+        <View class="flex-row items-center gap-2">
+          <Button size="sm" variant="primary" icon="download" label="下载" onPress={() => void download()} />
+          <Button size="sm" variant="ghost" label="跳过此版本" onPress={() => void skipVersion()} />
+        </View>
+      </If>
+      <If when={updateState().phase === "ready"}>
+        <View class="flex-row items-center gap-2">
+          <Button testID="install-update" size="sm" variant="primary" icon="download" label="安装" onPress={() => void installNow()} />
+          <If when={!readyOnQuit()}>
+            <Button size="sm" variant="ghost" label="退出时安装" onPress={() => void installLater()} />
           </If>
         </View>
-      )}
-    </If>
+      </If>
+      <If when={retryable()}>
+        <View class="flex-row items-center gap-2">
+          <Button size="sm" variant="primary" icon="download" label="重试下载" onPress={() => void download()} />
+        </View>
+      </If>
+    </View>
   );
 }
 
@@ -644,9 +684,9 @@ function AboutSection() {
             testID="check-update"
             size="sm"
             icon="refresh"
-            label="检查更新"
+            label={updateState().phase === "downloading" ? "下载中" : "检查更新"}
             loading={updateState().phase === "checking"}
-            disabled={updateState().phase === "checking"}
+            disabled={updateState().phase === "checking" || updateState().phase === "downloading"}
             onPress={checkForUpdatesNow}
           />
           <Button
