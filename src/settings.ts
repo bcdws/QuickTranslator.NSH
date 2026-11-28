@@ -198,8 +198,9 @@ function coerce(value: unknown): Settings {
     popupWidth: oneOf(raw.popupWidth, ["narrow", "normal", "wide"] as const, D.popupWidth),
     popupSize: coerceSize(raw.popupSize),
     providerOrder: coerceOrder(raw.providerOrder),
+    // AI 始终开启，旧配置里关掉的 AI 直接忽略
     disabledProviders: Array.isArray(raw.disabledProviders)
-      ? PROVIDER_IDS.filter((id) => (raw.disabledProviders as unknown[]).includes(id))
+      ? PROVIDER_IDS.filter((id) => id !== "ai" && (raw.disabledProviders as unknown[]).includes(id))
       : [],
     mouseButton: oneOf(raw.mouseButton, ["left", "right", "middle", "x1", "x2"] as const, D.mouseButton),
     longPressDelay: num(raw.longPressDelay, 100, 2000, D.longPressDelay),
@@ -352,6 +353,7 @@ export function reorderProviders(visible: ProviderKey[]): void {
 }
 
 export function setProviderEnabled(id: ProviderKey, enabled: boolean): void {
+  if (id === "ai") return; // AI 始终开启，不提供开关
   updateSettings((s) => ({
     ...s,
     disabledProviders: enabled ? s.disabledProviders.filter((x) => x !== id) : [...new Set([...s.disabledProviders, id])],

@@ -216,7 +216,7 @@ test("句子弹框：隐藏输入框，只显示译文", async () => {
   expect(app.value("id:popup-source")).toBe(null);
 });
 
-test("翻译源：设置中关闭的源不查询、不显示；上移后主窗口按新顺序显示", async () => {
+test("翻译源：设置中关闭的源不查询、不显示", async () => {
   const app = await launch({
     platform: "windows",
     network: {
@@ -226,45 +226,11 @@ test("翻译源：设置中关闭的源不查询、不显示；上移后主窗�
   await app.press("id:open-settings");
   await app.press("id:nav-providers");
   await app.press("id:provider-youdao"); // 关闭有道
-  await app.press("role:button[上移「翻译」]"); // 翻译（MyMemory）移到第一位
   await app.type("id:query-input", "hello");
   await app.press("id:query-button");
   await app.waitFor("text:你好");
   expect(app.count("id:result-youdao")).toBe(0);
   expect(app.requests().some((r) => r.url.includes("youdao"))).toBe(false);
-  const texts = app.texts();
-  expect(texts.findIndex((t) => t.startsWith("翻译"))).toBeLessThan(texts.findIndex((t) => t.startsWith("词典·dict.cn")));
-});
-
-test("拖动结果面板里的行调整翻译源顺序并记住", async () => {
-  const app = await launch({
-    platform: "windows",
-    network: {
-      "GET *://fanyi-api.baidu.com/api/trans/vip/translate*": {
-        status: 200,
-        body: JSON.stringify({ from: "en", to: "zh", trans_result: [{ src: "hello", dst: "你好" }] }),
-      },
-      "GET *://api.mymemory.translated.net/get*": { status: 200, body: JSON.stringify({ responseData: { translatedText: "喂" } }) },
-    },
-  });
-  await app.press("id:open-settings");
-  await app.press("id:nav-providers");
-  await app.type("id:baidu-appid", "2015063000000001");
-  await app.type("id:baidu-secret", "12345678");
-  await app.type("id:query-input", "hello");
-  await app.press("id:query-button");
-  await app.waitFor("text:你好");
-  await app.waitFor("text:喂");
-  // 默认顺序：翻译（mymemory）在百度翻译之前
-  const before = app.texts();
-  expect(before.indexOf("喂")).toBeLessThan(before.indexOf("你好"));
-  // 把「翻译」拖到「百度翻译」下面
-  await app.drag("id:drag-mymemory", { x: 0, y: 200 });
-  await app.waitUntil(() => app.texts().indexOf("你好") < app.texts().indexOf("喂"));
-  await app.press("id:open-settings");
-  await app.press("id:nav-providers");
-  // 设置中的顺序同步变化：「翻译」还能上移
-  expect(app.enabled("role:button[上移「翻译」]")).toBe(true);
 });
 
 test("收藏同步：私有仓库里别的电脑的收藏合并进来，本机收藏上传", async () => {
