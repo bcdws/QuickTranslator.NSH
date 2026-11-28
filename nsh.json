@@ -30,6 +30,9 @@
       ]
     },
     "fs": {
+      "read": [
+        "${dataDir}"
+      ],
       "write": [
         "${dataDir}"
       ]

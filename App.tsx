@@ -18,7 +18,7 @@ import { startReviewReminders } from "./src/reminder";
 import { StarDetailPage } from "./src/pages/StarDetailPage";
 import { PopupPage, POPUP_ID } from "./src/pages/PopupPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
-import { isFirstRun, loadSettings, settings, updateSettings } from "./src/settings";
+import { isFirstRun, flushSettings, loadSettings, settings, updateSettings } from "./src/settings";
 import { openIfLink } from "./src/links";
 import { launchAtLogin, setLaunchAtLogin } from "./src/launch";
 import { watchTheme } from "./src/theme";
@@ -240,7 +240,8 @@ Application.on("secondInstance", () => showMain());
 // 系统要求显示程序（macOS 点 Dock 图标等）
 Application.on("reopen", () => showMain());
 
-Application.on("quit", () => flushLibrary());
+// 退出（含安装更新后的重启）时把还在合并窗口里的改动写完：返回 promise，NSH 会等它（最多 200ms）
+Application.on("quit", () => Promise.all([flushLibrary(), flushSettings()]).then(() => {}));
 
 Promise.all([loadSettings(), loadLibrary(), loadUsage()]).finally(() => {
   watchTheme();

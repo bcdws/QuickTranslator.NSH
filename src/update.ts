@@ -5,7 +5,8 @@
 // 开发运行（nsh run / nsh test）时检查总是「没有更新」。
 import { signal, untracked, Storage } from "nsh";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, type AppUpdate } from "nsh/updater";
-import { settings } from "./settings";
+import { flushSettings, settings } from "./settings";
+import { flushLibrary } from "./store/library";
 import { present } from "./store/nav";
 
 export type UpdateState =
@@ -103,6 +104,7 @@ export async function download(silent = false): Promise<void> {
   try {
     await downloadUpdate(({ received, total }) => progress.set({ received, total: total ?? null }));
     if (silent) {
+      await Promise.all([flushSettings(), flushLibrary()]);
       await installOnQuit();
       state.set({ phase: "ready", update, onQuit: true });
     } else {
@@ -117,6 +119,8 @@ export async function installNow(): Promise<void> {
   const s = untracked(state);
   if (s.phase !== "ready") return;
   try {
+    // 先把 400ms 合并窗口里的设置写完，再让 updater 退出重启（退出监听最多只等 200ms）
+    await Promise.all([flushSettings(), flushLibrary()]);
     await installAndRestart(); // 成功时程序退出并以新版本启动，不会返回
   } catch (e) {
     state.set({ phase: "error", message: message(e), update: s.update });
@@ -127,6 +131,7 @@ export async function installLater(): Promise<void> {
   const s = untracked(state);
   if (s.phase !== "ready") return;
   try {
+    await Promise.all([flushSettings(), flushLibrary()]);
     await installOnQuit();
     state.set({ phase: "ready", update: s.update, onQuit: true });
     windowOpen.set(false);

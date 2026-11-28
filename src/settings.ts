@@ -236,16 +236,53 @@ export function dismissFirstRun() {
   firstRunFlag.set(false);
 }
 
+const errorCode = (e: unknown) => (e as { code?: unknown } | null)?.code;
+/** 文件不存在：优先看 code；有些运行环境/测试替身只保留 message，补一个兜底 */
+const isNotFound = (e: unknown) => {
+  if (errorCode(e) === "ENOENT") return true;
+  return /ENOENT|no such file/i.test(String((e as Error)?.message ?? e));
+};
+
+/** 最近一次落盘失败的原因（设置页在出错时提示） */
+export const saveError = signal("");
+/** 内存里的设置是否可信：成功读过磁盘、原本就没有文件、或用户刚改过。读失败时退出不写默认值 */
+let trusted = false;
+/** 读到但解析失败的原文件内容：第一次写盘前先备份，别把用户文件覆盖了 */
+let corruptText: string | null = null;
+
+/**
+ * 读取设置。
+ * 只有「文件不存在」才是第一次运行、才写出默认值；读失败（权限、被占用、IO 错误）或文件损坏时
+ * 绝不能拿默认值覆盖磁盘上的文件——那样每次重启/升级都会把用户填的模型、密钥、收藏全清掉。
+ * （nsh.json 的 capabilities.fs 必须同时授予 read 和 write，两者是分开的。）
+ */
 export async function loadSettings(): Promise<void> {
   const path = settingsPath();
   if (!path) return;
+  let text: string;
   try {
-    const text = await readFile(path, "utf8");
+    text = await readFile(path, "utf8");
+  } catch (e) {
+    if (isNotFound(e)) {
+      firstRunFlag.set(true);
+      trusted = true;
+      saveSettings(settings()).catch(() => {});
+    } else {
+      const msg = `读取设置失败：${String((e as Error)?.message ?? e)}`;
+      saveError.set(msg);
+      console.log(`[settings] ${msg}`);
+    }
+    return;
+  }
+  try {
     settings.set(coerce(JSON.parse(text)));
-  } catch {
-    // 文件不存在或损坏：保持默认值，并写出设置文件（下次启动不再是第一次）
-    firstRunFlag.set(true);
-    saveSettings(settings()).catch(() => {});
+    trusted = true;
+  } catch (e) {
+    // 文件损坏：本次按默认值运行，但保留原文件（首次写盘前先备份成 settings.json.bak）
+    corruptText = text;
+    const msg = `设置文件损坏：${String((e as Error)?.message ?? e)}`;
+    saveError.set(msg);
+    console.log(`[settings] ${msg}`);
   }
 }
 
@@ -253,8 +290,26 @@ export async function loadSettings(): Promise<void> {
 export const dataDir = () => process.dataDir ?? "";
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
-/** 最近一次落盘失败的原因（设置页在出错时提示） */
-export const saveError = signal("");
+/** 写盘按顺序排队，避免两次保存交错写坏文件；flush 也排在这条链后面 */
+let saveChain: Promise<void> = Promise.resolve();
+
+function writeSettings(): Promise<void> {
+  if (!trusted) return Promise.resolve();
+  const path = settingsPath();
+  if (!path) return Promise.reject(new Error("no-data-dir"));
+  const text = JSON.stringify(settings(), null, 2);
+  const backup = corruptText;
+  // 前一次写失败不能挡住后一次：先吞掉链上的错误，本次自己把错误抛给调用方
+  saveChain = saveChain.catch(() => {}).then(async () => {
+    await mkdir(dirname(path), { recursive: true });
+    if (backup !== null) {
+      await writeFile(`${path}.bak`, backup).catch(() => {});
+      if (corruptText === backup) corruptText = null;
+    }
+    await writeFile(path, text);
+  });
+  return saveChain;
+}
 
 /**
  * 改设置：内存即时生效，400ms 内的连续改动合并成一次落盘（设置项本身就是反馈，不弹「已保存」）。
@@ -266,16 +321,25 @@ export function updateSettings(fn: (s: Settings) => Settings): void {
     saveTimer = null;
     saveSettings(settings())
       .then(() => saveError.set(""))
-      .catch((e: unknown) => saveError.set(String((e as Error)?.message ?? e)));
+      .catch((e: unknown) => saveError.set(`保存设置失败：${String((e as Error)?.message ?? e)}`));
   }, 400);
 }
 
-export async function saveSettings(next: Settings): Promise<void> {
-  const path = settingsPath();
-  if (!path) throw new Error("no-data-dir");
+export function saveSettings(next: Settings): Promise<void> {
   settings.set(coerce(next));
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(settings(), null, 2));
+  trusted = true; // 用户明确改了设置：即使之前读失败，也要把这次的改动存下去
+  return writeSettings();
+}
+
+/** 立即落盘（退出/重启安装更新前）：把 400ms 合并窗口里还没写的改动写掉，并等排队中的写完成 */
+export function flushSettings(): Promise<void> {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  return writeSettings()
+    .then(() => saveError.set(""))
+    .catch((e: unknown) => saveError.set(`保存设置失败：${String((e as Error)?.message ?? e)}`));
 }
 
 /** 调整翻译源顺序：visible 是当前显示的那些源的新顺序，其余源保持原位 */
