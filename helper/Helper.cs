@@ -30,6 +30,16 @@ namespace QuickTranslator.Helper
         // ---------- 参数 ----------
         private static int _button;            // 0=左 1=右 2=中 3=侧1 4=侧2（对应旧版 Dtos.MouseButton）
         private static int _delayMs = 250;     // 长按判定毫秒
+        // 不取词的程序（进程名小写、不含 .exe；--exclude a,b，各项 URL 编码）
+        private static readonly System.Collections.Generic.HashSet<string> _excluded =
+            new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 记录上下文（--context 0 关闭：不读程序 / 标题 / 段落，对应旧版 EnableContextCapture）
+        private static bool _captureContext = true;
+        // 按住期间光标移动超过这个距离（拖动、游戏瞄准、鼠标手势）不取词
+        private const int MoveTolerance = 10;
+        private static POINT _downPt;
+        private static volatile bool _moved;
+        private const int WM_MOUSEMOVE = 0x0200;
 
         // ---------- Win32 ----------
         private const int WH_MOUSE_LL = 14;
@@ -146,6 +156,79 @@ namespace QuickTranslator.Helper
             catch (Exception) { return string.Empty; }
         }
 
+        // ---------- 不取词判断（对应旧版 Bootstrapper 的排除程序与全屏判断） ----------
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(POINT point);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetShellWindow();
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct MONITORINFO
+        {
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public uint dwFlags;
+        }
+
+        private const uint GA_ROOT = 2;
+        private const uint MONITOR_DEFAULTTONEAREST = 2;
+
+        /// <summary>光标下窗口所属的程序在「不取词的程序」中</summary>
+        private static bool IsExcludedAt(POINT pt)
+        {
+            if (_excluded.Count == 0) return false;
+            try
+            {
+                var hwnd = WindowFromPoint(pt);
+                if (hwnd == IntPtr.Zero) return false;
+                var root = GetAncestor(hwnd, GA_ROOT);
+                var name = GetProcessName(root != IntPtr.Zero ? root : hwnd);
+                return name.Length > 0 && _excluded.Contains(name);
+            }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>前台窗口铺满整个显示器（全屏游戏、视频）；桌面本身不算</summary>
+        private static bool IsForegroundFullScreen()
+        {
+            try
+            {
+                var hwnd = GetForegroundWindow();
+                if (hwnd == IntPtr.Zero || hwnd == GetShellWindow()) return false;
+                var cls = new StringBuilder(64);
+                GetClassName(hwnd, cls, cls.Capacity);
+                var c = cls.ToString();
+                if (c == "Progman" || c == "WorkerW") return false;
+                RECT r;
+                if (!GetWindowRect(hwnd, out r)) return false;
+                var info = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
+                if (!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), ref info)) return false;
+                var m = info.rcMonitor;
+                return r.Left <= m.Left && r.Top <= m.Top && r.Right >= m.Right && r.Bottom >= m.Bottom;
+            }
+            catch (Exception) { return false; }
+        }
+
         private static string ReadSelectionParagraph()
         {
             try
@@ -190,6 +273,11 @@ namespace QuickTranslator.Helper
         private static ContextInfo BeginCaptureContext(POINT pt)
         {
             var info = new ContextInfo { X = pt.X, Y = pt.Y };
+            if (!_captureContext)
+            {
+                info.Done.Set();
+                return info;
+            }
             try
             {
                 var hwnd = GetForegroundWindow();
@@ -272,6 +360,11 @@ namespace QuickTranslator.Helper
             if (nCode >= 0)
             {
                 int msg = wParam.ToInt32();
+                if (msg == WM_MOUSEMOVE && _isButtonPressed && !_moved)
+                {
+                    var mp = (POINT)Marshal.PtrToStructure(lParam, typeof(POINT));
+                    if (Math.Abs(mp.X - _downPt.X) > MoveTolerance || Math.Abs(mp.Y - _downPt.Y) > MoveTolerance) _moved = true;
+                }
                 if (IsOurButton(msg, lParam, 0))
                 {
                     // 按下：开始长按计时
@@ -282,12 +375,22 @@ namespace QuickTranslator.Helper
                         _longPressHandled = false;
                         int id = _pressId;
                         var pt = (POINT)Marshal.PtrToStructure(lParam, typeof(POINT)); // 按下位置的屏幕坐标
+                        _downPt = pt;
+                        _moved = false;
                         _pressTimer = new Timer(_ =>
                         {
                             lock (PressLock)
                             {
                                 if (id != _pressId || !_isButtonPressed || _longPressHandled) return;
                                 _longPressHandled = true;
+                            }
+                            // 不取词：按住时移动过、光标下是排除的程序、前台是全屏程序（游戏等）
+                            string skip = _moved ? "moved" : IsExcludedAt(pt) ? "excluded" : IsForegroundFullScreen() ? "fullscreen" : null;
+                            if (skip != null)
+                            {
+                                lock (PressLock) _longPressHandled = false;
+                                Emit("{\"event\":\"skipped\",\"reason\":\"" + skip + "\"}");
+                                return;
                             }
                             // 长按成立：先记录上下文（趁前台还是目标程序），再复制选中文本。
                             //（BeginCaptureContext 的段落读取在后台与复制并发；Ctrl+C 后目标应用
@@ -401,6 +504,19 @@ namespace QuickTranslator.Helper
                 {
                     int d;
                     if (int.TryParse(args[i + 1], out d)) _delayMs = Math.Max(100, Math.Min(2000, d));
+                }
+                else if (args[i] == "--exclude")
+                {
+                    foreach (var part in (args[i + 1] ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var name = Uri.UnescapeDataString(part).Trim();
+                        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 4);
+                        if (name.Length > 0) _excluded.Add(name);
+                    }
+                }
+                else if (args[i] == "--context")
+                {
+                    _captureContext = args[i + 1] != "0";
                 }
             }
 

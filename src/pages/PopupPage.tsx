@@ -7,6 +7,7 @@ import { ResultCard, isSlotHidden } from "../components/ResultCard";
 import { CopyButton, SessionInfo, StarButton } from "../components/SessionActions";
 import { createLookupSession } from "../session";
 import type { CaptureContext } from "../context";
+import { settings } from "../settings";
 
 export const POPUP_ID = "quick-lookup";
 
@@ -61,7 +62,7 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
       <Scroll class="flex-1">
         <View class="gap-2 p-3">
           <Each of={visible()} key={(s) => s.id}>
-            {(slot) => <ResultCard slot={slot()} />}
+            {(slot) => <ResultCard slot={slot()} scale={settings().popupFontSize} />}
           </Each>
         </View>
       </Scroll>

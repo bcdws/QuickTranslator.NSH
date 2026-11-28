@@ -14,7 +14,7 @@
 //   - 启动失败兜底：taskkill 清掉一切残留 helper.exe 后重试一次（旧进程钩子是错键位的根源）。
 import { spawn, run, type ChildProcess } from "process";
 import { writeFile, readFile } from "fs/promises";
-import { effect } from "nsh";
+import { computed, effect, signal } from "nsh";
 import { settings, type MouseButtonName } from "./settings";
 import helperUrl from "../helper/helper.exe?url";
 
@@ -118,6 +118,9 @@ function startHelper() {
   const s = settings();
   const button = BUTTON_NAMES[s.mouseButton] ?? "middle";
   const delay = String(Math.max(100, Math.min(2000, s.longPressDelay)));
+  // 程序名逐个 URL 编码后用逗号连接：经 cmd 转发时不含空格、引号、管道符
+  const exclude = s.excludedApps.map(encodeURIComponent).join(",");
+  const context = s.contextCapture ? "1" : "0";
 
   // 串行化：等上一轮启动链（可能还在写盘）完成后再起。设置连续变化时每次都排队，
   // seq 过期的会自行短路。
@@ -126,7 +129,9 @@ function startHelper() {
     .then(async () => {
       await ensureHelperBinary();
       if (seq !== startSeq) return; // 期间设置又变了：让最新的一次接管
-      const child = spawn("cmd.exe", ["/c", "helper.exe", "--button", button, "--delay", delay], {
+      const args = ["/c", "helper.exe", "--button", button, "--delay", delay, "--context", context];
+      if (exclude) args.push("--exclude", exclude);
+      const child = spawn("cmd.exe", args, {
         lines: true,
         stdin: "pipe",
       });
@@ -162,13 +167,27 @@ function startHelper() {
     });
 }
 
-// 设置变化时自动重启 helper（button/delay 即时生效）
+// ---------- 暂停取词（托盘菜单，本次运行有效，旧版 Tray.Pause） ----------
+const paused = signal(false);
+export const capturePaused = () => paused();
+export function setCapturePaused(next: boolean) {
+  paused.set(next);
+}
+
+// 取词相关设置变化时自动重启 helper（键位、延迟、排除程序、记录上下文即时生效）；暂停时停掉钩子
 export function watchHelperSettings() {
+  // 只依赖取词相关字段：computed 的值不变时不通知，主题等其他设置变化不会重启 helper
+  const key = computed(() => {
+    const s = settings();
+    return [s.mouseButton, s.longPressDelay, s.contextCapture, s.excludedApps.join(","), paused()].join("|");
+  });
   effect(() => {
-    const button = settings().mouseButton;
-    const delay = settings().longPressDelay;
-    void button;
-    void delay;
+    void key();
+    if (paused()) {
+      stopHelper();
+      onStatus?.("[helper] 已暂停取词");
+      return;
+    }
     startHelper();
     return () => stopHelper();
   });

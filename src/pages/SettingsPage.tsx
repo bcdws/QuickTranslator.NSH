@@ -4,6 +4,8 @@ import { createMotion, effect, signal, Scroll, Text, View, appInfo } from "nsh";
 import {
   Button,
   Field,
+  Menu,
+  MenuItem,
   SectionTitle,
   Segmented,
   Select,
@@ -21,7 +23,9 @@ import { parseExtraParams } from "../ai";
 import { clearUsage, usageFilePath, usageSummary, PURPOSE_LABEL, type AiPurpose, type TokenUsage } from "../store/usage";
 import { formatTime } from "../export";
 import { THEME_OPTIONS } from "../theme";
-import { DEFAULT_AI_PROMPT, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
+import { DEFAULT_AI_PROMPT, normalizeAppList, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
+import { launchAtLogin, setLaunchAtLogin } from "../launch";
+import { run } from "process";
 
 const BUTTON_OPTIONS: { value: MouseButtonName; label: string }[] = [
   { value: "left", label: "左键" },
@@ -40,6 +44,76 @@ const SECTIONS: { value: Section; label: string; icon: "settings" | "sparkles" |
   { value: "about", label: "关于", icon: "info" },
 ];
 
+const FONT_OPTIONS = [
+  { value: "sm", label: "小" },
+  { value: "md", label: "标准" },
+  { value: "lg", label: "大" },
+  { value: "xl", label: "特大" },
+];
+const WIDTH_OPTIONS = [
+  { value: "narrow", label: "窄" },
+  { value: "normal", label: "标准" },
+  { value: "wide", label: "宽" },
+];
+
+/** 正在运行、有窗口的程序（tasklist），用来添加「不取词的程序」 */
+async function runningApps(): Promise<string[]> {
+  const out = await run("cmd.exe", ["/c", "tasklist", "/fo", "csv", "/nh", "/fi", "STATUS eq RUNNING"], { timeoutMs: 8000 }).catch(
+    () => null
+  );
+  if (!out) return [];
+  const skip = new Set(["svchost", "conhost", "cmd", "helper", "dllhost", "runtimebroker", "csrss", "dwm", "explorer"]);
+  const names = out.stdout
+    .split(/\r?\n/)
+    .map((l) => /^"([^"]+)"/.exec(l)?.[1] ?? "")
+    .map((n) => n.replace(/\.exe$/i, ""))
+    .filter((n) => n && !skip.has(n.toLowerCase()));
+  return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+}
+
+function ExcludedApps() {
+  const draft = signal(settings().excludedApps.join("\n"));
+  const running = signal<string[]>([]);
+  const commit = (text: string) => updateSettings((s) => ({ ...s, excludedApps: normalizeAppList(text.split(/\r?\n/)) }));
+  const add = (name: string) => {
+    const next = normalizeAppList([...draft().split(/\r?\n/), name]).join("\n");
+    draft.set(next);
+    commit(next);
+  };
+  return (
+    <Field
+      label="不取词的程序"
+      description="光标在这些程序上时长按不会取词（如游戏、绘图软件），每行一个程序名。临时不想取词，可以在托盘菜单中「暂停取词」。"
+      action={
+        <Menu
+          align="end"
+          onOpenChange={(open) => {
+            if (open) void runningApps().then((list) => running.set(list));
+          }}
+          trigger={<Button size="sm" variant="ghost" icon="plus" label="从正在运行的程序中添加…" />}
+        >
+          <If when={running().length} else={<MenuItem label="正在读取…" disabled />}>
+            <Each of={running().slice(0, 40)}>{(name) => <MenuItem label={name()} onSelect={() => add(name())} />}</Each>
+          </If>
+        </Menu>
+      }
+    >
+      <TextArea
+        testID="excluded-apps"
+        mono
+        value={draft()}
+        placeholder="例如：photoshop"
+        minLines={3}
+        maxLines={8}
+        onChange={(v) => {
+          draft.set(v);
+          commit(v);
+        }}
+      />
+    </Field>
+  );
+}
+
 function GeneralSection() {
   return (
     <View class="gap-5">
@@ -53,6 +127,7 @@ function GeneralSection() {
           onChange={(v) => updateSettings((s) => ({ ...s, theme: v as typeof s.theme }))}
         />
       </Field>
+
       <SectionTitle title="取词" />
       <Field label="取词按键" description="选中文字后长按这个键查词；短按仍是按键原来的功能。">
         <Select
@@ -64,7 +139,7 @@ function GeneralSection() {
           onChange={(v) => updateSettings((s) => ({ ...s, mouseButton: v as MouseButtonName }))}
         />
       </Field>
-      <Field label="长按时长" description="按住超过这个时间才取词（100–2000 毫秒）。">
+      <Field label="长按时长" description="按住超过这个时间才取词（100–2000 毫秒）；按住时移动鼠标、或前台是全屏程序时不取词。">
         <View class="flex-row items-center gap-3">
           <Slider
             testID="delay-slider"
@@ -79,14 +154,70 @@ function GeneralSection() {
           <Text class="w-16 text-right text-sm text-foreground font-mono">{settings().longPressDelay} ms</Text>
         </View>
       </Field>
-      <SectionTitle title="复习" />
-      <Switch
+      <SwitchField
+        testID="context-capture"
+        label="记录上下文"
+        checked={settings().contextCapture}
+        onChange={(v) => updateSettings((s) => ({ ...s, contextCapture: v }))}
+        description="取词时顺带记下所在的句子和出处（程序、窗口），AI 能给出更贴切的释义，复习时也能看到原句。"
+      />
+      <SwitchField
+        testID="open-links"
+        label="打开网址和路径"
+        checked={settings().openLinks}
+        onChange={(v) => updateSettings((s) => ({ ...s, openLinks: v }))}
+        description="取到的是网址或文件路径时直接打开，而不是翻译。文件只会在资源管理器中找到它，不会运行。"
+      />
+      <ExcludedApps />
+
+      <SectionTitle title="查词弹框" />
+      <View class="flex-row flex-wrap gap-6">
+        <Field label="字号">
+          <Segmented
+            testID="popup-font"
+            accessibilityLabel="弹框字号"
+            options={FONT_OPTIONS}
+            value={settings().popupFontSize}
+            onChange={(v) => updateSettings((s) => ({ ...s, popupFontSize: v as typeof s.popupFontSize }))}
+          />
+        </Field>
+        <Field label="宽度">
+          <Segmented
+            testID="popup-width"
+            accessibilityLabel="弹框宽度"
+            options={WIDTH_OPTIONS}
+            value={settings().popupWidth}
+            onChange={(v) => updateSettings((s) => ({ ...s, popupWidth: v as typeof s.popupWidth }))}
+          />
+        </Field>
+      </View>
+      <Text class="-mt-3 text-xs text-muted-foreground">点弹框右上角的图钉可以固定弹框，点击弹框外也不会关闭。</Text>
+
+      <SectionTitle title="复习与启动" />
+      <SwitchField
         testID="review-reminder"
         label="复习提醒"
         checked={settings().reviewReminder}
         onChange={(v) => updateSettings((s) => ({ ...s, reviewReminder: v }))}
+        description="有单词需要复习时发通知提醒，每天最多 2 次。也可以随时从托盘菜单或主窗口开始复习。"
       />
-      <Text class="-mt-3 text-xs text-muted-foreground">有单词需要复习时发通知提醒，每天最多 2 次。也可以随时从托盘菜单或主窗口开始复习。</Text>
+      <SwitchField
+        testID="launch-at-login"
+        label="开机启动"
+        checked={launchAtLogin()}
+        onChange={(v) => setLaunchAtLogin(v)}
+        description="登录 Windows 后自动在托盘中运行。"
+      />
+    </View>
+  );
+}
+
+/** 开关 + 说明（说明紧贴开关，比字段之间更近） */
+function SwitchField(props: { label: string; description: string; checked: boolean; onChange: (v: boolean) => void; testID?: string }) {
+  return (
+    <View class="gap-1.5">
+      <Switch testID={props.testID} label={props.label} checked={props.checked} onChange={props.onChange} />
+      <Text class="pl-11 text-xs text-muted-foreground">{props.description}</Text>
     </View>
   );
 }
