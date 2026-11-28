@@ -3,7 +3,7 @@
 // 每个 Provider 把查询文本转成统一的展示模型（音标 + 释义行 + 可选发音 URL + 例句/近义词）。
 // TODO 需要百度的 appKey/appSecret 时走自建 Worker（Backend/translator，直接复用不改）。
 
-export type ProviderId = "dictionary" | "mymemory" | "dictcn" | "youdao" | "baidu" | "ai";
+export type ProviderId = "mymemory" | "dictcn" | "youdao" | "baidu" | "ai";
 
 import { createHash } from "crypto";
 import { settings as settingsSignal } from "./settings";
@@ -37,35 +37,7 @@ function isWordLike(text: string): boolean {
   return /^[\p{L}\p{M}\s'-]+$/u.test(text) && text.length <= 60;
 }
 
-// 1) dictionaryapi.dev：免费英文词典，无需 key
-const dictionary: Provider = {
-  id: "dictionary",
-  label: "词典",
-  async run(text) {
-    const word = text.trim();
-    if (!isWordLike(word) || targetLanguage(word) !== "zh") throw new Error("not-a-word");
-    const res = await fetch(
-      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.toLowerCase())}`
-    );
-    if (res.status === 404) throw new Error("no-entry");
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const entries = await res.json();
-    const phonetic: string | undefined =
-      entries?.[0]?.phonetic ?? entries?.[0]?.phonetics?.find((p: any) => p.text)?.text;
-    const audioUrl: string | undefined = entries?.[0]?.phonetics?.find((p: any) => p.audio)?.audio;
-    const lines = entries
-      .flatMap((e: any) =>
-        (e.meanings ?? []).flatMap((m: any) =>
-          (m.definitions ?? []).slice(0, 3).map((d: any) => ({ pos: m.partOfSpeech, text: d.definition }))
-        )
-      )
-      .slice(0, 12);
-    if (!lines.length) throw new Error("no-entry");
-    return { phonetic, audioUrl, lines };
-  },
-};
-
-// 2) MyMemory：免费机器翻译 en→zh-CN，无需 key
+// 1) MyMemory：免费机器翻译 en→zh-CN，无需 key
 const mymemory: Provider = {
   id: "mymemory",
   label: "翻译",
@@ -313,7 +285,7 @@ const baidu: Provider = {
 // 当前启用的翻译源（dict.cn 放最前：单词查询内容最全；长句时它快速抛 not-a-word 落到机翻）
 // nsh.json 的 network.hosts 已放行：dict.cn、audio.dict.cn、dict.youdao.com（发音兜底）、
 // m.youdao.com（有道免 key 翻译）等本文件用到的域。AI 放最后（流式，未配置时报 ai-not-configured）
-export const providers: Provider[] = [dictcn, dictionary, mymemory, youdao, baidu, ai];
+export const providers: Provider[] = [dictcn, mymemory, youdao, baidu, ai];
 
 /** 按设置的顺序、去掉关闭的源（每次查询时读取，设置改动对下一次查询生效） */
 export function activeProviders(): Provider[] {

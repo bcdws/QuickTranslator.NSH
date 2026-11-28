@@ -107,7 +107,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
       const all = slots();
       // 单词优先给词典结果（带词性/音标/例句）；短语和句子用最先返回的翻译源
       if (isSingleWord(queried()) && targetLanguage(queried()) === "zh") {
-        const dict = all.find((s) => (s.id === "dictcn" || s.id === "dictionary") && s.status === "ok");
+        const dict = all.find((s) => s.id === "dictcn" && s.status === "ok");
         if (dict) return dict;
       }
       const id = primaryId();
@@ -125,7 +125,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
 
 /** 收藏时用的释义：优先 AI 的完整回复，其次词典、有道、百度、机翻（旧版 DefinitionViewModel 的回退顺序） */
 export function bestExplain(slots: Slot[]): string {
-  const order: ProviderId[] = ["ai", "dictcn", "dictionary", "youdao", "baidu", "mymemory"];
+  const order: ProviderId[] = ["ai", "dictcn", "youdao", "baidu", "mymemory"];
   for (const id of order) {
     const s = slots.find((x) => x.id === id);
     if (s?.status === "ok" && s.value?.lines.length) {

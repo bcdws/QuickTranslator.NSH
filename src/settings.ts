@@ -54,7 +54,7 @@ export type PopupFontSize = "sm" | "md" | "lg" | "xl";
 export type PopupWidth = "narrow" | "normal" | "wide";
 
 /** 全部翻译源（顺序即默认显示顺序）；与 providers.ts 的 ProviderId 一致 */
-export const PROVIDER_IDS = ["dictcn", "dictionary", "mymemory", "youdao", "baidu", "ai"] as const;
+export const PROVIDER_IDS = ["dictcn", "mymemory", "youdao", "baidu", "ai"] as const;
 export type ProviderKey = (typeof PROVIDER_IDS)[number];
 
 export interface Settings {

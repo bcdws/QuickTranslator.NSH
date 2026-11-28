@@ -87,8 +87,7 @@ export function DefinitionView(props: { slots: Slot[]; scale?: TextScale }) {
     examples.length > 0 ||
     visible("youdao") ||
     visible("baidu") ||
-    visible("mymemory") ||
-    visible("dictionary");
+    visible("mymemory");
 
   return (
     <View>
@@ -174,13 +173,6 @@ export function DefinitionView(props: { slots: Slot[]; scale?: TextScale }) {
         </Section>
       </If>
 
-      <If when={visible("dictionary")}>
-        <Section title="英文释义" testID="section-dictionary" loading={byId("dictionary")?.status === "loading" && !textOf(byId("dictionary"))}>
-          <Text class="text-foreground" style={body()}>
-            {textOf(byId("dictionary"))}
-          </Text>
-        </Section>
-      </If>
 
       <If when={!anyShown()}>
         <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 20 }}>
@@ -232,7 +224,7 @@ export function PrimarySections(props: {
     return out;
   };
   const examples = () => (primary()?.status === "ok" ? (primary()!.value?.examples ?? []) : []);
-  const dict = () => primary()?.id === "dictcn" || primary()?.id === "dictionary";
+  const dict = () => primary()?.id === "dictcn";
   const aiText = () => {
     const a = ai();
     if (!a) return "";

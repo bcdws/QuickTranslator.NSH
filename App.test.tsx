@@ -27,17 +27,6 @@ test("主窗口查询与结果渲染", async () => {
     platform: "windows",
     clipboard: "hello",
     network: {
-      // dictionaryapi.dev 桩：/entries/en/<word>
-      "GET *://api.dictionaryapi.dev/api/v2/entries/en/hello": {
-        status: 200,
-        body: JSON.stringify([
-          {
-            word: "hello",
-            phonetics: [{ text: "/həˈloʊ/", audio: "https://api.dictionaryapi.dev/media/pronunciations/en/hello-us.mp3" }],
-            meanings: [{ partOfSpeech: "noun", definitions: [{ definition: "an utterance of “hello”" }] }],
-          },
-        ]),
-      },
       // dict.cn 刮削桩（body 为上面的 HTML 片段）
       "GET *://dict.cn/search?q=hello": dictStub,
       // MyMemory 桩
@@ -55,16 +44,13 @@ test("主窗口查询与结果渲染", async () => {
   await app.type("id:query-input", "hello");
   await app.keyboard.press("Return");
 
-  // 三个源卡片都出现
+  // 词典（dict.cn）与机翻两个源卡片都出现
   await app.waitFor("text:词典·dict.cn");
-  await app.waitFor("text:词典");
   await app.waitFor("text:翻译");
 
-  // 结果渲染：dict.cn 释义与音标、dictionary 释义、mymemory 译文
+  // 结果渲染：dict.cn 释义、mymemory 译文（英文查询不再出现英英释义）
   expect(app.texts()).toContain("n. 测试");
-  expect(app.texts()).toContain("/həˈloʊ/");
   expect(app.texts()).toContain("你好");
-  expect(app.texts()).toContain("noun an utterance of “hello”");
 });
 
 test("填写百度 APP ID 与密钥后出现百度翻译结果", async () => {
@@ -218,25 +204,19 @@ test("翻译源：设置中关闭的源不查询、不显示；上移后主窗�
     platform: "windows",
     network: {
       "GET *://api.mymemory.translated.net/get*": { status: 200, body: JSON.stringify({ responseData: { translatedText: "你好" } }) },
-      "GET *://api.dictionaryapi.dev/api/v2/entries/en/hello": {
-        status: 200,
-        body: JSON.stringify([{ word: "hello", meanings: [{ partOfSpeech: "noun", definitions: [{ definition: "a greeting" }] }] }]),
-      },
     },
   });
   await app.press("id:open-settings");
   await app.press("id:nav-providers");
   await app.press("id:provider-youdao"); // 关闭有道
-  await app.press("role:button[上移「翻译」]");
   await app.press("role:button[上移「翻译」]"); // 翻译（MyMemory）移到第一位
   await app.type("id:query-input", "hello");
   await app.press("id:query-button");
   await app.waitFor("text:你好");
-  await app.waitFor("text:noun a greeting");
   expect(app.count("id:result-youdao")).toBe(0);
   expect(app.requests().some((r) => r.url.includes("youdao"))).toBe(false);
   const texts = app.texts();
-  expect(texts.indexOf("翻译")).toBeLessThan(texts.indexOf("词典"));
+  expect(texts.findIndex((t) => t.startsWith("翻译"))).toBeLessThan(texts.findIndex((t) => t.startsWith("词典·dict.cn")));
 });
 
 test("拖动结果面板里的行调整翻译源顺序并记住", async () => {
