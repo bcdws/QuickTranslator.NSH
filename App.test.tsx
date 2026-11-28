@@ -81,3 +81,26 @@ test("填写百度 APP ID 与密钥后出现百度翻译结果", async () => {
   const req = app.requests().find((r) => r.url.includes("fanyi-api.baidu.com"));
   expect(req?.url).toContain("from=en&to=zh");
 });
+
+test("收藏：星标切换、查询次数累计、常查提示", async () => {
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    network: {
+      "GET *://api.mymemory.translated.net/get?q=hello&langpair=en|zh-CN": {
+        status: 200,
+        body: JSON.stringify({ responseData: { translatedText: "你好" } }),
+      },
+    },
+  });
+  await app.type("id:query-input", "hello");
+  for (let i = 1; i <= 2; i++) {
+    await app.press("id:query-button");
+    await app.waitFor(`text:第 ${i} 次查询`);
+  }
+  await app.press("id:query-button");
+  // 第 3 次：查过多次还没收藏，标题行提示收藏
+  await app.waitFor("id:suggest-star");
+  await app.press("id:suggest-star");
+  await app.waitFor("role:button[取消收藏]");
+  await app.waitFor("text:第 3 次查询");
+});
