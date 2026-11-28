@@ -10,8 +10,7 @@
 import { mount, signal, token } from "nsh";
 import { Window, Application, Tray, GlobalShortcut, displays } from "nsh/desktop";
 import { View, Text, Scroll, Clipboard } from "nsh";
-import { Input } from "nsh/base";
-import { TitleBar } from "nsh/base";
+import { Input, TitleBar, Button } from "nsh/base";
 import { createLookup } from "./src/lookup";
 import { ResultCard } from "./src/components/ResultCard";
 import { SettingsWindow } from "./src/components/SettingsWindow";
@@ -73,32 +72,60 @@ function MainApp() {
 
   return (
     <View style={{ flex: 1, backgroundColor: token("bg") }}>
-      {/* 输入行 */}
+      {/* 输入行（玻璃顶栏：半透明卡底 + 模糊） */}
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
           gap: 8,
           padding: 12,
+          backgroundColor: token("card"),
+          backdropFilter: "blur(16px)",
           borderBottomWidth: 1,
           borderColor: token("border"),
         }}
       >
-        <Input
-          testID="query-input"
-          value={input()}
-          onChange={(e) => input.set(e.value)}
-          onSubmit={() => lookup.run(input())}
-          placeholder="输入单词或句子，回车查询"
-          selectTextOnFocus
-          style={{ flex: 1, color: token("fg"), fontSize: 14 }}
-        />
-        <Text onPress={() => lookup.run(input())} style={{ color: token("accentFg"), fontSize: 14 }}>
-          查询
-        </Text>
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: token("bg"),
+            borderWidth: 1,
+            borderColor: token("border"),
+            borderRadius: 10,
+            paddingTop: 6,
+            paddingBottom: 6,
+            paddingLeft: 10,
+            paddingRight: 10,
+          }}
+        >
+          <Input
+            testID="query-input"
+            value={input()}
+            onChange={(e) => input.set(e.value)}
+            onSubmit={() => lookup.run(input())}
+            placeholder="输入单词或句子，回车查询"
+            selectTextOnFocus
+            style={{ color: token("fg"), fontSize: 14 }}
+          />
+        </View>
+        <Button
+          testID="query-button"
+          onPress={() => lookup.run(input())}
+          style={{
+            backgroundColor: token("accent"),
+            borderRadius: 10,
+            paddingTop: 7,
+            paddingBottom: 7,
+            paddingLeft: 14,
+            paddingRight: 14,
+            boxShadow: [{ x: 0, y: 4, blur: 14, spread: 0, color: token("shadowColor") }],
+          }}
+        >
+          <Text style={{ color: "#ffffff", fontSize: 14, fontWeight: "600" }}>查询</Text>
+        </Button>
       </View>
 
-      {/* 结果列表：每个翻译源一张卡片 */}
+      {/* 结果列表：每个翻译源一张玻璃卡片 */}
       <Scroll style={{ flex: 1 }}>
         <View style={{ padding: 12, gap: 10 }}>
           <Each of={lookup.slots()} key="index">
@@ -194,7 +221,7 @@ function QuickLookup(props: { text: string; context: CaptureContext | null }) {
   );
   return (
     <View style={{ flex: 1, backgroundColor: token("bg") }}>
-      {/* 自绘标题栏：按住拖动移动弹窗（问题②） */}
+      {/* 自绘标题栏：按住拖动移动弹窗（问题②），玻璃底 */}
       <TitleBar
         style={{
           flexDirection: "row",
@@ -203,6 +230,8 @@ function QuickLookup(props: { text: string; context: CaptureContext | null }) {
           paddingLeft: 12,
           paddingTop: 6,
           paddingBottom: 6,
+          backgroundColor: token("card"),
+          backdropFilter: "blur(16px)",
           borderBottomWidth: 1,
           borderColor: token("border"),
         }}

@@ -1,15 +1,29 @@
 // 单个翻译源的结果卡片：源名 + 状态 + 音标/释义行 + 复制/发音操作。
-// 颜色全部取自主题 token（nsh.json theme.cssVars，随系统深浅色切换）。
-// API 依据 .nsh/types/nsh/index.d.ts：
-//   Clipboard.writeText(text)（:391）、Sound.load(src)→Sound，sound.play({volume})（:572）。
-// 列表 key：JSX 无 key prop（types.d.ts:195 无 IntrinsicElements 键声明），
-// 用全局 <Each of= key=>（globals.d.ts:58），key 回调按 item 定行。
-// props 惯例（nsh 编译器要求）：props 是响应式代理，解构会丢响应性——
-// 全程通过 props.slot 属性访问读取（编译器把 JSX 内的访问包装为跟踪表达式）。
-import { signal, token } from "nsh";
+// 玻璃拟态（问题④）：半透明 card token + backdropFilter 系统模糊 + 柔和投影，
+// 深浅色由 token 自动切换（nsh.json theme.cssVars）。
+// nsh 组件（问题③）：Button 承担复制/发音（无障碍语义 + press 态），Progress 承担加载指示。
+// API 依据：
+//   Button/Progress（nsh/base base.d.ts:2738/4540——无样式 press target/进度条，外观全由 app 给）
+//   Clipboard.writeText（nsh/index.d.ts:391）、Sound.load→play（:572）
+//   ViewStyle.backdropFilter/boxShadow（nsh/types types.d.ts:378 附近）
+// props 惯例（nsh 编译器要求）：props 是响应式代理，解构会丢响应性——全程 props.xx 访问。
+import { signal, token, type ViewStyle } from "nsh";
 import { View, Text, Clipboard, Sound } from "nsh";
+import { Button, Progress } from "nsh/base";
 import { providers } from "../providers";
 import type { Slot } from "../lookup";
+
+// 玻璃卡片外观：半透明底 + 背后模糊 + 细高光描边 + 柔和投影
+// （blur 值直接写 16：nsh 的 number token（'16px'）在无头测试环境里解析不到，不 token 化；
+//   深浅色差异由 card/border/shadowColor 三个 color token 承担）
+const glassCard: ViewStyle = {
+  backgroundColor: token("card"),
+  backdropFilter: "blur(16px)",
+  borderWidth: 1,
+  borderColor: token("border"),
+  borderRadius: 14,
+  boxShadow: [{ x: 0, y: 6, blur: 24, spread: 0, color: token("shadowColor") }],
+};
 
 export function ResultCard(props: { slot: Slot; compact?: boolean }) {
   const copied = signal(false);
@@ -36,41 +50,56 @@ export function ResultCard(props: { slot: Slot; compact?: boolean }) {
     }
   }
 
+  // 小操作钮（复制/发音）：Button 提供语义与按压态，样式自给
+  const actionBtn = (label: string, handler: () => void) => (
+    <Button
+      onPress={handler}
+      style={{
+        paddingTop: 2,
+        paddingBottom: 2,
+        paddingLeft: 6,
+        paddingRight: 6,
+      }}
+    >
+      <Text style={{ color: token("accentFg"), fontSize: 12 }}>{label}</Text>
+    </Button>
+  );
+
   return (
     <View
       style={{
-        backgroundColor: token("card"),
-        borderWidth: 1,
-        borderColor: token("border"),
-        borderRadius: 12,
+        ...glassCard,
         padding: props.compact ? 10 : 12,
         gap: 6,
       }}
     >
-      {/* 标题行：源名 + 状态 + 操作 */}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text style={{ color: token("muted"), fontSize: 12 }}>
+      {/* 标题行：源名 + 操作 */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Text style={{ color: token("muted"), fontSize: 12, fontWeight: "600" }}>
           {providers.find((x) => x.id === props.slot.id)?.label ?? props.slot.id}
         </Text>
         <View style={{ flex: 1 }} />
-        <If when={props.slot.status === "ok" && props.slot.value?.audioUrl}>
-          <Text onPress={play} style={{ color: token("accentFg"), fontSize: 12 }}>
-            发音
-          </Text>
-        </If>
-        <If when={props.slot.status === "ok"}>
-          <Text onPress={copy} style={{ color: token("accentFg"), fontSize: 12 }}>
-            {copied() ? "已复制" : "复制"}
-          </Text>
-        </If>
+        {props.slot.status === "ok" && props.slot.value?.audioUrl ? actionBtn("发音", play) : null}
+        {props.slot.status === "ok" ? actionBtn(copied() ? "已复制" : "复制", copy) : null}
       </View>
 
       <If when={props.slot.status === "loading"}>
         <If when={props.slot.partial}>
-          {/* 流式源（AI）：增量文本实时显示 */}
+          {/* 流式源（AI）：增量文本实时显示 + 底部细进度条 */}
           <Text style={{ color: token("fg"), fontSize: props.compact ? 14 : 15 }}>{props.slot.partial}</Text>
+          <Progress
+            indeterminate
+            trackStyle={{ height: 2, borderRadius: 1, backgroundColor: token("border") }}
+            indicatorStyle={{ backgroundColor: token("accent") }}
+          />
         </If>
         <If when={!props.slot.partial}>
+          {/* 非流式源：不定进度条 + 占位文案 */}
+          <Progress
+            indeterminate
+            trackStyle={{ height: 2, borderRadius: 1, backgroundColor: token("border") }}
+            indicatorStyle={{ width: "35%", borderRadius: 1, backgroundColor: token("accent") }}
+          />
           <Text style={{ color: token("muted"), fontSize: 13 }}>查询中…</Text>
         </If>
       </If>

@@ -1,13 +1,13 @@
 // 设置窗口：取词触发键 + 长按延迟 + AI 接入（地址/key/模型/提示词）。
-// 对应旧版 DC.Translator/Views/SettingsWindow（SettingsViewModel）：只保留本次范围内用到的配置。
+// 问题③④改造：nsh 组件（Select/Slider/Button）+ 玻璃拟态分组卡片。
+// Select（base.d.ts:4748——app 给样式/trigger；onChange({value})）、
+// Slider（:4910——value/onChange({value: number|[number,number]})）、
+// Button（:2738——无样式 press target）。
 // 交互：所有改动实时写入 settings signal（内存即时生效），「保存」才落盘 settings.json。
-// API 依据：Input（nsh/base base.d.ts:6619 InputProps=CommonProps<InputStyle>+InputHostProps，
-// InputStyle 只含文本样式——边框/内边距由外层 View 承担）；JSX 类型（nsh/types.d.ts:192）；
-// token()（nsh/index.d.ts:615）；props 响应式代理惯例（同 ResultCard）。
-import { signal, token } from "nsh";
+import { signal, token, type ViewStyle } from "nsh";
 import type { JSX } from "nsh";
 import { View, Text, Scroll } from "nsh";
-import { Input } from "nsh/base";
+import { Input, Select, Slider, Button } from "nsh/base";
 import { settings, saveSettings, DEFAULT_AI_PROMPT, type MouseButtonName } from "../settings";
 
 const BUTTON_OPTIONS: { value: MouseButtonName; label: string }[] = [
@@ -24,31 +24,36 @@ const MAX_DELAY = 2000;
 
 const labelStyle = { color: token("muted"), fontSize: 12 } as const;
 const inputStyle = { color: token("fg"), fontSize: 13 } as const;
-// Input 本体不带边框：包一层带边框的 View（ViewStyle 有 borderWidth/borderRadius，types.d.ts:347）
-const inputBoxStyle = {
+// 输入框容器：玻璃质感（半透明底 + 模糊 + 高光描边）
+// （blur 8 直接写：number token 在无头测试环境解析不到，见 ResultCard 注释）
+const inputBoxStyle: ViewStyle = {
+  backgroundColor: token("card"),
+  backdropFilter: "blur(8px)",
   borderWidth: 1,
   borderColor: token("border"),
-  borderRadius: 8,
+  borderRadius: 10,
   paddingTop: 6,
   paddingBottom: 6,
   paddingLeft: 10,
   paddingRight: 10,
-} as const;
+};
 
-// 一段设置的分组卡片：标题 + 内容（分组让页面层次更清晰，对齐旧版设置的分组布局）
+// 一段设置的分组卡片（玻璃）：标题 + 内容
 function Section(props: { title: string; children: JSX.Element }) {
   return (
     <View
       style={{
         gap: 10,
         backgroundColor: token("card"),
+        backdropFilter: "blur(16px)",
         borderWidth: 1,
         borderColor: token("border"),
-        borderRadius: 10,
+        borderRadius: 14,
         paddingTop: 12,
         paddingBottom: 14,
         paddingLeft: 14,
         paddingRight: 14,
+        boxShadow: [{ x: 0, y: 6, blur: 24, spread: 0, color: token("shadowColor") }],
       }}
     >
       <Text style={{ color: token("fg"), fontSize: 14, fontWeight: "bold" }}>{props.title}</Text>
@@ -83,50 +88,49 @@ export function SettingsWindow() {
       .catch((e: unknown) => saveError.set(String((e as Error)?.message ?? e)));
   }
 
-  function setDelay(text: string) {
-    const n = parseInt(text, 10);
-    if (!Number.isNaN(n)) {
-      settings.update((s) => ({ ...s, longPressDelay: Math.min(MAX_DELAY, Math.max(MIN_DELAY, n)) }));
-    }
-  }
-
+  // 主操作钮（保存）：实底玻璃钮
+  const primaryBtn = token("accent");
   return (
     <Scroll style={{ flex: 1, backgroundColor: token("bg") }}>
       <View style={{ padding: 16, gap: 14 }}>
         {/* —— 取词触发 —— */}
         <Section title="取词">
           <Field label="选中文本后，按住以下鼠标键取词（长按触发）">
-            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              <Each of={BUTTON_OPTIONS} key={(opt) => opt.value}>
-                {(opt) => (
-                  <Text
-                    onPress={() => settings.update((s) => ({ ...s, mouseButton: opt().value }))}
-                    style={{
-                      color: settings().mouseButton === opt().value ? token("accentFg") : token("fg"),
-                      fontSize: 13,
-                      borderWidth: 1,
-                      borderColor: settings().mouseButton === opt().value ? token("accentFg") : token("border"),
-                      borderRadius: 8,
-                      paddingTop: 4,
-                      paddingBottom: 4,
-                      paddingLeft: 10,
-                      paddingRight: 10,
-                    }}
-                  >
-                    {opt().label}
+            {/* Select：键位下拉（问题③——换掉手绘按钮排） */}
+            <Select
+              testID="mouse-button-select"
+              items={BUTTON_OPTIONS.map((o) => ({ value: o.value, title: o.label }))}
+              value={settings().mouseButton}
+              onChange={(e) => {
+                if (e.value) settings.update((s) => ({ ...s, mouseButton: e.value as MouseButtonName }));
+              }}
+              trigger={
+                <View style={inputBoxStyle}>
+                  <Text style={{ color: token("fg"), fontSize: 13 }}>
+                    {BUTTON_OPTIONS.find((o) => o.value === settings().mouseButton)?.label ?? "中键"}
                   </Text>
-                )}
-              </Each>
-            </View>
+                </View>
+              }
+              itemStyle={{ padding: 6 }}
+            />
           </Field>
           <Field label={`长按判定（毫秒，${MIN_DELAY}–${MAX_DELAY}）`}>
-            <View style={inputBoxStyle}>
-              <Input
-                testID="delay-input"
-                value={String(settings().longPressDelay)}
-                onChange={(e) => setDelay(e.value)}
-                style={inputStyle}
+            {/* Slider：延迟滑条（问题③——比数字输入顺手） */}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <Slider
+                testID="delay-slider"
+                value={settings().longPressDelay}
+                min={MIN_DELAY}
+                max={MAX_DELAY}
+                step={50}
+                onChange={(e) => settings.update((s) => ({ ...s, longPressDelay: e.value as number }))}
+                trackStyle={{ height: 6, borderRadius: 3, backgroundColor: token("border") }}
+                indicatorStyle={{ height: 6, borderRadius: 3, backgroundColor: primaryBtn }}
+                style={{ flex: 1 }}
               />
+              <Text style={{ color: token("fg"), fontSize: 13, width: 48, textAlign: "right" }}>
+                {settings().longPressDelay}ms
+              </Text>
             </View>
           </Field>
         </Section>
@@ -192,33 +196,31 @@ export function SettingsWindow() {
               />
             </View>
           </Field>
-          <Text
+          <Button
             onPress={() => settings.update((s) => ({ ...s, ai: { ...s.ai, prompt: DEFAULT_AI_PROMPT } }))}
-            style={{ color: token("accentFg"), fontSize: 12 }}
+            style={{ alignSelf: "flex-start", paddingTop: 2, paddingBottom: 2 }}
           >
-            恢复默认提示词
-          </Text>
+            <Text style={{ color: token("accentFg"), fontSize: 12 }}>恢复默认提示词</Text>
+          </Button>
         </Section>
 
         {/* —— 保存 —— */}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Text
+          <Button
             testID="save-button"
             onPress={save}
             style={{
-              color: token("accentFg"),
-              fontSize: 14,
-              borderWidth: 1,
-              borderColor: token("accentFg"),
-              borderRadius: 8,
+              backgroundColor: primaryBtn,
+              borderRadius: 10,
               paddingTop: 6,
               paddingBottom: 6,
-              paddingLeft: 16,
-              paddingRight: 16,
+              paddingLeft: 18,
+              paddingRight: 18,
+              boxShadow: [{ x: 0, y: 4, blur: 14, spread: 0, color: token("shadowColor") }],
             }}
           >
-            保存
-          </Text>
+            <Text style={{ color: "#ffffff", fontSize: 14, fontWeight: "600" }}>保存</Text>
+          </Button>
           <If when={saved()}>
             <Text style={{ color: token("muted"), fontSize: 12 }}>已保存</Text>
           </If>

@@ -19,31 +19,43 @@
         "m.youdao.com"
       ]
     },
-    "fs": { "write": ["${dataDir}"] },
-    "process": { "execute": ["cmd.exe"] }
+    "fs": {
+      "write": [
+        "${dataDir}"
+      ]
+    },
+    "process": {
+      "execute": [
+        "cmd.exe"
+      ]
+    }
   },
   "theme": {
     "appearance": "system",
     "cssVars": {
       "light": {
-        "bg": "#f5f5f4",
-        "card": "#ffffff",
-        "border": "#e7e5e4",
+        "bg": "#eef1f6cc",
+        "card": "#ffffffb3",
+        "cardStrong": "#ffffffe6",
+        "border": "#ffffff99",
         "fg": "#1c1917",
-        "muted": "#78716c",
+        "muted": "#6b6b78",
         "accent": "#2563eb",
         "accentFg": "#1d4ed8",
-        "negative": "#b91c1c"
+        "negative": "#b91c1c",
+        "shadowColor": "#0f172a1f"
       },
       "dark": {
-        "bg": "#0c0a09",
-        "card": "#1c1917",
-        "border": "#292524",
-        "fg": "#fafaf9",
-        "muted": "#a8a29e",
-        "accent": "#3b82f6",
+        "bg": "#0f111acc",
+        "card": "#1c1f2699",
+        "cardStrong": "#232730e6",
+        "border": "#ffffff1a",
+        "fg": "#f4f4f5",
+        "muted": "#9d9dac",
+        "accent": "#60a5fa",
         "accentFg": "#93c5fd",
-        "negative": "#f87171"
+        "negative": "#f87171",
+        "shadowColor": "#00000059"
       }
     }
   }

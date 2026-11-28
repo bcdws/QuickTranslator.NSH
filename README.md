@@ -50,7 +50,7 @@ nsh package App.tsx --target windows
 | dictionaryapi.dev | ✅ | 免费英文词典（含音标/发音 mp3），无需 key |
 | MyMemory | ✅ | 免费机器翻译 en→zh-CN，无需 key |
 | AI（OpenAI 兼容） | ✅ | 设置里配接口地址 / API Key / 模型 / 提示词（{context}{app}{title} 占位符），SSE 流式出字；旧版 prompt 全文移植 |
-| 有道 | TODO | 旧 `YoudaoApi.cs` 需要 key；或走自建 Worker（`Backend/translator` 直接复用） |
+| 有道 | ✅ | 移动网页接口 `m.youdao.com`（无需 key），移植自旧 `YoudaoApi.cs` 全套移动端请求头；`id="translateResult"` 区块解析 |
 
 ## 取词方式（对应旧版划词）
 
@@ -61,19 +61,18 @@ nsh package App.tsx --target windows
 
 ## 后续扩展
 
-- [ ] 划词弹窗定位到鼠标位置
-- [ ] 有道源移植（需 key，或走自建 Worker）
-- [ ] 设置项（热键自定义、翻译源开关）—— 目前无设置界面，需要时再加持久化（${dataDir} 已授权）
 - [ ] OCR 截图取词（后期扩展）
 - [ ] 自动更新（标准模块 `nsh-updater`，替代旧 Velopack + R2）
 
 ## 验证状态
 
 - `nsh check`：0 warn / 0 error
-- 无头测试（`nsh test`）：主窗口输入→查询→三源结果渲染，网络桩固定响应，通过
+- 无头测试（`nsh test`）：主窗口输入→查询→多源结果渲染，网络桩固定响应，通过
 - 真机（Windows 11）：`nsh run --target windows` 热更链路 OK；打包版 `quick-translator.exe` 启动正常，主窗口/托盘/热键提示均渲染
-- 打包产物：`.nsh/out/quick-translator/`（目录）、`.zip`、`.iss`（Inno Setup 未装，安装器未生成；`winget install JRSoftware.InnoSetup` 后重跑 `nsh package` 可出安装器）
+- 打包产物：`.dist/quick-translator/`（目录）、`.zip`、`.iss`（Inno Setup 未装，安装器未生成；`winget install JRSoftware.InnoSetup` 后重跑 `nsh package` 可出安装器）
 - 内存：打包版运行时工作集 ~72MB（私有 ~117MB），旧 WPF 版 ~100-150MB + OCR 进程尖峰；后续可在空闲态对比
+- 划词弹窗：定位鼠标旁（多屏适配），可拖动（自绘标题栏）+ 可 resize（八方向热区），失焦自动关闭
+- helper.exe：系统互斥体单实例 + 写盘内容比对 + 启动串行化（多钩子竞态已修）；上下文捕获（UIA 段落 + 来源应用/标题）随查询传 AI
 
 ## 待核对（骨架按文档记忆编写，装好后对照 `.nsh/types` 修正）
 
