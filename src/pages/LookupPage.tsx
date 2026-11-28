@@ -10,6 +10,8 @@ import { pendingMainLookup } from "../store/nav";
 
 export function LookupPage() {
   const session = createLookupSession();
+  // 主窗口关闭后中止进行中的查询：迟到的流式增量不再写回已释放的窗口节点
+  effect(() => () => session.cancel());
   const input = signal("");
   const submit = () => session.run(input());
 

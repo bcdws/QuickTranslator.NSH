@@ -22,6 +22,8 @@ export interface LookupSession {
   /** 正在等 AI 输出完以便收藏 */
   starring: () => boolean;
   run: (text: string, context?: CaptureContext | null) => void;
+  /** 取消进行中的查询（弹框/主窗口关闭时），迟到的流式增量不再写回 */
+  cancel: () => void;
   toggleStar: () => Promise<void>;
   /** 原文、音标和释义，复制用 */
   copyText: () => string;
@@ -113,6 +115,7 @@ export function createLookupSession(): LookupSession {
     suggestStar: () => count() >= FREQUENT_LOOKUP_COUNT && !isStarred(word()),
     starring: () => starring(),
     run,
+    cancel: () => lookup.cancel(),
     toggleStar,
     copyText: () => {
       const phonetic = bestPhonetic(lookup.slots());

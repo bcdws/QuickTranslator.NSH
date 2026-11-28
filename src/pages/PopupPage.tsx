@@ -26,6 +26,8 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
   const inSelection = signal(false);
   const starProgress = signal<StarProgress>(null);
   session.run(original, props.context);
+  // 弹框关闭（失焦/Esc）后中止进行中的查询：迟到的流式增量不再写回已释放的窗口节点
+  effect(() => () => session.cancel());
 
   const enter = createMotion({ enter: motion.riseIn() });
   const selectionBar = createMotion();

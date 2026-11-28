@@ -29,6 +29,8 @@ export function createLookup(): Lookup {
   const slots = signal<Slot[]>([]);
   const lemma = signal<string | null>(null);
   let generation = 0;
+  /** 进行中的 AI 请求：新查询或取消时中止，迟到的增量不再写回已关闭的窗口 */
+  let inFlight: AbortController | null = null;
 
   const patch = (gen: number, id: ProviderId, fn: (s: Slot) => Slot) => {
     if (gen !== generation) return; // 新的查询已开始：旧结果作废
@@ -38,6 +40,9 @@ export function createLookup(): Lookup {
   function run(text: string, context?: CaptureContext | null): Promise<void> {
     const trimmed = text.trim();
     if (!trimmed) return Promise.resolve();
+    inFlight?.abort();
+    const controller = new AbortController();
+    inFlight = controller;
     const gen = ++generation;
     const wantLemma = isSingleWord(trimmed);
     lemma.set(null);
@@ -67,7 +72,8 @@ export function createLookup(): Lookup {
               const body = shown(false);
               patch(gen, p.id, (r) => ({ ...r, partial: body }));
             },
-            context
+            context,
+            controller.signal
           )
           .then(() => {
             const body = shown(true).trim();
@@ -88,6 +94,8 @@ export function createLookup(): Lookup {
     run,
     cancel: () => {
       generation++;
+      inFlight?.abort();
+      inFlight = null;
     },
   };
 }

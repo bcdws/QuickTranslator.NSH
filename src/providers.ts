@@ -23,8 +23,13 @@ export interface Provider {
   id: ProviderId;
   label: string;
   run(text: string): Promise<ProviderResult>;
-  /** 流式源（AI）：增量文本通过 onDelta 交付；返回 Promise 表示流结束。未实现的源 undefined */
-  stream?(text: string, onDelta: (delta: string) => void, context?: CaptureContext | null): Promise<ProviderResult>;
+  /** 流式源（AI）：增量文本通过 onDelta 交付；返回 Promise 表示流结束。signal 中止请求（窗口关闭）。未实现的源 undefined */
+  stream?(
+    text: string,
+    onDelta: (delta: string) => void,
+    context?: CaptureContext | null,
+    signal?: AbortSignal
+  ): Promise<ProviderResult>;
 }
 
 // 单词/短语（允许字母、空格、连字符、撇号）；长句走机器翻译源
@@ -226,7 +231,7 @@ const ai: Provider = {
   async run(text) {
     return this.stream!(text, () => {});
   },
-  async stream(text, onDelta, context) {
+  async stream(text, onDelta, context, signal) {
     const { settings } = await import("./settings");
     const { chat } = await import("./ai");
     const full = await chat({
@@ -236,6 +241,7 @@ const ai: Provider = {
       purpose: "lookup",
       temperature: 0.3, // 旧版：查词固定 0.3
       onDelta,
+      signal,
     });
     if (!full.trim()) throw new Error("no-entry");
     return { lines: [{ text: full.trim() }] };
