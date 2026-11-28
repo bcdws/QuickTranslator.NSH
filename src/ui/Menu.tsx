@@ -1,8 +1,10 @@
-// 下拉菜单：包裹 nsh/base 的 Menu / MenuItem / MenuSeparator，统一弹层外观与行几何。
+// 下拉菜单：包裹 nsh/base 的 Menu / MenuItem / MenuSeparator，统一弹层外观（玻璃）与行几何。
 import { Text, View, type JSX } from "nsh";
 import { Menu as BaseMenu, MenuItem as BaseMenuItem, MenuSeparator as BaseSeparator } from "nsh/base";
 import { Icon, type IconName } from "./Icon";
-import { popupEnding, popupStarting, popupTransition } from "./motion";
+import { popupEnding, popupStarting } from "./motion";
+import { glassClass, glassStyle } from "./material";
+import { POPUP_CLASS, POPUP_ITEM } from "./Controls";
 
 export function Menu(props: {
   trigger: JSX.Element;
@@ -18,7 +20,8 @@ export function Menu(props: {
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
       align={props.align ?? "start"}
       offset={4}
-      popupClass={`min-w-40 rounded-(--radius) border border-border bg-popover p-1 ${popupTransition}`}
+      popupClass={`min-w-44 ${POPUP_CLASS} ${glassClass("popover")}`}
+      popupStyle={glassStyle("popover")}
       popupStartingClass={popupStarting}
       popupEndingClass={popupEnding}
     >
@@ -41,7 +44,7 @@ export function MenuItem(props: {
       checked={props.checked}
       disabled={props.disabled}
       onSelect={props.onSelect}
-      class="h-7 flex-row items-center gap-2 rounded-(--radius-sm) px-2 focus:bg-accent hover:bg-accent disabled:opacity-50"
+      class={`${POPUP_ITEM} focus:bg-accent hover:bg-accent disabled:opacity-50`}
       indicatorClass="size-4 items-center justify-center opacity-0 checked:opacity-100"
       indicator={props.checked !== undefined ? <Icon name="check" size="sm" /> : undefined}
     >
@@ -54,5 +57,5 @@ export function MenuItem(props: {
 }
 
 export function MenuSeparator() {
-  return <BaseSeparator class="my-1 h-px bg-border" />;
+  return <BaseSeparator class="mx-2.5 my-1 h-px bg-border" />;
 }

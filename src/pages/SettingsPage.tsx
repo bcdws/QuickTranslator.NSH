@@ -1,9 +1,10 @@
 // 设置窗口：左侧导航（常规 / 模型配置 / 关于），右侧内容淡入。改动即时生效并自动保存。
-// 动效：导航选中底滑动（SideTabs, base, ease-in-out）；切换分区时内容上浮 4pt 淡入（labelIn）。
+// 版式：iOS 分组列表（Group / Row）。动效：导航选中块弹簧滑动（SideTabs 原生 indicator）；切换分区时内容上浮 4pt 淡入（labelIn）。
 import { createMotion, effect, signal, Scroll, Text, View, appInfo, openUrl } from "nsh";
 import {
   Button,
   Field,
+  Group,
   Icon,
   Menu,
   MenuItem,
@@ -15,6 +16,7 @@ import {
   Surface,
   Switch,
   ProgressBar,
+  Row,
   TextArea,
   TextField,
   confirm,
@@ -87,7 +89,8 @@ function ExcludedApps() {
     commit(next);
   };
   return (
-    <Field
+    <Row
+      stacked
       label="不取词的程序"
       description="光标在这些程序上时长按不会取词（如游戏、绘图软件），每行一个程序名。临时不想取词，可以在托盘菜单中「暂停取词」。"
       action={
@@ -96,7 +99,7 @@ function ExcludedApps() {
           onOpenChange={(open) => {
             if (open) void runningApps().then((list) => running.set(list));
           }}
-          trigger={<Button size="sm" variant="ghost" icon="plus" label="从正在运行的程序中添加…" />}
+          trigger={<Button size="sm" variant="ghost" icon="plus" label="从运行中的程序添加" />}
         >
           <If when={running().length} else={<MenuItem label="正在读取…" disabled />}>
             <Each of={running().slice(0, 40)}>{(name) => <MenuItem label={name()} onSelect={() => add(name())} />}</Each>
@@ -116,69 +119,70 @@ function ExcludedApps() {
           commit(v);
         }}
       />
-    </Field>
+    </Row>
   );
 }
 
 function GeneralSection() {
   return (
-    <View class="gap-5">
-      <SectionTitle title="外观" />
-      <Field label="主题">
-        <Segmented
-          testID="theme-select"
-          accessibilityLabel="主题"
-          options={THEME_OPTIONS}
-          value={settings().theme}
-          onChange={(v) => updateSettings((s) => ({ ...s, theme: v as typeof s.theme }))}
-        />
-      </Field>
-
-      <SectionTitle title="取词" />
-      <Field label="取词按键" description="选中文字后长按这个键查词；短按仍是按键原来的功能。">
-        <Select
-          testID="mouse-button-select"
-          accessibilityLabel="取词按键"
-          class="w-40"
-          options={BUTTON_OPTIONS}
-          value={settings().mouseButton}
-          onChange={(v) => updateSettings((s) => ({ ...s, mouseButton: v as MouseButtonName }))}
-        />
-      </Field>
-      <Field label="长按时长" description="按住超过这个时间才取词（100–2000 毫秒）；按住时移动鼠标、或前台是全屏程序时不取词。">
-        <View class="flex-row items-center gap-3">
-          <Slider
-            testID="delay-slider"
-            accessibilityLabel="长按时长"
-            class="flex-1"
-            value={settings().longPressDelay}
-            min={100}
-            max={2000}
-            step={50}
-            onChange={(v) => updateSettings((s) => ({ ...s, longPressDelay: v }))}
+    <View class="gap-6">
+      <Group title="外观">
+        <Row label="主题">
+          <Segmented
+            testID="theme-select"
+            accessibilityLabel="主题"
+            options={THEME_OPTIONS}
+            value={settings().theme}
+            onChange={(v) => updateSettings((s) => ({ ...s, theme: v as typeof s.theme }))}
           />
-          <Text class="w-16 text-right text-sm text-foreground font-mono">{settings().longPressDelay} ms</Text>
-        </View>
-      </Field>
-      <SwitchField
-        testID="context-capture"
-        label="记录上下文"
-        checked={settings().contextCapture}
-        onChange={(v) => updateSettings((s) => ({ ...s, contextCapture: v }))}
-        description="取词时顺带记下所在的句子和出处（程序、窗口），AI 能给出更贴切的释义，复习时也能看到原句。"
-      />
-      <SwitchField
-        testID="open-links"
-        label="打开网址和路径"
-        checked={settings().openLinks}
-        onChange={(v) => updateSettings((s) => ({ ...s, openLinks: v }))}
-        description="取到的是网址或文件路径时直接打开，而不是翻译。文件只会在资源管理器中找到它，不会运行。"
-      />
-      <ExcludedApps />
+        </Row>
+      </Group>
 
-      <SectionTitle title="查词弹框" />
-      <View class="flex-row flex-wrap gap-6">
-        <Field label="字号">
+      <Group title="取词">
+        <Row label="取词按键" description="选中文字后长按这个键查词；短按仍是按键原来的功能。">
+          <Select
+            testID="mouse-button-select"
+            accessibilityLabel="取词按键"
+            class="w-32"
+            options={BUTTON_OPTIONS}
+            value={settings().mouseButton}
+            onChange={(v) => updateSettings((s) => ({ ...s, mouseButton: v as MouseButtonName }))}
+          />
+        </Row>
+        <Row stacked label="长按时长" description="按住超过这个时间才取词（100–2000 毫秒）；按住时移动鼠标、或前台是全屏程序时不取词。">
+          <View class="flex-row items-center gap-3">
+            <Slider
+              testID="delay-slider"
+              accessibilityLabel="长按时长"
+              class="flex-1"
+              value={settings().longPressDelay}
+              min={100}
+              max={2000}
+              step={50}
+              onChange={(v) => updateSettings((s) => ({ ...s, longPressDelay: v }))}
+            />
+            <Text class="w-16 text-right text-sm text-foreground font-mono tabular-nums">{settings().longPressDelay} ms</Text>
+          </View>
+        </Row>
+        <SwitchRow
+          testID="context-capture"
+          label="记录上下文"
+          checked={settings().contextCapture}
+          onChange={(v) => updateSettings((s) => ({ ...s, contextCapture: v }))}
+          description="取词时顺带记下所在的句子和出处（程序、窗口），AI 能给出更贴切的释义，复习时也能看到原句。"
+        />
+        <SwitchRow
+          testID="open-links"
+          label="打开网址和路径"
+          checked={settings().openLinks}
+          onChange={(v) => updateSettings((s) => ({ ...s, openLinks: v }))}
+          description="取到的是网址或文件路径时直接打开，而不是翻译。文件只会在资源管理器中找到它，不会运行。"
+        />
+        <ExcludedApps />
+      </Group>
+
+      <Group title="查词弹框" footer="点弹框右上角的图钉可以固定弹框，点击弹框外也不会关闭。">
+        <Row label="字号">
           <Segmented
             testID="popup-font"
             accessibilityLabel="弹框字号"
@@ -186,8 +190,8 @@ function GeneralSection() {
             value={settings().popupFontSize}
             onChange={(v) => updateSettings((s) => ({ ...s, popupFontSize: v as typeof s.popupFontSize }))}
           />
-        </Field>
-        <Field label="宽度">
+        </Row>
+        <Row label="宽度">
           <Segmented
             testID="popup-width"
             accessibilityLabel="弹框宽度"
@@ -195,36 +199,35 @@ function GeneralSection() {
             value={settings().popupWidth}
             onChange={(v) => updateSettings((s) => ({ ...s, popupWidth: v as typeof s.popupWidth, popupSize: null }))}
           />
-        </Field>
-      </View>
-      <Text class="-mt-3 text-xs text-muted-foreground">点弹框右上角的图钉可以固定弹框，点击弹框外也不会关闭。</Text>
+        </Row>
+      </Group>
 
-      <SectionTitle title="复习与启动" />
-      <SwitchField
-        testID="review-reminder"
-        label="复习提醒"
-        checked={settings().reviewReminder}
-        onChange={(v) => updateSettings((s) => ({ ...s, reviewReminder: v }))}
-        description="有单词需要复习时发通知提醒，每天最多 2 次。也可以随时从托盘菜单或主窗口开始复习。"
-      />
-      <SwitchField
-        testID="launch-at-login"
-        label="开机启动"
-        checked={launchAtLogin()}
-        onChange={(v) => setLaunchAtLogin(v)}
-        description="登录 Windows 后自动在托盘中运行。"
-      />
+      <Group title="复习与启动">
+        <SwitchRow
+          testID="review-reminder"
+          label="复习提醒"
+          checked={settings().reviewReminder}
+          onChange={(v) => updateSettings((s) => ({ ...s, reviewReminder: v }))}
+          description="有单词需要复习时发通知提醒，每天最多 2 次。也可以随时从托盘菜单或主窗口开始复习。"
+        />
+        <SwitchRow
+          testID="launch-at-login"
+          label="开机启动"
+          checked={launchAtLogin()}
+          onChange={(v) => setLaunchAtLogin(v)}
+          description="登录 Windows 后自动在托盘中运行。"
+        />
+      </Group>
     </View>
   );
 }
 
-/** 开关 + 说明（说明紧贴开关，比字段之间更近） */
-function SwitchField(props: { label: string; description: string; checked: boolean; onChange: (v: boolean) => void; testID?: string }) {
+/** 分组里的开关行：标签与说明在左，开关在右（iOS 设置的开关行） */
+function SwitchRow(props: { label: string; description?: string; checked: boolean; onChange: (v: boolean) => void; testID?: string }) {
   return (
-    <View class="gap-1.5">
-      <Switch testID={props.testID} label={props.label} checked={props.checked} onChange={props.onChange} />
-      <Text class="pl-11 text-xs text-muted-foreground">{props.description}</Text>
-    </View>
+    <Row label={props.label} description={props.description}>
+      <Switch testID={props.testID} accessibilityLabel={props.label} checked={props.checked} onChange={props.onChange} />
+    </Row>
   );
 }
 
@@ -240,48 +243,45 @@ function AiConfig() {
   const extraDraft = signal(settings().ai.extraParams);
   const extraError = () => (parseExtraParams(extraDraft()) ? "" : "格式不对，请检查括号和引号（需要是 JSON 对象）");
   return (
-    <View class="gap-5">
-      <Text class="text-xs text-muted-foreground">
-        填写 OpenAI 兼容接口（如 https://api.moonshot.cn/v1），程序请求「地址/chat/completions」。留空则不使用 AI。
-      </Text>
-      <Field label="接口地址">
-        <TextField
-          testID="endpoint-input"
-          mono
-          value={ai().endpoint}
-          onChange={(v) => setAi({ endpoint: v })}
-          placeholder="https://api.example.com/v1"
-        />
-      </Field>
-      <Field label="API Key">
-        <TextField testID="apikey-input" mono secret value={ai().apiKey} onChange={(v) => setAi({ apiKey: v })} placeholder="sk-…" />
-      </Field>
-      <View class="flex-row gap-3">
-        <View class="flex-1">
-          <Field label="模型">
-            <TextField testID="model-input" mono value={ai().model} onChange={(v) => setAi({ model: v })} placeholder="kimi-latest-8k" />
-          </Field>
-        </View>
-        <View class="w-36">
-          <Field label="最大 Token" error={maxTokensError()}>
-            <TextField
-              testID="max-tokens-input"
-              mono
-              invalid={!!maxTokensError()}
-              value={maxTokensDraft()}
-              onChange={(v) => {
-                maxTokensDraft.set(v);
-                if (!maxTokensError()) setAi({ maxTokens: Number(v) });
-              }}
-            />
-          </Field>
-        </View>
-      </View>
-      <Text class="-mt-3 text-xs text-muted-foreground">回答的长度上限，思考型模型的思考过程也算在内，建议不低于 2000。</Text>
-      <Field
-        label="提示词"
-        description="可插入：{word} 查询的内容，{context} 所在句子，{app} 程序，{title} 窗口标题。"
-        action={
+    <View class="gap-6">
+      <Group title="接口" footer="填写 OpenAI 兼容接口（如 https://api.moonshot.cn/v1），程序请求「地址/chat/completions」。留空则不使用 AI。">
+        <Row stacked label="接口地址">
+          <TextField
+            testID="endpoint-input"
+            mono
+            value={ai().endpoint}
+            onChange={(v) => setAi({ endpoint: v })}
+            placeholder="https://api.example.com/v1"
+          />
+        </Row>
+        <Row stacked label="API Key">
+          <TextField testID="apikey-input" mono secret value={ai().apiKey} onChange={(v) => setAi({ apiKey: v })} placeholder="sk-…" />
+        </Row>
+        <Row stacked label="模型">
+          <TextField testID="model-input" mono value={ai().model} onChange={(v) => setAi({ model: v })} placeholder="kimi-latest-8k" />
+        </Row>
+        <Row
+          label="最大 Token"
+          error={maxTokensError()}
+          description="回答的长度上限，思考型模型的思考过程也算在内，建议不低于 2000。"
+        >
+          <TextField
+            testID="max-tokens-input"
+            class="w-28"
+            mono
+            invalid={!!maxTokensError()}
+            value={maxTokensDraft()}
+            onChange={(v) => {
+              maxTokensDraft.set(v);
+              if (!maxTokensError()) setAi({ maxTokens: Number(v) });
+            }}
+          />
+        </Row>
+      </Group>
+      <Group
+        title="提示词"
+        footer="可插入：{word} 查询的内容，{context} 所在句子，{app} 程序，{title} 窗口标题。"
+        trailing={
           <Button
             size="sm"
             variant="ghost"
@@ -292,27 +292,30 @@ function AiConfig() {
           />
         }
       >
-        <TextArea testID="prompt-input" value={ai().prompt} onChange={(v) => setAi({ prompt: v })} minLines={6} maxLines={18} />
-      </Field>
-      <Field
-        label="额外参数"
-        error={extraError()}
-        description="高级选项，一般不用填。JSON 对象，原样合并到请求中；灰色示例可以关闭模型思考，让回答更快。"
-      >
-        <TextArea
-          testID="extra-params-input"
-          mono
-          invalid={!!extraError()}
-          value={extraDraft()}
-          placeholder={EXTRA_PLACEHOLDER}
-          minLines={2}
-          maxLines={8}
-          onChange={(v) => {
-            extraDraft.set(v);
-            if (!extraError()) setAi({ extraParams: v });
-          }}
-        />
-      </Field>
+        <Row stacked>
+          <TextArea testID="prompt-input" value={ai().prompt} onChange={(v) => setAi({ prompt: v })} minLines={6} maxLines={18} />
+        </Row>
+      </Group>
+      <Group title="额外参数" footer="高级选项，一般不用填。JSON 对象，原样合并到请求中；灰色示例可以关闭模型思考，让回答更快。">
+        <Row stacked>
+          <TextArea
+            testID="extra-params-input"
+            mono
+            invalid={!!extraError()}
+            value={extraDraft()}
+            placeholder={EXTRA_PLACEHOLDER}
+            minLines={2}
+            maxLines={8}
+            onChange={(v) => {
+              extraDraft.set(v);
+              if (!extraError()) setAi({ extraParams: v });
+            }}
+          />
+          <If when={extraError()}>
+            <Text class="text-xs text-destructive">{extraError()}</Text>
+          </If>
+        </Row>
+      </Group>
     </View>
   );
 }
@@ -384,6 +387,7 @@ function AiSection(props: { toast: (text: string) => void }) {
   return (
     <View class="gap-5">
       <SectionTitle
+        level="page"
         title="模型配置"
         trailing={
           <Segmented
@@ -429,6 +433,7 @@ function ProvidersSection() {
   return (
     <View class="gap-5">
       <SectionTitle
+        level="page"
         title="翻译源"
         trailing={
           <Button
@@ -441,24 +446,26 @@ function ProvidersSection() {
           />
         }
       />
-      <Text class="-mt-3 text-xs text-muted-foreground">
-        获取规则：查词弹框只显示一个普通源（最先返回的）和一个 AI；单词优先用词典的中文释义、词性、例句，词典没结果时用最快的机器翻译；句子和大段文本只显示译文（模型优先，失败自动退回机翻）。主窗口会显示所有已启用的源。
-      </Text>
-      <Field label="例句显示数量" description="查词结果里每个词条最多显示几条例句，0 为不显示">
-        <Segmented
-          testID="example-count"
-          size="sm"
-          accessibilityLabel="例句显示数量"
-          options={[0, 1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))}
-          value={String(settings().exampleCount)}
-          onChange={(v) => updateSettings((s) => ({ ...s, exampleCount: Number(v) }))}
-        />
-      </Field>
-      <Surface variant="card" padding="none" class="overflow-hidden">
+      <Group>
+        <Row label="例句显示数量" description="查词结果里每个词条最多显示几条例句，0 为不显示">
+          <Segmented
+            testID="example-count"
+            size="sm"
+            accessibilityLabel="例句显示数量"
+            options={[0, 1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))}
+            value={String(settings().exampleCount)}
+            onChange={(v) => updateSettings((s) => ({ ...s, exampleCount: Number(v) }))}
+          />
+        </Row>
+      </Group>
+      <Group
+        title="查词来源"
+        footer="获取规则：查词弹框只显示一个普通源（最先返回的）和一个 AI；单词优先用词典的中文释义、词性、例句，词典没结果时用最快的机器翻译；句子和大段文本只显示译文（模型优先，失败自动退回机翻）。主窗口会显示所有已启用的源。"
+      >
         <Each of={PROVIDER_IDS.filter((id) => id !== "ai")}>
           {(id, index) => (
-            <View classList={{ "border-t border-border": index() > 0 }}>
-              <View testID={`provider-row-${id()}`} class="min-h-12 flex-row items-center gap-2 px-3 py-2">
+            <View class="ms-3" classList={{ "border-t border-border": index() > 0 }}>
+              <View testID={`provider-row-${id()}`} class="min-h-12 flex-row items-center gap-2 py-2 pe-3">
                 <View
                   role="button"
                   focusable
@@ -492,7 +499,7 @@ function ProvidersSection() {
             </View>
           )}
         </Each>
-      </Surface>
+      </Group>
     </View>
   );
 }
@@ -502,7 +509,7 @@ function BaiduFields() {
   const setBaidu = (patch: Partial<ReturnType<typeof baidu>>) =>
     updateSettings((s) => ({ ...s, baidu: { ...s.baidu, ...patch } }));
   return (
-    <View testID="baidu-fields" class="gap-2 border-t border-border/60 bg-muted/40 px-3 py-3">
+    <View testID="baidu-fields" class="gap-3 pe-3 pb-3">
       <Text class="text-xs text-muted-foreground">
         在百度翻译开放平台（fanyi-api.baidu.com）申请通用翻译 API 后填写。不填则不显示百度翻译结果。
       </Text>
@@ -544,27 +551,29 @@ function SyncSection() {
   };
   return (
     <View class="gap-5">
-      <SectionTitle title="收藏同步" />
-      <Text class="-mt-3 text-xs text-muted-foreground">
-        用你自己的 GitHub 私有仓库同步收藏、查词记录和复习进度：在每台电脑上填同一个仓库和 Token 即可。
-        数据保存在仓库的 quick-translator/library.json 中。
-      </Text>
-      <Field label="私有仓库" description="格式：用户名/仓库名，例如 alice/vocab。必须是私有仓库。">
-        <TextField testID="sync-repo" mono value={sync().repo} onChange={(v) => setSync({ repo: v })} placeholder="用户名/仓库名" />
-      </Field>
-      <Field
-        label="Token"
-        description="在 GitHub「Settings → Developer settings → Fine-grained tokens」创建，只选这个仓库，权限 Contents 设为 Read and write。Token 只保存在本机设置文件中，不会被同步。"
-      >
-        <TextField testID="sync-token" mono secret value={sync().token} onChange={(v) => setSync({ token: v })} placeholder="github_pat_…" />
-      </Field>
-      <Field label="分支" description="留空使用仓库的默认分支。">
-        <TextField testID="sync-branch" mono value={sync().branch} onChange={(v) => setSync({ branch: v })} placeholder="main" class="w-48" />
-      </Field>
-      <View class="gap-1.5">
-        <Switch testID="sync-auto" label="自动同步" checked={sync().auto} onChange={(v) => setSync({ auto: v })} />
-        <Text class="pl-11 text-xs text-muted-foreground">启动时、收藏或查词记录变化后、以及每 10 分钟同步一次。</Text>
-      </View>
+      <SectionTitle level="page" title="收藏同步" />
+      <Group footer="用你自己的 GitHub 私有仓库同步收藏、查词记录和复习进度：在每台电脑上填同一个仓库和 Token 即可。数据保存在仓库的 quick-translator/library.json 中。">
+        <Row stacked label="私有仓库" description="格式：用户名/仓库名，例如 alice/vocab。必须是私有仓库。">
+          <TextField testID="sync-repo" mono value={sync().repo} onChange={(v) => setSync({ repo: v })} placeholder="用户名/仓库名" />
+        </Row>
+        <Row
+          stacked
+          label="Token"
+          description="在 GitHub「Settings → Developer settings → Fine-grained tokens」创建，只选这个仓库，权限 Contents 设为 Read and write。Token 只保存在本机设置文件中，不会被同步。"
+        >
+          <TextField testID="sync-token" mono secret value={sync().token} onChange={(v) => setSync({ token: v })} placeholder="github_pat_…" />
+        </Row>
+        <Row label="分支" description="留空使用仓库的默认分支。">
+          <TextField testID="sync-branch" mono value={sync().branch} onChange={(v) => setSync({ branch: v })} placeholder="main" class="w-40" />
+        </Row>
+        <SwitchRow
+          testID="sync-auto"
+          label="自动同步"
+          description="启动时、收藏或查词记录变化后、以及每 10 分钟同步一次。"
+          checked={sync().auto}
+          onChange={(v) => setSync({ auto: v })}
+        />
+      </Group>
       <View class="flex-row flex-wrap items-center gap-2">
         <Button testID="sync-test" size="sm" icon="check" label="测试连接" loading={testing()} disabled={testing() || !syncConfigured()} onPress={test} />
         <Button
@@ -668,11 +677,12 @@ function UpdateStatusLine() {
 function AboutSection() {
   return (
     <View class="gap-5">
-      <SectionTitle title="关于" />
-      <Field
-        label="版本"
-        description="启动后和每 6 小时自动检查新版本（GitHub Releases），有更新时提示，可以立即安装并重启，或退出时安装。设置和收藏都会保留。"
+      <SectionTitle level="page" title="关于" />
+      <Group
+        title="软件更新"
+        footer="启动后和每 6 小时自动检查新版本（GitHub Releases），有更新时提示，可以立即安装并重启，或退出时安装。设置和收藏都会保留。"
       >
+        <Row stacked label="版本">
         <View class="flex-row items-center gap-3">
           <Text class="text-sm text-foreground font-mono">{appInfo().version ?? "开发版"}</Text>
           <Button
@@ -693,21 +703,24 @@ function AboutSection() {
           />
         </View>
         <UpdateStatusLine />
-      </Field>
-      <Switch
-        testID="about-auto-update"
-        label="自动下载更新，退出时安装"
-        checked={settings().autoUpdate}
-        onChange={(v) => updateSettings((s) => ({ ...s, autoUpdate: v }))}
-      />
-      <Field label="数据目录" description="设置、收藏、查词记录、AI 用量统计和导出的文件都保存在这里。">
-        <View class="flex-row items-center gap-2">
-          <Text class="flex-1 text-xs text-foreground font-mono" style={{ numberOfLines: 2 }}>
-            {dataDir()}
-          </Text>
-          <Button size="sm" icon="folderOpen" label="打开" disabled={!dataDir()} onPress={() => openFolder(dataDir())} />
-        </View>
-      </Field>
+        </Row>
+        <SwitchRow
+          testID="about-auto-update"
+          label="自动下载更新，退出时安装"
+          checked={settings().autoUpdate}
+          onChange={(v) => updateSettings((s) => ({ ...s, autoUpdate: v }))}
+        />
+      </Group>
+      <Group title="数据">
+        <Row stacked label="数据目录" description="设置、收藏、查词记录、AI 用量统计和导出的文件都保存在这里。">
+          <View class="flex-row items-center gap-2">
+            <Text class="flex-1 text-xs text-foreground font-mono" style={{ numberOfLines: 2 }}>
+              {dataDir()}
+            </Text>
+            <Button size="sm" icon="folderOpen" label="打开" disabled={!dataDir()} onPress={() => openFolder(dataDir())} />
+          </View>
+        </Row>
+      </Group>
       <Text class="text-xs text-muted-foreground">
         Quick Translator：选中文字长按鼠标键即可查词翻译。设置与数据保存在本机的应用数据目录中。
       </Text>
@@ -726,7 +739,7 @@ export function SettingsPage() {
 
   return (
     <View class="flex-1 flex-row bg-background">
-      <View class="w-40 gap-1 border-r border-border p-2">
+      <View class="w-44 gap-1 p-2">
         <SideTabs
           accessibilityLabel="设置分区"
           options={SECTIONS}
@@ -735,7 +748,7 @@ export function SettingsPage() {
         />
       </View>
       <Scroll class="flex-1" testID="settings-scroll">
-        <View class="gap-4 p-5" style={content.style}>
+        <View class="gap-6 p-5" style={content.style}>
           <If when={section() === "general"}>
             <GeneralSection />
           </If>

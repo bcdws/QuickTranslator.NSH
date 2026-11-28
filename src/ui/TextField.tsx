@@ -1,5 +1,5 @@
 // 文本输入：TextField（单行，可带前置图标、遮罩切换）、TextArea（多行，随内容长高）、Field（标签 + 控件 + 说明 + 错误）。
-// 包裹 nsh/base 的 Input；边框、聚焦、错误态都在这里。
+// 包裹 nsh/base 的 Input；填充底、聚焦环、错误态都在这里（iOS：无描边的填充输入框，单行为胶囊）。
 import { signal, Text, View, type InputRef, type JSX } from "nsh";
 import { Input } from "nsh/base";
 import { Icon, type IconName } from "./Icon";
@@ -7,7 +7,7 @@ import { IconButton } from "./Button";
 import { hoverTransition } from "./motion";
 
 const BOX =
-  "flex-row items-center gap-2 rounded-(--radius) border bg-card px-2.5 focus-within:border-ring";
+  "flex-row items-center gap-2 rounded-full bg-fill px-3 focus-within:ring-2 focus-within:ring-ring";
 
 export interface TextFieldProps {
   value: string;
@@ -38,7 +38,7 @@ export function TextField(props: TextFieldProps) {
   return (
     <View
       class={`${BOX} ${props.size === "sm" ? "h-7" : "h-8"} ${hoverTransition} ${props.class ?? ""}`}
-      classList={{ "border-destructive": !!props.invalid, "border-input": !props.invalid }}
+      classList={{ "inset-ring inset-ring-destructive": !!props.invalid }}
     >
       {props.icon ? <Icon name={props.icon} size="sm" tone="muted" /> : null}
       <Input
@@ -155,8 +155,8 @@ export function TextArea(props: TextAreaProps) {
   };
   return (
     <View
-      class={`rounded-(--radius) border bg-card px-2.5 py-1.5 focus-within:border-ring ${hoverTransition}`}
-      classList={{ "border-destructive": !!props.invalid, "border-input": !props.invalid }}
+      class={`rounded-(--radius-lg) bg-fill px-3 py-1.5 focus-within:ring-2 focus-within:ring-ring ${hoverTransition}`}
+      classList={{ "inset-ring inset-ring-destructive": !!props.invalid }}
       style={{ height: height() }}
     >
       <Input

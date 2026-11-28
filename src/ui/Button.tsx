@@ -1,19 +1,21 @@
-// 按钮：Button（文字 + 可选图标）与 IconButton（方形图标按钮）。包裹 nsh/base 的 Button，
+// 按钮：Button（胶囊：文字 + 可选图标）与 IconButton（圆形图标按钮）。包裹 nsh/base 的 Button，
 // 外观、悬停、按压、焦点环、禁用、忙碌都在这里；页面只选 variant / size。
+// iOS 的按钮族：primary 实心（filled）、default 浅玻璃（bordered）、secondary 灰色填充（gray）、ghost 纯文字（plain）、danger 实心红。
 import { Text, View, type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon, type IconName, type IconTone } from "./Icon";
 import { Tip } from "./Tooltip";
-import { hoverTransition, pressScale, pressScaleIcon } from "./motion";
+import { pressScale, pressScaleIcon } from "./motion";
 
 export type ButtonVariant = "primary" | "default" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
 
+// 悬停：一层淡淡的底色变化；按下：底色更深 + 整体缩小（pressScale，弹簧回弹）
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
   primary: "bg-primary hover:bg-primary/90 active:bg-primary/80",
-  default: "border border-input bg-card hover:bg-accent active:bg-accent/80",
-  secondary: "bg-secondary hover:bg-accent active:bg-accent/80",
-  ghost: "bg-transparent hover:bg-accent/70 active:bg-accent selected:bg-accent",
+  default: "bg-card/70 inset-ring inset-ring-border shadow-xs hover:bg-card active:bg-accent",
+  secondary: "bg-secondary hover:bg-fill active:bg-fill",
+  ghost: "bg-transparent hover:bg-accent active:bg-fill selected:bg-accent",
   danger: "bg-destructive hover:bg-destructive/90 active:bg-destructive/80",
 };
 
@@ -21,7 +23,7 @@ const TEXT_CLASS: Record<ButtonVariant, string> = {
   primary: "text-primary-foreground",
   default: "text-foreground",
   secondary: "text-secondary-foreground",
-  ghost: "text-foreground",
+  ghost: "text-highlight", // iOS 的 plain 按钮：强调色文字
   danger: "text-destructive-foreground",
 };
 
@@ -33,11 +35,11 @@ const ICON_TONE: Record<ButtonVariant, IconTone> = {
   danger: "onDestructive",
 };
 
-// 一个 size 同时决定高度、内边距、字号、图标与间距（desktop：24 / 32 / 36pt）
+// 一个 size 同时决定高度、内边距、字号、图标与间距（desktop 紧凑：24 / 32 / 36pt）；形状一律是胶囊
 const SIZE_CLASS: Record<ButtonSize, string> = {
-  sm: "h-6 px-2 gap-1 rounded-(--radius-sm)",
-  md: "h-8 px-3 gap-1.5 rounded-(--radius)",
-  lg: "h-9 px-4 gap-2 rounded-(--radius)",
+  sm: "h-6 px-2.5 gap-1 rounded-full",
+  md: "h-8 px-3.5 gap-1.5 rounded-full",
+  lg: "h-9 px-4 gap-2 rounded-full",
 };
 const TEXT_SIZE: Record<ButtonSize, string> = { sm: "text-xs", md: "text-sm", lg: "text-sm" };
 
@@ -76,10 +78,12 @@ export function Button(props: ButtonProps) {
       selected={props.selected}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       tooltip={props.tooltip ? <Tip text={props.tooltip} /> : undefined}
-      class={`flex-row items-center justify-center ${SIZE_CLASS[size()]} ${VARIANT_CLASS[variant()]} ${hoverTransition} ${pressScale} ${FOCUS} ${DISABLED} ${props.loading ? "opacity-70" : ""} ${props.class ?? ""}`}
+      class={`flex-row items-center justify-center ${SIZE_CLASS[size()]} ${VARIANT_CLASS[variant()]} ${pressScale} ${FOCUS} ${DISABLED} ${props.loading ? "opacity-70" : ""} ${props.class ?? ""}`}
     >
-      {props.icon ? <Icon name={props.icon} size={size() === "lg" ? "md" : "sm"} tone={ICON_TONE[variant()]} /> : null}
-      <Text class={`${TEXT_SIZE[size()]} font-medium ${TEXT_CLASS[variant()]}`} style={{ numberOfLines: 1 }}>
+      {props.icon ? (
+        <Icon name={props.icon} size={size() === "lg" ? "md" : "sm"} tone={variant() === "ghost" ? "highlight" : ICON_TONE[variant()]} />
+      ) : null}
+      <Text class={`${TEXT_SIZE[size()]} ${variant() === "ghost" ? "font-normal" : "font-medium"} ${TEXT_CLASS[variant()]}`} style={{ numberOfLines: 1 }}>
         {props.label}
       </Text>
     </BaseButton>
@@ -104,11 +108,11 @@ export interface IconButtonProps {
   children?: JSX.Element;
 }
 
-// 图标按钮是控件高度的正方形
+// 图标按钮是控件高度的圆
 const ICON_BOX: Record<ButtonSize, string> = {
-  sm: "size-6 rounded-(--radius-sm)",
-  md: "size-8 rounded-(--radius)",
-  lg: "size-9 rounded-(--radius)",
+  sm: "size-6 rounded-full",
+  md: "size-8 rounded-full",
+  lg: "size-9 rounded-full",
 };
 
 export function IconButton(props: IconButtonProps) {
@@ -122,7 +126,7 @@ export function IconButton(props: IconButtonProps) {
       selected={props.selected}
       accessibilityLabel={props.label}
       tooltip={props.noTooltip ? undefined : <Tip text={props.label} />}
-      class={`items-center justify-center ${ICON_BOX[size()]} ${VARIANT_CLASS[variant()]} ${hoverTransition} ${pressScaleIcon} ${FOCUS} ${DISABLED} ${props.class ?? ""}`}
+      class={`items-center justify-center ${ICON_BOX[size()]} ${VARIANT_CLASS[variant()]} ${pressScaleIcon} ${FOCUS} ${DISABLED} ${props.class ?? ""}`}
     >
       {props.children ?? (
         <Icon name={props.icon} size={size() === "lg" ? "lg" : size() === "sm" ? "sm" : "md"} tone={props.tone ?? ICON_TONE[variant()]} />

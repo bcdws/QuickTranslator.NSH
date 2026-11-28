@@ -18,7 +18,7 @@ function Section(props: { title: string; loading?: boolean; testID?: string; sou
   return (
     <View testID={props.testID} class="pb-2.5">
       <View class="flex-row items-center gap-1.5">
-        <View class="w-0.5 self-stretch rounded-full bg-warning" />
+        <View class="w-0.5 self-stretch rounded-full bg-primary" />
         <Text class="font-semibold text-muted-foreground" style={{ fontSize: 13, lineHeight: 18, paddingTop: 2, paddingBottom: 2 }}>
           {props.title}
         </Text>

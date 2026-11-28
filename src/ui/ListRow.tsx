@@ -25,8 +25,8 @@ export function ListRow(props: {
         props.onPress?.(e);
       }}
       onContextMenu={props.onContextMenu}
-      class={`min-h-11 flex-row items-center gap-3 rounded-(--radius) px-3 py-1.5 hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring ${hoverTransition}`}
-      classList={{ "bg-accent": !!props.selected }}
+      class={`min-h-11 flex-row items-center gap-3 rounded-(--radius-lg) px-3 py-1.5 hover:bg-accent active:bg-fill focus-visible:ring-2 focus-visible:ring-ring ${hoverTransition}`}
+      classList={{ "bg-card shadow-sm": !!props.selected }}
     >
       {props.children}
     </View>

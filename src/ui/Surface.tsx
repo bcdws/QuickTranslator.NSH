@@ -1,15 +1,18 @@
-// 表面与展示：Surface（卡片 / 玻璃 / 内嵌）、Badge、Separator、Empty、Spinner、Skeleton、Kbd、SectionTitle。
-import { Text, token, View, type JSX } from "nsh";
+// 表面与展示：Surface（玻璃 / 分组卡片 / 内嵌）、Group（iOS 分组列表）、Badge、Separator、Empty、Spinner、Skeleton、Kbd、SectionTitle。
+import { Text, View, type JSX } from "nsh";
 import { Progress } from "nsh/base";
 import { Icon, type IconName } from "./Icon";
+import { glassClass, glassStyle } from "./material";
 
 export type SurfaceVariant = "glass" | "card" | "inset";
 
 const SURFACE: Record<SurfaceVariant, string> = {
-  // 玻璃：半透明卡底 + 背后模糊 + 细边（浮在内容上的结果卡、弹框）
-  glass: "rounded-(--radius-lg) border border-border bg-card",
-  card: "rounded-(--radius-lg) border border-border bg-card",
-  inset: "rounded-(--radius) bg-muted",
+  // 玻璃：浮在内容上的面板（结果卡）；材质见 material.ts
+  glass: "rounded-(--radius-xl)",
+  // 分组卡片：iOS 分组列表的实色底，不描边
+  card: "rounded-(--radius-lg) bg-card",
+  // 内嵌：一层填充色（提示条、次要信息块）
+  inset: "rounded-(--radius-lg) bg-muted",
 };
 
 export function Surface(props: {
@@ -25,15 +28,8 @@ export function Surface(props: {
   return (
     <View
       testID={props.testID}
-      class={`${SURFACE[props.variant ?? "card"]} ${pad()} ${props.class ?? ""}`}
-      style={
-        glass()
-          ? {
-              backdropFilter: "blur(16px)",
-              boxShadow: [{ x: 0, y: 6, blur: 24, spread: 0, color: token("shadow") }],
-            }
-          : undefined
-      }
+      class={`${SURFACE[props.variant ?? "card"]} ${glass() ? glassClass() : ""} ${pad()} ${props.class ?? ""}`}
+      style={glass() ? glassStyle() : undefined}
     >
       {props.children}
     </View>
@@ -43,7 +39,7 @@ export function Surface(props: {
 export type BadgeTone = "neutral" | "primary" | "success" | "warning";
 
 const BADGE: Record<BadgeTone, string> = {
-  neutral: "bg-muted",
+  neutral: "bg-fill",
   primary: "bg-primary/15",
   success: "bg-success/15",
   warning: "bg-warning/15",
@@ -57,7 +53,7 @@ const BADGE_TEXT: Record<BadgeTone, string> = {
 
 export function Badge(props: { label: string; tone?: BadgeTone }) {
   return (
-    <View class={`h-5 justify-center rounded-(--radius-sm) px-1.5 ${BADGE[props.tone ?? "neutral"]}`}>
+    <View class={`h-5 justify-center rounded-full px-2 ${BADGE[props.tone ?? "neutral"]}`}>
       <Text class={`text-xs ${BADGE_TEXT[props.tone ?? "neutral"]}`} style={{ numberOfLines: 1 }}>
         {props.label}
       </Text>
@@ -89,7 +85,7 @@ export function Spinner(props: { label?: string }) {
     <Progress
       indeterminate
       accessibilityLabel={props.label ?? "加载中"}
-      trackClass="h-0.5 rounded-full bg-border overflow-hidden"
+      trackClass="h-0.5 rounded-full bg-fill overflow-hidden"
       indicatorClass="w-1/3 rounded-full bg-primary"
     />
   );
@@ -97,23 +93,23 @@ export function Spinner(props: { label?: string }) {
 
 /** 占位条：内容到达前缓慢呼吸 */
 export function Skeleton(props: { class?: string }) {
-  return <View class={`h-3 rounded-(--radius-sm) bg-mask animate-pulse motion-reduce:animate-none ${props.class ?? ""}`} />;
+  return <View class={`h-3 rounded-full bg-mask animate-pulse motion-reduce:animate-none ${props.class ?? ""}`} />;
 }
 
 /** 键位提示 */
 export function Kbd(props: { label: string }) {
   return (
-    <View class="h-5 justify-center rounded-(--radius-sm) border border-border bg-muted px-1">
+    <View class="h-5 justify-center rounded-(--radius-sm) bg-fill px-1.5">
       <Text class="text-xs font-mono text-muted-foreground">{props.label}</Text>
     </View>
   );
 }
 
-/** 区块标题（读屏可跳转） */
-export function SectionTitle(props: { title: string; trailing?: JSX.Element }) {
+/** 区块标题（读屏可跳转）；level="page" 是设置分区等整页的标题，大一档 */
+export function SectionTitle(props: { title: string; level?: "page" | "section"; trailing?: JSX.Element }) {
   return (
     <View class="flex-row items-center justify-between gap-2">
-      <Text role="header" class="text-sm font-semibold text-foreground">
+      <Text role="header" class={`${props.level === "page" ? "text-lg" : "text-sm"} font-semibold text-foreground`}>
         {props.title}
       </Text>
       {props.trailing}
@@ -127,8 +123,70 @@ export function ProgressBar(props: { value: number; label: string }) {
     <Progress
       value={props.value}
       accessibilityLabel={props.label}
-      trackClass="h-1.5 rounded-full bg-input overflow-hidden"
+      trackClass="h-1.5 rounded-full bg-fill overflow-hidden"
       indicatorClass="h-1.5 rounded-full bg-primary transition-all duration-180 ease-out motion-reduce:transition-none"
     />
+  );
+}
+
+/**
+ * iOS 分组列表的一组：组标题（小号次要色，在卡片外）+ 实色圆角卡片 + 组说明。
+ * 卡片里放 Row（或任意内容），相邻 Row 之间自动画内缩的分隔线。
+ */
+export function Group(props: { title?: string; footer?: string; trailing?: JSX.Element; testID?: string; children?: JSX.Element }) {
+  return (
+    <View testID={props.testID} class="gap-1.5">
+      <If when={props.title || props.trailing}>
+        <View class="min-h-6 flex-row items-end justify-between gap-2 px-3">
+          <Text role="header" class="text-xs font-medium text-muted-foreground">
+            {props.title}
+          </Text>
+          {props.trailing}
+        </View>
+      </If>
+      <View class="overflow-hidden rounded-(--radius-lg) bg-card">{props.children}</View>
+      <If when={props.footer}>
+        <Text class="px-3 text-xs text-muted-foreground">{props.footer}</Text>
+      </If>
+    </View>
+  );
+}
+
+/**
+ * 分组里的一行：左边标签（可带说明），右边控件；`stacked` 时控件在标签下方占满一行（多行输入、长列表）。
+ * 第一行之外的行顶部有一条从内容起点开始的分隔线（iOS 的内缩分隔线）。
+ */
+export function Row(props: {
+  label?: string;
+  description?: string;
+  error?: string;
+  icon?: IconName;
+  stacked?: boolean;
+  /** 标签行尾的附加操作（「恢复默认」「添加…」） */
+  action?: JSX.Element;
+  testID?: string;
+  children?: JSX.Element;
+}) {
+  return (
+    <View testID={props.testID} class="ms-3 border-t border-border first:border-t-0">
+      <View class="gap-2 py-2.5 pe-3" classList={{ "flex-row items-center": !props.stacked }}>
+        <If when={props.label || props.icon || props.action}>
+          <View class="min-w-0 flex-row gap-2" classList={{ "flex-1 items-center": !props.stacked, "items-start": !!props.stacked }}>
+            {props.icon ? <Icon name={props.icon} size="md" tone="muted" /> : null}
+            <View class="min-w-0 flex-1 gap-0.5">
+              <Text class="text-sm text-foreground">{props.label}</Text>
+              <If when={props.error}>
+                <Text class="text-xs text-destructive">{props.error}</Text>
+              </If>
+              <If when={!props.error && props.description}>
+                <Text class="text-xs text-muted-foreground">{props.description}</Text>
+              </If>
+            </View>
+            {props.action}
+          </View>
+        </If>
+        {props.children}
+      </View>
+    </View>
   );
 }
