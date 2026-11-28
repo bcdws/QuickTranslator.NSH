@@ -11,6 +11,15 @@ test("AI 义项解析：词性行分组，其他行作为备注", () => {
   expect(r.notes).toEqual(["本句：这里指语言环境"]);
 });
 
+test("结构化管道行：一行一条，不按分号再拆，本句行进备注", () => {
+  const r = parseAiSenses("n|上下文\nn|语境\n本句|这里指语言环境");
+  expect(r.groups).toEqual([
+    { pos: "n", senses: ["上下文"] },
+    { pos: "n", senses: ["语境"] },
+  ]);
+  expect(r.notes).toEqual(["本句|这里指语言环境"]);
+});
+
 test("词性归一：名词/noun/N. 视为同一类", () => {
   expect(posKey("n.(名词)")).toBe("n");
   expect(posKey("Noun")).toBe("n");
