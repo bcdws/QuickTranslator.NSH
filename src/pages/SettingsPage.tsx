@@ -1,7 +1,25 @@
 // 设置窗口：左侧导航（常规 / 模型配置 / 关于），右侧内容淡入。改动即时生效并自动保存。
 // 动效：导航选中底滑动（SideTabs, base, ease-in-out）；切换分区时内容上浮 4pt 淡入（labelIn）。
 import { createMotion, effect, signal, Scroll, Text, View, appInfo } from "nsh";
-import { Button, Field, SectionTitle, Segmented, Select, SideTabs, Slider, Switch, TextArea, TextField, motion } from "../ui";
+import {
+  Button,
+  Field,
+  SectionTitle,
+  Segmented,
+  Select,
+  SideTabs,
+  Slider,
+  Surface,
+  Switch,
+  TextArea,
+  TextField,
+  confirm,
+  createToaster,
+  motion,
+} from "../ui";
+import { parseExtraParams } from "../ai";
+import { clearUsage, usageFilePath, usageSummary, PURPOSE_LABEL, type AiPurpose, type TokenUsage } from "../store/usage";
+import { formatTime } from "../export";
 import { THEME_OPTIONS } from "../theme";
 import { DEFAULT_AI_PROMPT, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
 
@@ -73,12 +91,19 @@ function GeneralSection() {
   );
 }
 
-function AiSection() {
+function AiConfig() {
   const ai = () => settings().ai;
   const setAi = (patch: Partial<ReturnType<typeof ai>>) => updateSettings((s) => ({ ...s, ai: { ...s.ai, ...patch } }));
+  // 数字与 JSON 用草稿：输入过程中的中间状态不写回设置
+  const maxTokensDraft = signal(String(settings().ai.maxTokens));
+  const maxTokensError = () => {
+    const n = Number(maxTokensDraft());
+    return Number.isInteger(n) && n >= 100 && n <= 64000 ? "" : "请输入 100 到 64000 之间的整数";
+  };
+  const extraDraft = signal(settings().ai.extraParams);
+  const extraError = () => (parseExtraParams(extraDraft()) ? "" : "格式不对，请检查括号和引号（需要是 JSON 对象）");
   return (
     <View class="gap-5">
-      <SectionTitle title="模型配置" />
       <Text class="text-xs text-muted-foreground">
         填写 OpenAI 兼容接口（如 https://api.moonshot.cn/v1），程序请求「地址/chat/completions」。留空则不使用 AI。
       </Text>
@@ -94,9 +119,28 @@ function AiSection() {
       <Field label="API Key">
         <TextField testID="apikey-input" mono secret value={ai().apiKey} onChange={(v) => setAi({ apiKey: v })} placeholder="sk-…" />
       </Field>
-      <Field label="模型">
-        <TextField testID="model-input" mono value={ai().model} onChange={(v) => setAi({ model: v })} placeholder="kimi-latest-8k" />
-      </Field>
+      <View class="flex-row gap-3">
+        <View class="flex-1">
+          <Field label="模型">
+            <TextField testID="model-input" mono value={ai().model} onChange={(v) => setAi({ model: v })} placeholder="kimi-latest-8k" />
+          </Field>
+        </View>
+        <View class="w-36">
+          <Field label="最大 Token" error={maxTokensError()}>
+            <TextField
+              testID="max-tokens-input"
+              mono
+              invalid={!!maxTokensError()}
+              value={maxTokensDraft()}
+              onChange={(v) => {
+                maxTokensDraft.set(v);
+                if (!maxTokensError()) setAi({ maxTokens: Number(v) });
+              }}
+            />
+          </Field>
+        </View>
+      </View>
+      <Text class="-mt-3 text-xs text-muted-foreground">回答的长度上限，思考型模型的思考过程也算在内，建议不低于 2000。</Text>
       <Field
         label="提示词"
         description="可插入：{word} 查询的内容，{context} 所在句子，{app} 程序，{title} 窗口标题。"
@@ -113,6 +157,114 @@ function AiSection() {
       >
         <TextArea testID="prompt-input" value={ai().prompt} onChange={(v) => setAi({ prompt: v })} minLines={6} maxLines={18} />
       </Field>
+      <Field
+        label="额外参数"
+        error={extraError()}
+        description="高级选项，一般不用填。JSON 对象，原样合并到请求中；灰色示例可以关闭模型思考，让回答更快。"
+      >
+        <TextArea
+          testID="extra-params-input"
+          mono
+          invalid={!!extraError()}
+          value={extraDraft()}
+          placeholder={EXTRA_PLACEHOLDER}
+          minLines={2}
+          maxLines={8}
+          onChange={(v) => {
+            extraDraft.set(v);
+            if (!extraError()) setAi({ extraParams: v });
+          }}
+        />
+      </Field>
+    </View>
+  );
+}
+
+const EXTRA_PLACEHOLDER = JSON.stringify({ thinking: { type: "disabled" } });
+
+function UsageRow(props: { label: string; u: TokenUsage; strong?: boolean }) {
+  const n = (v: number) => v.toLocaleString("zh-CN");
+  const cell = () => `w-20 text-right text-xs font-mono ${props.strong ? "text-foreground" : "text-muted-foreground"}`;
+  return (
+    <View class="h-8 flex-row items-center border-b border-border px-2">
+      <Text class={`flex-1 text-xs text-foreground ${props.strong ? "font-medium" : ""}`}>{props.label}</Text>
+      <Text class={cell()}>{n(props.u.requests)}</Text>
+      <Text class={cell()}>{n(props.u.prompt)}</Text>
+      <Text class={cell()}>{n(props.u.completion)}</Text>
+      <Text class={cell()}>{n(props.u.prompt + props.u.completion)}</Text>
+    </View>
+  );
+}
+
+function purposeSummary(byPurpose: Record<AiPurpose, TokenUsage>): string {
+  return (["lookup", "examples"] as const)
+    .filter((p) => byPurpose[p].requests)
+    .map((p) => {
+      const u = byPurpose[p];
+      return `${PURPOSE_LABEL[p]} ${u.requests.toLocaleString("zh-CN")} 次，${(u.prompt + u.completion).toLocaleString("zh-CN")} Token`;
+    })
+    .join("；");
+}
+
+function AiUsage(props: { toast: (text: string) => void }) {
+  const summary = () => usageSummary();
+  const clear = async () => {
+    if (await confirm({ title: "清空 AI 用量统计？", description: "清空后无法恢复。", confirmLabel: "清空", destructive: true })) {
+      clearUsage();
+      props.toast("已清空用量统计");
+    }
+  };
+  return (
+    <View class="gap-4">
+      <If when={summary().all.requests} else={<Text class="text-sm text-muted-foreground">还没有记录。</Text>}>
+        <Surface variant="card" padding="none" class="overflow-hidden">
+          <View class="h-8 flex-row items-center border-b border-border bg-muted px-2">
+            <View class="flex-1" />
+            <Text class="w-20 text-right text-xs text-muted-foreground">调用次数</Text>
+            <Text class="w-20 text-right text-xs text-muted-foreground">输入 Token</Text>
+            <Text class="w-20 text-right text-xs text-muted-foreground">输出 Token</Text>
+            <Text class="w-20 text-right text-xs text-muted-foreground">合计</Text>
+          </View>
+          <UsageRow label="今天" u={summary().today} />
+          <UsageRow label="近 7 天" u={summary().last7} />
+          <UsageRow label="近 30 天" u={summary().last30} />
+          <UsageRow label="全部" u={summary().all} strong />
+        </Surface>
+        <Text class="text-xs text-muted-foreground">{purposeSummary(summary().byPurpose)}</Text>
+        <Text class="text-xs text-muted-foreground">
+          {summary().since ? `统计自 ${formatTime(summary().since!)}。` : ""}
+          {summary().all.estimated ? `其中 ${summary().all.estimated} 次是按字数估算的。` : ""}
+          以 AI 服务返回的数据为准，可能与服务商账单略有出入。数据只保存在本机：{usageFilePath()}
+        </Text>
+        <Button size="sm" icon="trash" label="清空统计" class="self-start" onPress={() => void clear()} />
+      </If>
+    </View>
+  );
+}
+
+function AiSection(props: { toast: (text: string) => void }) {
+  const view = signal<"config" | "usage">("config");
+  return (
+    <View class="gap-5">
+      <SectionTitle
+        title="模型配置"
+        trailing={
+          <Segmented
+            size="sm"
+            testID="ai-view"
+            accessibilityLabel="模型配置视图"
+            options={[
+              { value: "config", label: "配置" },
+              { value: "usage", label: "用量统计" },
+            ]}
+            value={view()}
+            onChange={(v) => view.set(v as "config" | "usage")}
+          />
+        }
+      />
+      <If when={view() === "config"} else={<AiUsage toast={props.toast} />}>
+        <AiConfig />
+      </If>
     </View>
   );
 }
@@ -153,6 +305,7 @@ function AboutSection() {
 
 export function SettingsPage() {
   const section = signal<Section>("general");
+  const toaster = createToaster();
   const content = createMotion();
   effect(() => {
     section();
@@ -175,7 +328,7 @@ export function SettingsPage() {
             <GeneralSection />
           </If>
           <If when={section() === "ai"}>
-            <AiSection />
+            <AiSection toast={(text) => toaster.show({ icon: "check", text })} />
           </If>
           <If when={section() === "baidu"}>
             <BaiduSection />
@@ -188,6 +341,7 @@ export function SettingsPage() {
           </If>
         </View>
       </Scroll>
+      <toaster.Host />
     </View>
   );
 }

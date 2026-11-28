@@ -163,3 +163,36 @@ test("复习：收藏后主窗口显示「复习 1」，空格显示释义，记
   await app.waitFor("text:本轮复习完成");
   await app.waitFor("text:今天已复习 1 次 · 连续 1 天");
 });
+
+const sse = (...chunks: object[]) => chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
+
+test("AI：流式回复第一行是原形，显示原形徽标；用量统计记录服务返回的 Token", async () => {
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    network: {
+      "POST https://ai.example.com/v1/chat/completions": {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: sse(
+          { choices: [{ delta: { content: "run\n" } }] },
+          { choices: [{ delta: { content: "v. 跑；运行" } }] },
+          { choices: [], usage: { prompt_tokens: 120, completion_tokens: 30 } }
+        ),
+      },
+    },
+  });
+  await app.press("id:open-settings");
+  await app.press("id:nav-ai");
+  await app.type("id:endpoint-input", "https://ai.example.com/v1");
+  await app.type("id:query-input", "running");
+  await app.press("id:query-button");
+  await app.waitFor("text:v. 跑；运行");
+  await app.waitFor("text:原形 run");
+  // 按原形记录查词
+  await app.waitFor("text:第 1 次查询");
+  const body = JSON.parse(app.requests().find((r) => r.url.includes("ai.example.com"))!.body ?? "{}");
+  expect(body.max_tokens).toBe(2000);
+  expect(body.stream_options).toEqual({ include_usage: true });
+  await app.press("text:用量统计");
+  await app.waitFor("text:150");
+});

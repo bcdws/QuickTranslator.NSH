@@ -10,3 +10,4 @@ export { createToaster, type Toaster, type ToastMessage } from "./Toast";
 export * as motion from "./motion";
 export { DragBar, ResizeEdges } from "./WindowChrome";
 export { ListRow } from "./ListRow";
+export { confirm } from "./confirm";

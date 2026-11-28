@@ -12,6 +12,7 @@ import { SettingsPage } from "./src/pages/SettingsPage";
 import { loadSettings } from "./src/settings";
 import { watchTheme } from "./src/theme";
 import { flushLibrary, loadLibrary } from "./src/store/library";
+import { loadUsage } from "./src/store/usage";
 import { setHelperCallbacks, watchHelperSettings, type CapturedInfo } from "./src/helperProc";
 import { extractSentence, type CaptureContext } from "./src/context";
 import { placePopup } from "./src/popupPlacement";
@@ -150,7 +151,7 @@ Application.on("secondInstance", () => showMain());
 
 Application.on("quit", () => flushLibrary());
 
-Promise.all([loadSettings(), loadLibrary()]).finally(() => {
+Promise.all([loadSettings(), loadLibrary(), loadUsage()]).finally(() => {
   watchTheme();
   watchHelperSettings();
   startReviewReminders(openReview);

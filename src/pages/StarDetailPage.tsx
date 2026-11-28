@@ -7,6 +7,7 @@ import { MASTERY_LABEL } from "../lemma";
 import { closeDetail, detailWord, lookupInMain } from "../store/nav";
 import { formatTime } from "../export";
 import { playWord } from "./StarsPage";
+import { ExamplesSection } from "../components/Examples";
 
 function InfoRow(props: { label: string; value: string; link?: boolean }) {
   return (
@@ -69,12 +70,7 @@ export function StarDetailPage() {
                   <Text class="text-sm text-foreground">{s().explain || "（没有释义）"}</Text>
                 </View>
 
-                <If when={s().examples}>
-                  <View class="gap-2">
-                    <SectionTitle title="例句" />
-                    <Text class="text-sm text-foreground">{s().examples}</Text>
-                  </View>
-                </If>
+                <ExamplesSection word={s().word} revealAll />
 
                 <If when={s().context || s().app || s().title || s().url}>
                   <View class="gap-2">

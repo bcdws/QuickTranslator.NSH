@@ -217,80 +217,26 @@ const dictcn: Provider = {
 };
 
 
-// 4) AI：OpenAI 兼容 chat/completions 流式（设置里配地址/key/模型，对应旧版 ChatGptService.cs）
+// 4) AI：OpenAI 兼容 chat/completions 流式（设置里配地址/key/模型，对应旧版 ChatGptService.cs），见 src/ai.ts
 // network.hosts 需放行 "*"：端点由用户运行时配置，打包前无法枚举
 const ai: Provider = {
   id: "ai",
   label: "AI",
   async run(text) {
-    // 非流式兜底：走同一请求收完整文本（不支持读流的实现路径）
     return this.stream!(text, () => {});
   },
   async stream(text, onDelta, context) {
     const { settings } = await import("./settings");
-    const { endpoint, apiKey, model, prompt } = settings().ai;
-    if (!endpoint) throw new Error("ai-not-configured");
-    const systemPrompt = renderPrompt(prompt, text, context ?? null);
-    const url = endpoint.replace(/\/+$/, "") + "/chat/completions";
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          // 占位符在此填充（旧版 ChatGptService.RenderPrompt）：{word}{context}{app}{title}{url}
-          { role: "system", content: systemPrompt },
-          { role: "user", content: text },
-        ],
-        stream: true,
-        temperature: 0.3, // 旧版 ChatGptService.cs：查词固定 0.3
-      }),
+    const { chat } = await import("./ai");
+    const full = await chat({
+      // 占位符在此填充（旧版 ChatGptService.RenderPrompt）：{word}{context}{app}{title}{url}
+      system: renderPrompt(settings().ai.prompt, text, context ?? null),
+      user: text,
+      purpose: "lookup",
+      temperature: 0.3, // 旧版：查词固定 0.3
+      onDelta,
     });
-    if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      throw new Error(`HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
-    }
-    if (!res.body) throw new Error("no-body");
-
-    // SSE 解析（对应旧版 ChatGptService.ParseSseLine：data: 前缀、[DONE] 结束、choices[0].delta.content）
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let full = "";
-    let streamError: string | undefined;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let nl: number;
-      while ((nl = buffer.indexOf("\n")) >= 0) {
-        const line = buffer.slice(0, nl).trim();
-        buffer = buffer.slice(nl + 1);
-        if (!line.startsWith("data:")) continue;
-        const payload = line.slice(5).trim();
-        if (payload === "[DONE]") continue;
-        try {
-          const chunk = JSON.parse(payload);
-          if (chunk.error) {
-            streamError = chunk.error.message ?? String(chunk.error);
-            continue;
-          }
-          const delta = chunk.choices?.[0]?.delta?.content;
-          if (typeof delta === "string" && delta) {
-            full += delta;
-            onDelta(delta);
-          }
-        } catch {
-          // 不完整或非 JSON 行：忽略（SSE 允许注释/空行）
-        }
-      }
-    }
-    if (streamError) throw new Error(streamError);
     if (!full.trim()) throw new Error("no-entry");
-    // AI 结果没有词性/例句结构：整体作为一条释义行展示
     return { lines: [{ text: full.trim() }] };
   },
 };

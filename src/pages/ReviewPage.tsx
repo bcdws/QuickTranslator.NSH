@@ -5,6 +5,8 @@ import { computed, createMotion, keymap, openUrl, signal, Scroll, Text, View, ty
 import { Window } from "nsh/desktop";
 import { Badge, Button, ButtonRow, Empty, Icon, IconButton, Kbd, SectionTitle, Separator, Surface, motion } from "../ui";
 import { HighlightText } from "../components/HighlightText";
+import { ExamplesSection, requestExamples } from "../components/Examples";
+import { canGenerateExamples, examplesAvailable } from "../examples";
 import { dueCount, dueStars, reviewStats, submitReview, type ReviewGrade } from "../review";
 import { lookupsOf, masteryOfStar, starOf, type Star } from "../store/library";
 import { MASTERY_LABEL } from "../lemma";
@@ -33,6 +35,7 @@ export function ReviewPage() {
   const queue = signal<string[]>(dueStars().map((s) => s.word));
   const index = signal(0);
   const revealed = signal(false);
+  const revealAll = signal(false);
   const card = createMotion({ enter: nextCard });
   const reveal = createMotion();
   const doneIcon = createMotion();
@@ -53,6 +56,10 @@ export function ReviewPage() {
   function show() {
     if (revealed() || !current()) return;
     revealed.set(true);
+    // 没有原句的单词、短语自动生成例句（旧版：复习时生成例句）
+    const s = current()!;
+    if (!s.examples && !sourceOf(s).context && canGenerateExamples(s.word) && examplesAvailable())
+      requestExamples(s.word, s.explain);
     void reveal.play(motion.labelIn);
   }
 
@@ -76,6 +83,7 @@ export function ReviewPage() {
     "1": () => grade("forgot"),
     "2": () => grade("vague"),
     "3": () => grade("remembered"),
+    t: () => revealAll.update((v) => !v),
   });
 
   const progress = () => `${Math.min(index() + 1, queue().length)} / ${queue().length}`;
@@ -158,12 +166,7 @@ export function ReviewPage() {
                         <SectionTitle title="释义" />
                         <Text class="text-sm text-foreground">{s().explain || "（没有释义）"}</Text>
                       </View>
-                      <If when={s().examples}>
-                        <View class="gap-2">
-                          <SectionTitle title="例句" />
-                          <Text class="text-sm text-foreground">{s().examples}</Text>
-                        </View>
-                      </If>
+                      <ExamplesSection word={s().word} revealAll={revealAll()} />
                       <View class="gap-1">
                         <SectionTitle title="收藏信息" />
                         <Text class="text-xs text-muted-foreground">
