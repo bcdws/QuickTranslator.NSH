@@ -18,6 +18,7 @@ import { loadUsage } from "./src/store/usage";
 import { capturePaused, setCapturePaused, setHelperCallbacks, watchHelperSettings, type CapturedInfo } from "./src/helperProc";
 import { extractSentence, type CaptureContext } from "./src/context";
 import { placePopup } from "./src/popupPlacement";
+import trayIcon from "./assets/app-32.png";
 
 // 窗口开闭（受控）：关闭只是隐藏，托盘菜单可再打开
 // 启动时驻留托盘（旧版行为）；第一次运行时打开主窗口并提示用法
@@ -90,6 +91,7 @@ Application.setQuitMode("explicit");
 effect(() => {
   const paused = capturePaused();
   Tray.set({
+    icon: trayIcon,
     tooltip: paused ? "Quick Translator（已暂停取词）" : "Quick Translator",
     menu: [
       { label: "翻译剪贴板", shortcut: "alt+q", onSelect: openQuickLookup },
