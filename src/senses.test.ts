@@ -1,0 +1,38 @@
+import { expect, test } from "nsh/test";
+import { mergeSenses, parseAiSenses, posKey } from "./senses";
+
+test("AI 义项解析：词性行分组，其他行作为备注", () => {
+  const r = parseAiSenses("n. 上下文；语境\nn. 背景；环境\n本句：这里指语言环境\n- v. 记录（动词用法）");
+  expect(r.groups).toEqual([
+    { pos: "n", senses: ["上下文", "语境"] },
+    { pos: "n", senses: ["背景", "环境"] },
+    { pos: "v", senses: ["记录（动词用法）"] },
+  ]);
+  expect(r.notes).toEqual(["本句：这里指语言环境"]);
+});
+
+test("词性归一：名词/noun/N. 视为同一类", () => {
+  expect(posKey("n.(名词)")).toBe("n");
+  expect(posKey("Noun")).toBe("n");
+  expect(posKey("adj.")).toBe("adj");
+  expect(posKey("形容词")).toBe("adj");
+  expect(posKey("xyz")).toBe("xyz");
+});
+
+test("合并义项：同词性追加、忽略大小写与标点去重、词典里没有的词性不追加", () => {
+  const merged = mergeSenses(
+    [{ pos: "n.(名词)", senses: ["来龙去脉", "背景", "范围"] }],
+    [
+      { pos: "n", senses: ["背景", "上下文", "（计算机）上下文"] },
+      { pos: "v", senses: ["记录"] },
+    ]
+  );
+  expect(merged).toEqual([{ pos: "n.(名词)", senses: ["来龙去脉", "背景", "范围", "上下文", "（计算机）上下文"] }]);
+});
+
+test("词典为空时保留 AI 义项，并遵守每组上限", () => {
+  const merged = mergeSenses([], [{ pos: "n", senses: Array.from({ length: 12 }, (_, i) => `义项${i}`) }], {
+    maxPerGroup: 8,
+  });
+  expect(merged[0].senses.length).toBe(8);
+});

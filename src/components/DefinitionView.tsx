@@ -8,6 +8,7 @@ import type { Slot } from "../lookup";
 import { providerLabel, type ProviderId } from "../providers";
 import { errorText, type TextScale } from "./ResultCard";
 import { settings } from "../settings";
+import { mergeSenses, parseAiSenses } from "../senses";
 
 const FONT: Record<TextScale, number> = { sm: 12, md: 13, lg: 15, xl: 17 };
 const lineOf = (px: number) => Math.round(px * 1.5);
@@ -219,7 +220,7 @@ export function PrimarySections(props: {
       .filter(Boolean);
   /** 最多展示 6 条义项，避免 record 这类多义词刷屏 */
   const MAX_MEANINGS = 6;
-  const groups = () => {
+  const baseGroups = () => {
     const out: { pos: string; senses: string[] }[] = [];
     for (const l of allLines()) {
       const pos = (l.pos ?? "").trim();
@@ -237,9 +238,12 @@ export function PrimarySections(props: {
     }
     return out.filter((g) => g.senses.length);
   };
+  const aiParsed = () => parseAiSenses(aiText());
+  /** 词典义项在前，AI 义项按词性并进同一组（同词性、去重、限量） */
+  const groups = () => mergeSenses(baseGroups(), aiParsed().groups);
   const totalSenses = () => allLines().reduce((n, l) => n + senses(l.text).length, 0);
   const moreLines = () => {
-    const shown = groups().reduce((n, g) => n + g.senses.length, 0);
+    const shown = baseGroups().reduce((n, g) => n + g.senses.length, 0);
     return Math.max(0, totalSenses() - shown);
   };
   const examples = () => (primary()?.status === "ok" ? (primary()!.value?.examples ?? []) : []);
@@ -295,6 +299,17 @@ export function PrimarySections(props: {
               </If>
             </View>
           </If>
+          <If when={!!groups().length && aiParsed().notes.length}>
+            <View class="mt-1">
+              <Each of={aiParsed().notes}>
+                {(n) => (
+                  <Text class="text-xs text-muted-foreground" style={{ lineHeight: 18 }}>
+                    {n()}
+                  </Text>
+                )}
+              </Each>
+            </View>
+          </If>
           <If when={!!machineText()}>
             <Text class="text-foreground" style={body()}>
               {machineText()}
@@ -329,7 +344,7 @@ export function PrimarySections(props: {
           </Text>
         </If>
 
-        <If when={props.mode === "translation" && !!aiText()}>
+        <If when={props.mode === "translation" && !groups().length && !!aiText()}>
           <View class="mt-2">
             <Text class="text-foreground" style={body()}>
               {aiText()}
