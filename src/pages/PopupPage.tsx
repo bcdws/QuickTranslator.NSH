@@ -4,7 +4,7 @@
 // 选区查询、收藏、固定、八方向缩放等交互保持不变。
 import { createMotion, effect, signal, untracked, Scroll, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import { Button, DragBar, Icon, IconButton, ResizeEdges, Switch, TextArea, motion } from "../ui";
+import { Button, DragBar, Icon, IconButton, ResizeEdges, TextArea, motion } from "../ui";
 import { PrimarySections } from "../components/DefinitionView";
 import { CopyButton, PronounceButton, SessionInfo, StarButton } from "../components/SessionActions";
 import { createLookupSession, starInBackground } from "../session";
@@ -25,7 +25,6 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
   const inSelection = signal(false);
   const starProgress = signal<StarProgress>(null);
   /** 普通翻译里的例句开关 */
-  const showExamples = signal(true);
   const aiConfigured = () => !!settings().ai.endpoint;
   /** 大段句子交给模型：只展示 AI 一块；AI 未配置时退回机器翻译 */
   const sentence = () => termTypeOf(draft()) === "sentence";
@@ -160,19 +159,6 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
         </If>
       </View>
 
-      <If when={!sentence()}>
-        <View class="flex-row items-center gap-2 px-3 pt-1">
-          <View class="flex-1" />
-          <Switch
-            testID="toggle-examples"
-            checked={showExamples()}
-            onChange={showExamples.set}
-            label="例句"
-            accessibilityLabel="显示例句"
-          />
-        </View>
-      </If>
-
       <Scroll class="flex-1">
         <View class="px-3 pb-3 pt-2">
           <If when={soloAi()}>
@@ -181,7 +167,6 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
               primary={null}
               ai={session.lookup.slots().find((s) => s.id === "ai") ?? null}
               slots={session.lookup.slots()}
-              showExamples={false}
               scale={settings().popupFontSize}
             />
           </If>
@@ -193,8 +178,7 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
                   primary={session.lookup.primary()}
                   ai={null}
                   slots={session.lookup.slots()}
-                  showExamples={showExamples()}
-                  scale={settings().popupFontSize}
+                      scale={settings().popupFontSize}
                 />
               </View>
               <If when={aiConfigured()}>
@@ -204,8 +188,7 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
                     primary={null}
                     ai={session.lookup.slots().find((s) => s.id === "ai") ?? null}
                     slots={session.lookup.slots()}
-                    showExamples={showExamples()}
-                    scale={settings().popupFontSize}
+                          scale={settings().popupFontSize}
                   />
                 </View>
               </If>
