@@ -125,16 +125,19 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
         <If when={inSelection()}>
           <Button size="sm" variant="ghost" icon="arrowLeft" label="返回原文" class="self-start" onPress={backToOriginal} />
         </If>
-        <TextArea
-          testID="popup-source"
-          accessibilityLabel="原文（可修改，Enter 重新查询）"
-          value={draft()}
-          onChange={(v) => draft.set(v)}
-          onSubmit={resubmit}
-          onSelectionChange={(start, end) => selection.set({ start, end })}
-          minLines={1}
-          maxLines={3}
-        />
+        {/* 句子/大段文本只看译文，不显示输入框 */}
+        <If when={!sentence()}>
+          <TextArea
+            testID="popup-source"
+            accessibilityLabel="原文（可修改，Enter 重新查询）"
+            value={draft()}
+            onChange={(v) => draft.set(v)}
+            onSubmit={resubmit}
+            onSelectionChange={(start, end) => selection.set({ start, end })}
+            minLines={1}
+            maxLines={3}
+          />
+        </If>
         <If when={selected() && !inSelection()}>
           <View class="flex-row flex-wrap gap-2" style={selectionBar.style}>
             <Button testID="query-selection" size="sm" icon="search" label={`查询「${selected()}」`} onPress={querySelection} />

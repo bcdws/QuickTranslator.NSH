@@ -191,12 +191,29 @@ test("AI：流式回复第一行是原形，显示原形徽标；用量统计记
 });
 
 test("划词弹框：Alt+Q 翻译剪贴板，原文显示在可编辑框中", async () => {
-  const app = await launch({ platform: "windows", clipboard: "take into account the cost" });
+  const app = await launch({ platform: "windows", clipboard: "hello" });
   await app.keyboard.press("alt+q");
   await app.waitFor("id:popup-source");
   expect(app.windowIds()).toContain("quick-lookup");
-  expect(app.value("id:popup-source")).toBe("take into account the cost");
+  expect(app.value("id:popup-source")).toBe("hello");
   // 选中部分原文后的「查询 / 收藏」在 --target windows 上验证（无头驱动的按键只到主窗口）
+});
+
+test("句子弹框：隐藏输入框，只显示译文", async () => {
+  const app = await launch({
+    platform: "windows",
+    clipboard: "take into account the cost",
+    network: {
+      "GET *://api.mymemory.translated.net/get*": {
+        status: 200,
+        body: JSON.stringify({ responseData: { translatedText: "考虑成本" } }),
+      },
+    },
+  });
+  await app.keyboard.press("alt+q");
+  await app.waitFor("text:翻译");
+  expect(app.windowIds()).toContain("quick-lookup");
+  expect(app.value("id:popup-source")).toBe(null);
 });
 
 test("翻译源：设置中关闭的源不查询、不显示；上移后主窗口按新顺序显示", async () => {

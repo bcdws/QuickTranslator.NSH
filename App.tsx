@@ -26,6 +26,7 @@ import { flushLibrary, loadLibrary } from "./src/store/library";
 import { loadUsage } from "./src/store/usage";
 import { capturePaused, setCapturePaused, setHelperCallbacks, watchHelperSettings, type CapturedInfo } from "./src/helperProc";
 import { extractSentence, type CaptureContext } from "./src/context";
+import { termTypeOf } from "./src/lemma";
 import { placePopup } from "./src/popupPlacement";
 import trayIcon from "./assets/app-32.png";
 import { checkForUpdatesNow, startUpdateChecks } from "./src/update";
@@ -57,6 +58,9 @@ function openQuickLookupWith(info: CapturedInfo | null) {
       if (info && settings().openLinks && (await openIfLink(trimmed))) return;
       // 用户拖动缩放过就用记住的大小，否则按「弹框宽度」档位
       const size = settings().popupSize ?? { width: POPUP_WIDTH[settings().popupWidth], height: POPUP_HEIGHT };
+      // 句子/大段文本只看译文：隐藏输入框后按紧凑高度打开，不覆盖单词弹框记住的高度
+      const sentence = termTypeOf(trimmed) === "sentence";
+      const popupSize = sentence ? { width: size.width, height: Math.min(size.height, 220) } : size;
       const context: CaptureContext | null = info
         ? { app: info.app, title: info.title, context: extractSentence(info.paragraph, trimmed), x: info.x, y: info.y }
         : null;
@@ -65,15 +69,15 @@ function openQuickLookupWith(info: CapturedInfo | null) {
         id: POPUP_ID,
         title: "划词翻译",
         kind: "popup", // 无边框、失焦关闭
-        defaultSize: size,
+        defaultSize: popupSize,
         minSize: { width: 280, height: 160 },
         resizable: true,
         closeOnEscape: true,
         ...(context?.x !== undefined && context?.y !== undefined
-          ? { defaultPosition: placePopup(context.x, context.y, size.width, size.height) }
+          ? { defaultPosition: placePopup(context.x, context.y, popupSize.width, popupSize.height) }
           : { defaultPosition: "center" as const }),
       });
-      rememberPopupSize(popup, size);
+      if (!sentence) rememberPopupSize(popup, size);
     })
     .catch(() => {});
 }
