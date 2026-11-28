@@ -1,9 +1,9 @@
 // Quick Translator —— NSH 版应用外壳：窗口、托盘、全局热键、取词 helper 接线。页面逻辑在 src/pages。
 // 旧版对应：DC.Translator（WPF）App + Bootstrapper。
-import { mount, signal, View, Clipboard } from "nsh";
+import { mount, signal, Clipboard } from "nsh";
 import { Window, Application, Tray, GlobalShortcut } from "nsh/desktop";
-import { IconButton } from "./src/ui";
-import { LookupHint, LookupPage } from "./src/pages/LookupPage";
+import { MainWindow } from "./src/pages/MainWindow";
+import { mainTab } from "./src/store/nav";
 import { PopupPage, POPUP_ID } from "./src/pages/PopupPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
 import { loadSettings } from "./src/settings";
@@ -51,22 +51,6 @@ function openQuickLookupWith(info: CapturedInfo | null) {
     .catch(() => {});
 }
 
-// ---------- 主窗口 ----------
-
-function MainWindowContent() {
-  return (
-    <View class="flex-1 bg-background">
-      <LookupPage />
-      <View class="h-10 flex-row items-center gap-2 border-t border-border px-4">
-        <View class="flex-1">
-          <LookupHint />
-        </View>
-        <IconButton size="sm" icon="settings" tone="muted" label="设置" testID="open-settings" onPress={() => settingsOpen.set(true)} />
-      </View>
-    </View>
-  );
-}
-
 // ---------- 桌面集成：托盘 + 全局热键 ----------
 Application.setQuitMode("explicit");
 
@@ -100,11 +84,11 @@ function AppRoot() {
         title="Quick Translator"
         open={mainOpen()}
         onOpenChange={(e) => mainOpen.set(e.open)}
-        closeOnEscape
+        closeOnEscape={mainTab() === "lookup"}
         defaultSize={{ width: 460, height: 620 }}
         minSize={{ width: 360, height: 420 }}
       >
-        <MainWindowContent />
+        <MainWindow onOpenSettings={() => settingsOpen.set(true)} />
       </Window>
       <Window
         id="settings"

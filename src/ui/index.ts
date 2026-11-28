@@ -9,3 +9,4 @@ export { Surface, Badge, Separator, Empty, Spinner, Skeleton, Kbd, SectionTitle 
 export { createToaster, type Toaster, type ToastMessage } from "./Toast";
 export * as motion from "./motion";
 export { DragBar, ResizeEdges } from "./WindowChrome";
+export { ListRow } from "./ListRow";

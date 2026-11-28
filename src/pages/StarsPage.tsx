@@ -1,0 +1,367 @@
+// 主窗口「收藏」：按掌握程度筛选（全部 / 新词 / 学习中 / 已掌握 / 常查），按类型筛选（单词 / 句子），
+// 搜索（Ctrl+F，Enter 直接查词），虚拟列表，多选（Ctrl 点选、Shift 连选、Ctrl+A、Esc），
+// 标为已掌握、删除（可撤销）。旧版对应：Views/Stars.xaml + StarsViewModel。
+// 动效：筛选下划线滑动（Tabs）；首次进入前 10 行波浪上浮；行悬停底色；删除后底部轻提示滑入。
+import { computed, createMotion, keymap, signal, untracked, List, Sound, Text, View, type PressEvent } from "nsh";
+import { Menu as NativeMenu, Window } from "nsh/desktop";
+import {
+  Badge,
+  Button,
+  Empty,
+
+  IconButton,
+  ListRow,
+  Menu,
+  MenuItem,
+  MenuSeparator,
+  Tabs,
+  TextField,
+  createToaster,
+  motion,
+  type IconName,
+} from "../ui";
+import {
+  allStars,
+  frequentUnstarred,
+  keyOf,
+  libraryLoaded,
+  allLookups,
+  masteryOfStar,
+  removeStars,
+  restoreStars,
+  setMastered,
+  type Star,
+} from "../store/library";
+import { MASTERY_LABEL, type Mastery } from "../lemma";
+import { lookupInMain } from "../store/nav";
+
+type MasteryFilter = "all" | Mastery | "frequent";
+type TypeFilter = "all" | "word" | "sentence";
+
+/** 有道发音（美式），和旧版一致 */
+export function playWord(word: string) {
+  Sound.load(`https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word)}&type=2`)
+    .then((s) => s.play())
+    .catch(() => {});
+}
+
+interface RowAction {
+  label: string;
+  icon: IconName;
+  destructive?: boolean;
+  run: () => void;
+}
+
+export function StarsPage(props: { onOpenDetail?: (word: string) => void }) {
+  const filter = signal<MasteryFilter>("all");
+  const typeFilter = signal<TypeFilter>("all");
+  const query = signal("");
+  const searchOpen = signal(false);
+  const selected = signal<Set<string>>(new Set());
+  let anchor: string | null = null;
+  const toaster = createToaster();
+  // 首次进入的波浪只播一次；之后创建的行（滚动、筛选）直接显示
+  let waved = false;
+  setTimeout(() => (waved = true), 800);
+
+  // 每个词的查询次数（一次遍历查词记录）
+  const lookupCounts = computed(() => {
+    const m = new Map<string, number>();
+    for (const l of allLookups()) m.set(keyOf(l.word), (m.get(keyOf(l.word)) ?? 0) + 1);
+    return m;
+  });
+
+  const matchesQuery = (s: Star) => {
+    const q = query().trim().toLowerCase();
+    return !q || s.word.toLowerCase().includes(q) || s.explain.toLowerCase().includes(q);
+  };
+
+  const rows = computed(() =>
+    allStars().filter(
+      (s) =>
+        (filter() === "all" || filter() === "frequent" || masteryOfStar(s) === filter()) &&
+        (typeFilter() === "all" || s.termType === typeFilter()) &&
+        matchesQuery(s)
+    )
+  );
+  const frequent = computed(() => {
+    const q = query().trim().toLowerCase();
+    return frequentUnstarred().filter((f) => !q || f.word.toLowerCase().includes(q));
+  });
+
+  const counts = computed(() => {
+    const c = { all: 0, new: 0, learning: 0, mastered: 0 };
+    for (const s of allStars()) {
+      c.all++;
+      c[masteryOfStar(s)]++;
+    }
+    return c;
+  });
+
+  // ---------- 选择 ----------
+  const isSelected = (word: string) => selected().has(keyOf(word));
+  const clearSelection = () => {
+    selected.set(new Set());
+    anchor = null;
+  };
+  function pressRow(star: Star, e: PressEvent) {
+    const k = keyOf(star.word);
+    if (e.modifiers.shift && anchor) {
+      const list = rows();
+      const a = list.findIndex((s) => keyOf(s.word) === anchor);
+      const b = list.findIndex((s) => keyOf(s.word) === k);
+      if (a >= 0 && b >= 0) {
+        const [from, to] = a < b ? [a, b] : [b, a];
+        selected.set(new Set(list.slice(from, to + 1).map((s) => keyOf(s.word))));
+        return;
+      }
+    }
+    if (e.modifiers.control || e.modifiers.platform) {
+      const next = new Set(selected());
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      selected.set(next);
+      anchor = k;
+      return;
+    }
+    anchor = k;
+    selected.set(new Set([k]));
+    if (e.clickCount >= 2 || e.clickCount === 0) props.onOpenDetail?.(star.word);
+  }
+
+  // ---------- 操作 ----------
+  function remove(words: string[]) {
+    const removed = removeStars(words);
+    clearSelection();
+    if (!removed.length) return;
+    toaster.show({
+      icon: "trash",
+      text: removed.length === 1 ? `已删除「${removed[0].word}」` : `已删除 ${removed.length} 项`,
+      action: { label: "撤销", onPress: () => restoreStars(removed) },
+    }, { timeout: 5000 });
+  }
+
+  function actionsFor(star: Star): RowAction[] {
+    const mastered = masteryOfStar(star) === "mastered" && star.mastered;
+    return [
+      { label: "查询", icon: "search", run: () => lookupInMain(star.word) },
+      { label: "详情", icon: "bookOpen", run: () => props.onOpenDetail?.(star.word) },
+      { label: "发音", icon: "volume", run: () => playWord(star.word) },
+      mastered
+        ? { label: "取消已掌握", icon: "rotateCcw", run: () => setMastered([star.word], false) }
+        : { label: "标为已掌握（不再复习）", icon: "circleCheck", run: () => setMastered([star.word], true) },
+      { label: "删除", icon: "trash", destructive: true, run: () => remove([star.word]) },
+    ];
+  }
+
+  // ---------- 键盘 ----------
+  keymap.bind(
+    {
+      "mod+f": () => searchOpen.set(true),
+      "mod+a": () => selected.set(new Set(untracked(rows).map((s) => keyOf(s.word)))),
+      escape: () => {
+        if (selected().size) clearSelection();
+        else if (query()) query.set("");
+        else if (searchOpen()) searchOpen.set(false);
+        else Window.get("main")?.close();
+      },
+      delete: () => {
+        if (selected().size) remove(untracked(rows).filter((s) => isSelected(s.word)).map((s) => s.word));
+      },
+    },
+    { when: "notEditing" }
+  );
+
+  const tabOptions = () => [
+    { value: "all", label: "全部", count: counts().all },
+    { value: "new", label: MASTERY_LABEL.new, count: counts().new },
+    { value: "learning", label: MASTERY_LABEL.learning, count: counts().learning },
+    { value: "mastered", label: MASTERY_LABEL.mastered, count: counts().mastered },
+    { value: "frequent", label: "常查", count: frequent().length },
+  ];
+
+  const selectedWords = () => rows().filter((s) => isSelected(s.word)).map((s) => s.word);
+
+  return (
+    <View class="flex-1">
+      {/* 顶栏：掌握程度标签 + 类型筛选 + 搜索 */}
+      <View class="px-4 pt-2">
+        <Tabs
+          accessibilityLabel="按掌握程度筛选"
+          options={tabOptions()}
+          value={filter()}
+          onChange={(v) => {
+            filter.set(v as MasteryFilter);
+            clearSelection();
+          }}
+          trailing={
+            <View class="flex-row items-center gap-0.5 pb-1">
+              <Menu
+                align="end"
+                trigger={
+                  <IconButton
+                    size="sm"
+                    icon="filter"
+                    label="按类型筛选"
+                    tone={typeFilter() === "all" ? "muted" : "primary"}
+                    selected={typeFilter() !== "all"}
+                  />
+                }
+              >
+                <MenuItem label="全部类型" checked={typeFilter() === "all"} onSelect={() => typeFilter.set("all")} />
+                <MenuItem label="单词" checked={typeFilter() === "word"} onSelect={() => typeFilter.set("word")} />
+                <MenuItem label="句子" checked={typeFilter() === "sentence"} onSelect={() => typeFilter.set("sentence")} />
+              </Menu>
+              <IconButton
+                testID="stars-search-toggle"
+                size="sm"
+                icon={searchOpen() ? "x" : "search"}
+                tone="muted"
+                label={searchOpen() ? "关闭搜索（Esc）" : "搜索（Ctrl+F）"}
+                onPress={() => {
+                  if (searchOpen()) query.set("");
+                  searchOpen.update((v) => !v);
+                }}
+              />
+            </View>
+          }
+        />
+      </View>
+      <If when={searchOpen()}>
+        <View class="px-4 pt-2">
+          <TextField
+            testID="stars-search"
+            size="sm"
+            icon="search"
+            autoFocus
+            value={query()}
+            onChange={(v) => query.set(v)}
+            onSubmit={(t) => t.trim() && lookupInMain(t.trim())}
+            placeholder="搜索，Enter 查词"
+          />
+        </View>
+      </If>
+
+      {/* 列表 */}
+      <If when={filter() !== "frequent"}>
+        <If
+          when={rows().length}
+          else={
+            <If when={libraryLoaded()}>
+              <If
+                when={query().trim()}
+                else={<Empty icon="star" title="还没有收藏" description="查词时点标题栏的星标即可收藏，之后会出现在复习中" />}
+              >
+                <Empty
+                  icon="search"
+                  title={`没有找到「${query().trim()}」`}
+                  action={<Button size="sm" icon="search" label="查词" onPress={() => lookupInMain(query().trim())} />}
+                />
+              </If>
+            </If>
+          }
+        >
+          <List
+            testID="stars-list"
+            each={rows()}
+            keyExtractor={(s) => keyOf(s.word)}
+            estimatedItemSize={52}
+            class="flex-1"
+            contentClass="px-2 py-2"
+          >
+            {(star, index) => {
+              const enter = createMotion(waved || motion.motionOff() ? {} : { enter: motion.riseIn(motion.waveDelay(index())) });
+              return (
+                <View style={enter.style}>
+                  <ListRow
+                    testID={`star-row-${star().word}`}
+                    accessibilityLabel={star().word}
+                    selected={isSelected(star().word)}
+                    onPress={(e) => pressRow(star(), e)}
+                    onContextMenu={(e) =>
+                      void NativeMenu.popup(
+                        actionsFor(star()).map((a) => ({ label: a.label, onSelect: a.run })),
+                        e.pagePosition
+                      )
+                    }
+                  >
+                    <View class="flex-1 gap-0.5">
+                      <View class="flex-row items-baseline gap-2">
+                        <Text class="text-sm font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                          {star().word}
+                        </Text>
+                        <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+                          {star().pronounce}
+                        </Text>
+                      </View>
+                      <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        {star().explain.replace(/\s*\n\s*/g, "；")}
+                      </Text>
+                    </View>
+                    <View class="items-end gap-0.5">
+                      <Badge
+                        label={MASTERY_LABEL[masteryOfStar(star())]}
+                        tone={masteryOfStar(star()) === "mastered" ? "success" : masteryOfStar(star()) === "learning" ? "primary" : "neutral"}
+                      />
+                      <If when={(lookupCounts().get(keyOf(star().word)) ?? 0) > 0}>
+                        <Text class="text-xs text-muted-foreground">查过 {lookupCounts().get(keyOf(star().word))} 次</Text>
+                      </If>
+                    </View>
+                    <Menu
+                      align="end"
+                      trigger={<IconButton size="sm" icon="ellipsis" tone="muted" label="更多操作" />}
+                    >
+                      <Each of={actionsFor(star())} key={(a) => a.label}>
+                        {(a) => (
+                          <>
+                            {a().destructive ? <MenuSeparator /> : null}
+                            <MenuItem label={a().label} icon={a().icon} destructive={a().destructive} onSelect={a().run} />
+                          </>
+                        )}
+                      </Each>
+                    </Menu>
+                  </ListRow>
+                </View>
+              );
+            }}
+          </List>
+        </If>
+      </If>
+
+      {/* 常查未收藏 */}
+      <If when={filter() === "frequent"}>
+        <If when={frequent().length} else={<Empty icon="history" title="没有常查的词" description="查过 3 次以上、还没收藏的词会列在这里" />}>
+          <List each={frequent()} keyExtractor={(f) => keyOf(f.word)} estimatedItemSize={44} class="flex-1" contentClass="px-2 py-2">
+            {(item) => (
+              <ListRow accessibilityLabel={item().word} onPress={() => lookupInMain(item().word)}>
+                <Text class="flex-1 text-sm font-medium text-foreground">{item().word}</Text>
+                <Text class="text-xs text-muted-foreground">查过 {item().count} 次</Text>
+                <IconButton size="sm" icon="star" tone="muted" label="打开查词，在查词中收藏" onPress={() => lookupInMain(item().word)} />
+              </ListRow>
+            )}
+          </List>
+        </If>
+      </If>
+
+      {/* 底栏：条数，或多选时的批量操作 */}
+      <View class="h-10 flex-row items-center gap-2 border-t border-border px-4">
+        <If
+          when={selected().size >= 2}
+          else={
+            <Text class="flex-1 text-xs text-muted-foreground">
+              {filter() === "frequent" ? `${frequent().length} 个常查词` : `共 ${rows().length} 条`}
+            </Text>
+          }
+        >
+          <Text class="flex-1 text-xs text-foreground">已选 {selected().size} 项</Text>
+          <Button size="sm" variant="ghost" icon="circleCheck" label="标为已掌握" onPress={() => setMastered(selectedWords(), true)} />
+          <Button size="sm" variant="ghost" icon="rotateCcw" label="取消已掌握" onPress={() => setMastered(selectedWords(), false)} />
+          <Button size="sm" variant="ghost" icon="trash" label="删除" onPress={() => remove(selectedWords())} />
+          <IconButton size="sm" icon="x" tone="muted" label="取消选择（Esc）" onPress={clearSelection} />
+        </If>
+      </View>
+      <toaster.Host />
+    </View>
+  );
+}
+
