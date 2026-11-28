@@ -27,6 +27,26 @@ export interface LookupSession {
   copyText: () => string;
 }
 
+/**
+ * 后台收藏一段文字（弹框中选中原文的一部分点「收藏」）：先查一遍拿到释义与原形，再连同上下文保存。
+ * 旧版：直接收藏会在后台生成释义后保存，下方显示进度。
+ */
+export async function starInBackground(text: string, ctx: CaptureContext | null): Promise<string> {
+  const lookup = createLookup();
+  await lookup.run(text, ctx);
+  const lemma = lookup.lemma();
+  const word = lemma ?? (termTypeOf(text) === "word" ? normalizeWord(text) : text.trim());
+  addStar({
+    word,
+    pronounce: bestPhonetic(lookup.slots()),
+    explain: bestExplain(lookup.slots()),
+    context: ctx?.context ?? "",
+    app: ctx?.app ?? "",
+    title: ctx?.title ?? "",
+  });
+  return word;
+}
+
 export function createLookupSession(): LookupSession {
   const lookup = createLookup();
   const query = signal("");

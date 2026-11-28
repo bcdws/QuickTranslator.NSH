@@ -1,7 +1,7 @@
 // Quick Translator —— NSH 版应用外壳：窗口、托盘、全局热键、取词 helper 接线。页面逻辑在 src/pages。
 // 旧版对应：DC.Translator（WPF）App + Bootstrapper。
 import { effect, mount, signal, Clipboard } from "nsh";
-import { Window, Application, Tray, GlobalShortcut } from "nsh/desktop";
+import { Window, Application, Menu, Tray, GlobalShortcut } from "nsh/desktop";
 import { MainWindow } from "./src/pages/MainWindow";
 import { closeDetail, detailWord, isReviewOpen, mainTab, setReviewOpen } from "./src/store/nav";
 import { ReviewPage, REVIEW_WINDOW_ID } from "./src/pages/ReviewPage";
@@ -100,6 +100,20 @@ function showMain() {
 }
 
 GlobalShortcut.register("alt+q", openQuickLookup).catch(() => {});
+
+// 应用菜单：macOS 的菜单栏；Windows / Linux 不显示，但快捷键在窗口有焦点时同样可用
+Menu.setApplicationMenu([
+  {
+    label: "Quick Translator",
+    submenu: [
+      { label: "翻译剪贴板", shortcut: "alt+q", onSelect: openQuickLookup },
+      { label: "复习", shortcut: "mod+r", onSelect: () => openReview() },
+      { label: "设置", shortcut: "mod+,", onSelect: () => settingsOpen.set(true) },
+      { type: "separator" },
+      { label: "退出", role: "quit" },
+    ],
+  },
+]);
 
 // ---------- 应用根 ----------
 function AppRoot() {
