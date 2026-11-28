@@ -34,17 +34,19 @@ import {
 import { launchAtLogin, setLaunchAtLogin } from "../launch";
 import { run } from "process";
 import { checkForUpdatesNow } from "../update";
+import { syncConfigured, syncNow, syncStatus, testSyncTarget, type SyncStatus } from "../sync";
 import { providerLabel } from "../providers";
 
 const BUTTON_OPTIONS = (Object.keys(MOUSE_BUTTON_LABEL) as MouseButtonName[]).map((value) => ({ value, label: MOUSE_BUTTON_LABEL[value] }));
 
-type Section = "general" | "providers" | "ai" | "baidu" | "about";
+type Section = "general" | "providers" | "ai" | "baidu" | "sync" | "about";
 
-const SECTIONS: { value: Section; label: string; icon: "settings" | "sparkles" | "languages" | "info" | "listChecks" }[] = [
+const SECTIONS: { value: Section; label: string; icon: "settings" | "sparkles" | "languages" | "info" | "listChecks" | "refresh" }[] = [
   { value: "general", label: "常规", icon: "settings" },
   { value: "providers", label: "翻译源", icon: "listChecks" },
   { value: "ai", label: "模型配置", icon: "sparkles" },
   { value: "baidu", label: "百度翻译", icon: "languages" },
+  { value: "sync", label: "收藏同步", icon: "refresh" },
   { value: "about", label: "关于", icon: "info" },
 ];
 
@@ -515,6 +517,78 @@ function BaiduSection() {
   );
 }
 
+function syncStatusText(s: SyncStatus): string {
+  switch (s.state) {
+    case "off":
+      return "未开启：填写仓库和 Token 后自动同步。";
+    case "syncing":
+      return "正在同步…";
+    case "ok":
+      return `上次同步：${formatTime(s.at)} · ${s.stars} 个收藏${s.uploaded ? "（已上传本机改动）" : "（已是最新）"}`;
+    case "error":
+      return `同步失败（${formatTime(s.at)}）：${s.message}`;
+  }
+}
+
+function SyncSection() {
+  const sync = () => settings().sync;
+  const setSync = (patch: Partial<ReturnType<typeof sync>>) => updateSettings((s) => ({ ...s, sync: { ...s.sync, ...patch } }));
+  const testing = signal(false);
+  const testResult = signal<{ ok: boolean; text: string } | null>(null);
+  const test = () => {
+    testing.set(true);
+    testResult.set(null);
+    testSyncTarget()
+      .then((name) => testResult.set({ ok: true, text: `可以同步到私有仓库 ${name}` }))
+      .catch((e: unknown) => testResult.set({ ok: false, text: String((e as Error)?.message ?? e) }))
+      .finally(() => testing.set(false));
+  };
+  return (
+    <View class="gap-5">
+      <SectionTitle title="收藏同步" />
+      <Text class="-mt-3 text-xs text-muted-foreground">
+        用你自己的 GitHub 私有仓库同步收藏、查词记录和复习进度：在每台电脑上填同一个仓库和 Token 即可。
+        数据保存在仓库的 quick-translator/library.json 中。
+      </Text>
+      <Field label="私有仓库" description="格式：用户名/仓库名，例如 alice/vocab。必须是私有仓库。">
+        <TextField testID="sync-repo" mono value={sync().repo} onChange={(v) => setSync({ repo: v })} placeholder="用户名/仓库名" />
+      </Field>
+      <Field
+        label="Token"
+        description="在 GitHub「Settings → Developer settings → Fine-grained tokens」创建，只选这个仓库，权限 Contents 设为 Read and write。Token 只保存在本机设置文件中，不会被同步。"
+      >
+        <TextField testID="sync-token" mono secret value={sync().token} onChange={(v) => setSync({ token: v })} placeholder="github_pat_…" />
+      </Field>
+      <Field label="分支" description="留空使用仓库的默认分支。">
+        <TextField testID="sync-branch" mono value={sync().branch} onChange={(v) => setSync({ branch: v })} placeholder="main" class="w-48" />
+      </Field>
+      <View class="gap-1.5">
+        <Switch testID="sync-auto" label="自动同步" checked={sync().auto} onChange={(v) => setSync({ auto: v })} />
+        <Text class="pl-11 text-xs text-muted-foreground">启动时、收藏或查词记录变化后、以及每 10 分钟同步一次。</Text>
+      </View>
+      <View class="flex-row flex-wrap items-center gap-2">
+        <Button testID="sync-test" size="sm" icon="check" label="测试连接" loading={testing()} disabled={testing() || !syncConfigured()} onPress={test} />
+        <Button
+          testID="sync-now"
+          size="sm"
+          variant="primary"
+          icon="refresh"
+          label="立即同步"
+          loading={syncStatus().state === "syncing"}
+          disabled={syncStatus().state === "syncing" || !syncConfigured()}
+          onPress={() => void syncNow()}
+        />
+      </View>
+      <If when={testResult()}>
+        {(r) => <Text class={`text-xs ${r().ok ? "text-success" : "text-destructive"}`}>{r().text}</Text>}
+      </If>
+      <Text testID="sync-status" class={`text-xs ${syncStatus().state === "error" ? "text-destructive" : "text-muted-foreground"}`}>
+        {syncStatusText(syncStatus())}
+      </Text>
+    </View>
+  );
+}
+
 function AboutSection() {
   return (
     <View class="gap-5">
@@ -582,6 +656,9 @@ export function SettingsPage() {
           </If>
           <If when={section() === "baidu"}>
             <BaiduSection />
+          </If>
+          <If when={section() === "sync"}>
+            <SyncSection />
           </If>
           <If when={section() === "about"}>
             <AboutSection />

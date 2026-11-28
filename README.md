@@ -33,10 +33,10 @@ DC.Translator（.NET Framework 4.8）。界面全部由应用自己的 `src/ui` 
 | 翻译源开关与排序（新增） | ✅ | 设置「翻译源」开关、上移 / 下移；查词结果卡拖动手柄排序，记住顺序 |
 | 窗口位置与弹框大小（新增） | ✅ | 窗口默认居中、移动后记住；弹框手动缩放后记住大小 |
 | 开机启动、单实例、托盘驻留、第一次运行引导 | ✅ | 程序与托盘图标沿用旧版 |
-| 收藏云同步、账号登录（Cloudflare Worker 后端） | ➖ 未移植 | NSH 版数据只保存在本机 `library.json` |
+| 收藏云同步（旧版 Cloudflare Worker + 账号） | ✅ 改为 GitHub | 设置「收藏同步」填自己的私有仓库和 Token；收藏、查词记录、复习进度合并同步，删除也会同步 |
 | 截图取词 / 框选识别（PP-OCR + ONNX） | ➖ 未移植 | 需要单独的识别进程与模型，后续扩展 |
 | 中英双语界面 | ➖ 未移植 | 界面只有中文 |
-| 在线升级（Velopack + R2） | ➖ 未移植 | 可换用 `nsh/updater`，需要发布服务器 |
+| 在线升级（旧版 Velopack + R2） | ✅ 改为 GitHub Releases | 启动后与每 6 小时检查，验签后下载替换并重启；托盘与「关于」可手动检查 |
 
 ## 目录
 
@@ -91,3 +91,13 @@ nsh package App.tsx --target windows
 本项目复刻自 [DC.Translator](https://github.com/Vict0r-Chen/DC.Translator)（Victor Chen，MIT 协议）：
 功能设计、翻译源与提示词、复习算法等逻辑移植自原项目，程序图标沿用原版。本项目同样以 MIT 协议发布，见 [LICENSE](LICENSE)。
 图标库为 [Lucide](https://lucide.dev)（ISC 协议）。
+
+## 发布新版本
+
+1. 推送标签：`git tag v2.1.0 && git push origin v2.1.0`
+2. GitHub Actions（`.github/workflows/release.yml`）在 Windows 上编译 helper、检查与测试、打包（zip + 安装器）、
+   用仓库密钥 `UPDATE_SIGNING_KEY` 签名 `latest.json`，并创建 Release；已安装的程序会检查到这个版本并提示升级。
+3. 版本号来自标签（写入打包时的 `nsh.json`）；更新说明取上一个标签以来的提交标题。
+
+签名私钥是 `keys/update.secret`（不入库，已存为仓库密钥 `UPDATE_SIGNING_KEY`），公钥在 `nsh.json` 的
+`updater.publicKey`。私钥丢失后旧版本程序将无法验证新版本，请离线备份。

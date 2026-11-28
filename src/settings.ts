@@ -32,6 +32,17 @@ export interface AiSettings {
   extraParams: string;
 }
 
+export interface SyncSettings {
+  /** 私有仓库「用户名/仓库名」 */
+  repo: string;
+  /** GitHub Token（只需这个仓库的 Contents 读写）；只保存在本机设置文件，不会被同步 */
+  token: string;
+  /** 分支，空 = 仓库默认分支 */
+  branch: string;
+  /** 自动同步：启动时、收藏变化后、每 10 分钟 */
+  auto: boolean;
+}
+
 export interface BaiduSettings {
   /** 百度翻译开放平台 APP ID（fanyi-api.baidu.com） */
   appId: string;
@@ -72,6 +83,7 @@ export interface Settings {
   longPressDelay: number;
   ai: AiSettings;
   baidu: BaiduSettings;
+  sync: SyncSettings;
 }
 
 // ---------- 默认值（对齐旧版） ----------
@@ -121,6 +133,7 @@ export const DEFAULT_SETTINGS: Settings = {
     extraParams: "",
   },
   baidu: { appId: "", secretKey: "" },
+  sync: { repo: "", token: "", branch: "", auto: true },
 };
 
 const SETTINGS_FILE = "settings.json";
@@ -169,6 +182,7 @@ function coerce(value: unknown): Settings {
   const raw = (typeof value === "object" && value !== null ? value : {}) as Record<string, any>;
   const ai = (typeof raw.ai === "object" && raw.ai ? raw.ai : {}) as Record<string, any>;
   const baidu = (typeof raw.baidu === "object" && raw.baidu ? raw.baidu : {}) as Record<string, any>;
+  const sync = (typeof raw.sync === "object" && raw.sync ? raw.sync : {}) as Record<string, any>;
   const D = DEFAULT_SETTINGS;
   return {
     theme: oneOf(raw.theme, ["system", "light", "dark", "pink"] as const, D.theme),
@@ -194,6 +208,12 @@ function coerce(value: unknown): Settings {
       extraParams: str(ai.extraParams, ""),
     },
     baidu: { appId: str(baidu.appId, "").trim(), secretKey: str(baidu.secretKey, "").trim() },
+    sync: {
+      repo: str(sync.repo, "").trim(),
+      token: str(sync.token, "").trim(),
+      branch: str(sync.branch, "").trim(),
+      auto: bool(sync.auto, true),
+    },
   };
 }
 
