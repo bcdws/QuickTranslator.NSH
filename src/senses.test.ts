@@ -63,3 +63,21 @@ test("词典为空时保留 AI 义项，并遵守每组上限", () => {
   });
   expect(merged[0].senses.length).toBe(8);
 });
+
+test("AI 义项与词典义项重复时不再追加（深处/深渊/深刻的/深的）", () => {
+  const merged = mergeSenses(
+    [
+      { pos: "n", senses: ["海，海渊，大洋", "深处，深渊", "深度", "正当中"] },
+      { pos: "adj", senses: ["深的，有…深的", "深刻的，深奥的", "深沉的"] },
+    ],
+    [
+      { pos: "n", senses: ["深处", "深渊", "深水处"] },
+      { pos: "adj", senses: ["深刻的", "深的"] },
+    ],
+    { maxPerGroup: 7, maxExtraPerGroup: 3 }
+  );
+  expect(merged).toEqual([
+    { pos: "n", senses: ["海，海渊，大洋", "深处，深渊", "深度", "正当中", "深水处"] },
+    { pos: "adj", senses: ["深的，有…深的", "深刻的，深奥的", "深沉的"] },
+  ]);
+});
