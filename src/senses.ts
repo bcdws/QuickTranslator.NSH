@@ -70,6 +70,16 @@ function senseKey(text: string): string {
     .replace(/[\s，。；、,.;:：!！?？()（）[\]【】"'“”‘’·-]/g, "");
 }
 
+/** 语义重复：归一后相等，或已有义项完整包含 AI 的这条（至少 2 个字） */
+function containsSense(a: string, b: string): boolean {
+  const ka = senseKey(a);
+  const kb = senseKey(b);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  if (ka.length < 2 || kb.length < 2) return false;
+  return ka.includes(kb);
+}
+
 /**
  * 解析 AI 输出：
  * - 结构化「n|上下文」→ 词性 n、一条释义（一行一条，不在「；」处再拆）
@@ -115,6 +125,16 @@ export function mergeSenses(
   const cap = opts.maxPerGroup ?? 8;
   const extraCap = opts.maxExtraPerGroup ?? Infinity;
   const out = base.map((g) => ({ pos: g.pos, senses: [...g.senses] }));
+  // 词典自身也可能重复同一义项，先按组去重
+  for (const g of out) {
+    const seen = new Set<string>();
+    g.senses = g.senses.filter((s) => {
+      const key = senseKey(s);
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
   const seen = out.map((g) => new Set(g.senses.map(senseKey)));
   const all = new Set(seen.flatMap((s) => [...s]));
 
@@ -131,6 +151,8 @@ export function mergeSenses(
     for (const s of e.senses) {
       const key = senseKey(s);
       if (!key || all.has(key) || group.senses.length >= cap) continue;
+      // 语义重复：已有义项包含它，或它包含已有义项（如「深处」与「深处，深渊」）
+      if (group.senses.some((x) => containsSense(x, s))) continue;
       if (group.senses.length - start >= extraCap) break;
       group.senses.push(s);
       seen[index].add(key);
