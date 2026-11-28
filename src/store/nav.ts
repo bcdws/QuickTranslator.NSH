@@ -51,7 +51,7 @@ export function present(id: string) {
 }
 
 // ---------- 设置窗口 ----------
-export type SettingsSection = "general" | "providers" | "ai" | "baidu" | "sync" | "about";
+export type SettingsSection = "general" | "providers" | "ai" | "sync" | "about";
 const settingsOpen = signal(false);
 const settingsSection = signal<SettingsSection>("general");
 export const isSettingsOpen = () => settingsOpen();
