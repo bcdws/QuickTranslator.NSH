@@ -73,6 +73,8 @@ export interface Settings {
   /** 查词弹框的字号与宽度 */
   popupFontSize: PopupFontSize;
   popupWidth: PopupWidth;
+  /** 弹框/主窗口每个词条显示几条例句（0 = 不显示） */
+  exampleCount: number;
   /** 用户拖动缩放后的弹框大小（改「弹框宽度」时清空）；null 时按宽度档位 */
   popupSize: { width: number; height: number } | null;
   /** 翻译源显示顺序（弹框里拖动排序或在设置中调整） */
@@ -122,6 +124,7 @@ export const DEFAULT_SETTINGS: Settings = {
   excludedApps: [],
   popupFontSize: "md",
   popupWidth: "normal",
+  exampleCount: 2,
   popupSize: null,
   providerOrder: [...PROVIDER_IDS],
   disabledProviders: [],
@@ -195,6 +198,7 @@ function coerce(value: unknown): Settings {
     openLinks: bool(raw.openLinks, D.openLinks),
     excludedApps: Array.isArray(raw.excludedApps) ? normalizeAppList(raw.excludedApps) : [],
     popupFontSize: oneOf(raw.popupFontSize, ["sm", "md", "lg", "xl"] as const, D.popupFontSize),
+    exampleCount: Math.round(num(raw.exampleCount, 0, 5, D.exampleCount)),
     popupWidth: oneOf(raw.popupWidth, ["narrow", "normal", "wide"] as const, D.popupWidth),
     popupSize: coerceSize(raw.popupSize),
     providerOrder: coerceOrder(raw.providerOrder),

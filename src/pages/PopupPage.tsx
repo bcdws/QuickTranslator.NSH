@@ -174,28 +174,24 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
             />
           </If>
           <If when={!soloAi()}>
-            <View class="flex-row items-start gap-3">
-              <View class="min-w-0 flex-1">
+            <PrimarySections
+              mode="translation"
+              primary={session.lookup.primary()}
+              ai={null}
+              slots={session.lookup.slots()}
+              scale={settings().popupFontSize}
+            />
+            <If when={aiConfigured()}>
+              <View class="mt-1">
                 <PrimarySections
-                  mode="translation"
-                  primary={session.lookup.primary()}
-                  ai={null}
+                  mode="ai"
+                  primary={null}
+                  ai={session.lookup.slots().find((s) => s.id === "ai") ?? null}
                   slots={session.lookup.slots()}
-                      scale={settings().popupFontSize}
+                  scale={settings().popupFontSize}
                 />
               </View>
-              <If when={aiConfigured()}>
-                <View class="min-w-0 flex-1">
-                  <PrimarySections
-                    mode="ai"
-                    primary={null}
-                    ai={session.lookup.slots().find((s) => s.id === "ai") ?? null}
-                    slots={session.lookup.slots()}
-                          scale={settings().popupFontSize}
-                  />
-                </View>
-              </If>
-            </View>
+            </If>
           </If>
         </View>
       </Scroll>
