@@ -80,6 +80,24 @@ function containsSense(a: string, b: string): boolean {
   return ka.includes(kb);
 }
 
+/** 去掉副词/形容词/助词尾，便于比较「深入地」「深深地」这类近义写法 */
+function coreSense(text: string): string {
+  return senseKey(text).replace(/[的地得着了过]/g, "");
+}
+
+/** 近义重复：核心字有一半以上重合（如「深入地」与「深深地」、「深海」与「海，海渊，大洋」） */
+function similarSense(a: string, b: string): boolean {
+  const ca = coreSense(a);
+  const cb = coreSense(b);
+  if (!ca || !cb) return false;
+  if (ca === cb) return true;
+  const setA = new Set(ca.split(""));
+  const setB = new Set(cb.split(""));
+  let hit = 0;
+  for (const ch of setA) if (setB.has(ch)) hit += 1;
+  return hit / Math.min(setA.size, setB.size) >= 0.5;
+}
+
 /**
  * 解析 AI 输出：
  * - 结构化「n|上下文」→ 词性 n、一条释义（一行一条，不在「；」处再拆）
@@ -135,6 +153,8 @@ export function mergeSenses(
       return true;
     });
   }
+  // 只与词典原始义项比较近义/包含；AI 之间不互相压制（否则「义项1/义项2」会被误删）
+  const baseOnly = out.map((g) => [...g.senses]);
   const seen = out.map((g) => new Set(g.senses.map(senseKey)));
   const all = new Set(seen.flatMap((s) => [...s]));
 
@@ -144,15 +164,17 @@ export function mergeSenses(
       if (onlyExisting) continue;
       out.push({ pos: e.pos, senses: [] });
       seen.push(new Set());
+      baseOnly.push([]);
       index = out.length - 1;
     }
     const group = out[index];
+    const base = baseOnly[index];
     const start = group.senses.length;
     for (const s of e.senses) {
       const key = senseKey(s);
       if (!key || all.has(key) || group.senses.length >= cap) continue;
-      // 语义重复：已有义项包含它，或它包含已有义项（如「深处」与「深处，深渊」）
-      if (group.senses.some((x) => containsSense(x, s))) continue;
+      // 语义重复：已有义项包含它，或核心字高度重合（如「深入地」与「深深地」）
+      if (base.some((x) => containsSense(x, s) || similarSense(x, s))) continue;
       if (group.senses.length - start >= extraCap) break;
       group.senses.push(s);
       seen[index].add(key);
