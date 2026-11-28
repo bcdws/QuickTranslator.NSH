@@ -15,7 +15,8 @@ import { createLookup } from "./src/lookup";
 import { ResultCard } from "./src/components/ResultCard";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { loadSettings, settings } from "./src/settings";
-import { setHelperCallbacks, watchHelperSettings } from "./src/helperProc";
+import { setHelperCallbacks, watchHelperSettings, type CapturedInfo } from "./src/helperProc";
+import { extractSentence, type CaptureContext } from "./src/context";
 
 // 主窗口开闭（受控）：右上角 X 关闭只是隐藏，托盘菜单可再打开。
 const mainOpen = signal(true);
@@ -23,11 +24,27 @@ const mainOpen = signal(true);
 const settingsOpen = signal(false);
 
 // ---------- 全局热键动作：读剪贴板 → 弹窗翻译（对应旧版划词取词） ----------
+// 无上下文路径（Alt+Q/托盘）：不知来源程序与所在句，context 传 null，占位符填空。
 function openQuickLookup() {
+  openQuickLookupWith(null);
+}
+
+// 取词路径：helper 带出 app/title/段落，主程序提取句子后随查询传给 AI 源
+//（旧版对应：Bootstrapper.TextCaptured(text, context) → Definition 窗口）。
+function openQuickLookupWith(info: CapturedInfo | null) {
   Clipboard.readText()
     .then((text) => {
       const trimmed = text.trim();
-      Window.open(() => <QuickLookup text={trimmed || "剪贴板没有文本"} />, {
+      const context: CaptureContext | null = info
+        ? {
+            app: info.app,
+            title: info.title,
+            context: extractSentence(info.paragraph, trimmed),
+            x: info.x,
+            y: info.y,
+          }
+        : null;
+      Window.open(() => <QuickLookup text={trimmed || "剪贴板没有文本"} context={context} />, {
         id: "quick-lookup",
         kind: "popup", // 无边框、失焦自动关闭，适合划词小窗
         defaultSize: { width: 400, height: 260 },
@@ -87,11 +104,18 @@ function MainApp() {
 }
 
 // ---------- 划词弹窗 ----------
-function QuickLookup(props: { text: string }) {
-  const lookup = createLookup(props.text); // 打开即查
+// 顶部展示来源上下文（来源程序/标题/所在句子），对应旧版 Definition 窗口的记录信息区。
+function QuickLookup(props: { text: string; context: CaptureContext | null }) {
+  const lookup = createLookup();
+  lookup.run(props.text, props.context); // 打开即查（带上下文）
   return (
     <View style={{ flex: 1, backgroundColor: token("bg"), padding: 12, gap: 8 }}>
       <Text style={{ color: token("muted"), fontSize: 12, numberOfLines: 2 }}>{props.text}</Text>
+      {props.context && (props.context.app || props.context.context) ? (
+        <Text style={{ color: token("muted"), fontSize: 11, numberOfLines: 1 }}>
+          来源：{[props.context.app, props.context.context].filter(Boolean).join(" · ")}
+        </Text>
+      ) : null}
       <Scroll style={{ flex: 1 }}>
         <View style={{ gap: 8 }}>
           <Each of={lookup.slots()} key="index">
@@ -152,7 +176,7 @@ function AppRoot() {
 // 启动时加载持久化设置（${dataDir}/settings.json），完成后再挂载（AI 源读 settings()）；
 // helper 回调注入 + 设置变更自动重启鼠标钩子进程。
 setHelperCallbacks({
-  onCaptured: () => openQuickLookup(),
+  onCaptured: (info) => openQuickLookupWith(info),
   onStatus: (line) => console.log(line), // dev 会话日志可见（nsh run 终端）
 });
 loadSettings()

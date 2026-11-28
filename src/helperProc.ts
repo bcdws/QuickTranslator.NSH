@@ -22,10 +22,24 @@ const BUTTON_NAMES: Record<MouseButtonName, string> = {
 
 let current: ChildProcess | null = null;
 let startSeq = 0; // 防旧进程的迟到 stdout 误触发
-let onCaptured: (() => void) | null = null;
+let onCaptured: ((info: CapturedInfo) => void) | null = null;
 let onStatus: ((line: string) => void) | null = null;
 
-export function setHelperCallbacks(handlers: { onCaptured?: () => void; onStatus?: (line: string) => void }) {
+// helper captured 事件携带的上下文（见 helper/Helper.cs 协议注释）
+export interface CapturedInfo {
+  app: string;
+  title: string;
+  /** 选中内容所在段落的原文（UIA 读不到/超时为空串）；句子提取在 src/context.ts 做 */
+  paragraph: string;
+  /** 鼠标屏幕坐标（物理像素）：划词弹窗定位用 */
+  x?: number;
+  y?: number;
+}
+
+export function setHelperCallbacks(handlers: {
+  onCaptured?: (info: CapturedInfo) => void;
+  onStatus?: (line: string) => void;
+}) {
   onCaptured = handlers.onCaptured ?? onCaptured;
   onStatus = handlers.onStatus ?? onStatus;
 }
@@ -76,8 +90,15 @@ function startHelper() {
         if (!text) return;
         if (onStatus) onStatus(`[helper] ${text}`);
         try {
-          const evt = JSON.parse(text) as { event?: string; message?: string };
-          if (evt.event === "captured") onCaptured?.();
+          const evt = JSON.parse(text) as { event?: string; message?: string } & Partial<CapturedInfo>;
+          if (evt.event === "captured")
+            onCaptured?.({
+              app: evt.app ?? "",
+              title: evt.title ?? "",
+              paragraph: evt.paragraph ?? "",
+              x: typeof evt.x === "number" ? evt.x : undefined,
+              y: typeof evt.y === "number" ? evt.y : undefined,
+            });
         } catch {
           /* 非 JSON 行（cmd 回显等）忽略 */
         }

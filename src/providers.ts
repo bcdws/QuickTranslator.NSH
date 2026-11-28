@@ -5,6 +5,9 @@
 
 export type ProviderId = "dictionary" | "mymemory" | "dictcn" | "ai";
 
+import type { CaptureContext } from "./context";
+import { renderPrompt } from "./context";
+
 export interface ProviderResult {
   phonetic?: string;
   audioUrl?: string;
@@ -18,7 +21,7 @@ export interface Provider {
   label: string;
   run(text: string): Promise<ProviderResult>;
   /** 流式源（AI）：增量文本通过 onDelta 交付；返回 Promise 表示流结束。未实现的源 undefined */
-  stream?(text: string, onDelta: (delta: string) => void): Promise<ProviderResult>;
+  stream?(text: string, onDelta: (delta: string) => void, context?: CaptureContext | null): Promise<ProviderResult>;
 }
 
 // 单词/短语（允许字母、空格、连字符、撇号）；长句走机器翻译源
@@ -171,6 +174,7 @@ const dictcn: Provider = {
   },
 };
 
+
 // 4) AI：OpenAI 兼容 chat/completions 流式（设置里配地址/key/模型，对应旧版 ChatGptService.cs）
 // network.hosts 需放行 "*"：端点由用户运行时配置，打包前无法枚举
 const ai: Provider = {
@@ -180,10 +184,11 @@ const ai: Provider = {
     // 非流式兜底：走同一请求收完整文本（不支持读流的实现路径）
     return this.stream!(text, () => {});
   },
-  async stream(text, onDelta) {
+  async stream(text, onDelta, context) {
     const { settings } = await import("./settings");
     const { endpoint, apiKey, model, prompt } = settings().ai;
     if (!endpoint) throw new Error("ai-not-configured");
+    const systemPrompt = renderPrompt(prompt, text, context ?? null);
     const url = endpoint.replace(/\/+$/, "") + "/chat/completions";
     const res = await fetch(url, {
       method: "POST",
@@ -194,7 +199,8 @@ const ai: Provider = {
       body: JSON.stringify({
         model,
         messages: [
-          { role: "system", content: prompt },
+          // 占位符在此填充（旧版 ChatGptService.RenderPrompt）：{word}{context}{app}{title}{url}
+          { role: "system", content: systemPrompt },
           { role: "user", content: text },
         ],
         stream: true,

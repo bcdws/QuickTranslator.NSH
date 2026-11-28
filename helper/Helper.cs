@@ -3,17 +3,25 @@
 //   1. WH_MOUSE_LL 监听配置键（中键/侧键等，由命令行参数指定）；
 //   2. 按住超过 longPressDelay 判定为「取词」长按 → 发送 Ctrl+C 复制选中文本；
 //   3. 长按已触发时吞掉松开事件（防误点，对齐旧版 isLongPressHandled）；
-//   4. 通过 stdout 行协议通知 NSH 主程序：每行一个 JSON 事件。
-// 编译（无需安装任何 SDK，用系统自带 csc）：
-//   C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /out:helper.exe Helper.cs
+//   4. 取词时捕获上下文（对应旧版 ContextCapture.cs）：前台程序/窗口标题/鼠标坐标，
+//      并用 UI Automation 读取选中内容所在段落（与复制并发，总预算 300ms）；
+//      段落原文带给主程序，句子提取（ExtractSentence）在 TS 侧做。
+//   5. 通过 stdout 行协议通知 NSH 主程序：每行一个 JSON 事件。
+// 编译（无需安装任何 SDK，用系统自带 csc；UIAutomation 引 GAC 4.0 程序集）：
+//   C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /out:helper.exe Helper.cs \
+//     /r:"C:\Windows\Microsoft.NET\assembly\GAC_MSIL\UIAutomationClient\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationClient.dll" \
+//     /r:"C:\Windows\Microsoft.NET\assembly\GAC_MSIL\UIAutomationTypes\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationTypes.dll"
 // 用法：helper.exe --button middle --delay 250 --pipe <stdout 继承>
-// 协议：事件行 JSON：{"event":"captured"}（已发 Ctrl+C，剪贴板稍后变化）/ {"event":"quit"}（收到 stdin 关闭或退出）
+// 协议：事件行 JSON：{"event":"captured","app":..,"title":..,"paragraph":..,"x":..,"y":..}
+//      （已发 Ctrl+C，剪贴板稍后变化）/ {"event":"error","message":..} 安装钩子失败。
 // 交互：stdin 保持打开；stdin EOF 或收到 "quit" 行时退出（NSH spawn kill 兜底）。
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Windows.Automation;
+using System.Windows.Automation.Text;
 
 namespace QuickTranslator.Helper
 {
@@ -108,6 +116,97 @@ namespace QuickTranslator.Helper
             SendInput((uint)input.Length, input, Marshal.SizeOf(typeof(INPUT)));
         }
 
+        // ---------- 取词上下文捕获（对应旧版 ContextCapture.cs） ----------
+        // UI Automation 是跨进程调用，目标程序卡住时会一直等待；总预算 300ms，超时放弃段落
+        private const int ParagraphTimeoutMs = 300;
+        // 焦点可能在链接、按钮等不支持文本模式的子元素上，向上最多查找的层数
+        private const int MaxParentLevels = 5;
+        private const int MaxParagraphLength = 5000;
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+        private static string GetProcessName(IntPtr hwnd)
+        {
+            uint pid;
+            GetWindowThreadProcessId(hwnd, out pid);
+            try
+            {
+                using (var process = Process.GetProcessById((int)pid)) return process.ProcessName;
+            }
+            catch (Exception) { return string.Empty; }
+        }
+
+        private static string ReadSelectionParagraph()
+        {
+            try
+            {
+                AutomationElement element = AutomationElement.FocusedElement;
+                TreeWalker walker = TreeWalker.ControlViewWalker;
+                for (int i = 0; element != null && i < MaxParentLevels; i++)
+                {
+                    object pattern;
+                    if (element.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
+                    {
+                        TextPatternRange[] selection = ((TextPattern)pattern).GetSelection();
+                        if (selection.Length == 0) return string.Empty;
+                        TextPatternRange range = selection[0].Clone();
+                        range.ExpandToEnclosingUnit(TextUnit.Paragraph);
+                        return range.GetText(MaxParagraphLength) ?? string.Empty;
+                    }
+                    element = walker.GetParent(element);
+                }
+            }
+            catch (Exception)
+            {
+                // 目标程序不支持、元素已失效等都属正常情况（对齐旧版：只记调试日志）
+            }
+            return string.Empty;
+        }
+
+        // 上下文读取的进行中状态（对应旧版 ContextCapture.Pending）
+        private class ContextInfo
+        {
+            public readonly ManualResetEvent Done = new ManualResetEvent(false);
+            public string App = string.Empty;
+            public string Title = string.Empty;
+            public string Paragraph = string.Empty;
+            public int X, Y; // 鼠标屏幕坐标（物理像素，对应旧版 Winform.Control.MousePosition）
+        }
+
+        /// <summary>
+        /// 发送 Ctrl+C 之前调用（此时前台仍是目标程序、选区尚在）：记录程序/标题/鼠标位置，
+        /// 后台启动段落读取（与复制并发，对齐旧版 Begin）
+        /// </summary>
+        private static ContextInfo BeginCaptureContext(POINT pt)
+        {
+            var info = new ContextInfo { X = pt.X, Y = pt.Y };
+            try
+            {
+                var hwnd = GetForegroundWindow();
+                if (hwnd != IntPtr.Zero)
+                {
+                    info.App = GetProcessName(hwnd);
+                    var title = new StringBuilder(512);
+                    GetWindowText(hwnd, title, title.Capacity);
+                    info.Title = title.ToString();
+                }
+            }
+            catch (Exception) { }
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                info.Paragraph = ReadSelectionParagraph();
+                info.Done.Set();
+            });
+            return info;
+        }
+
         // ---------- 长按状态机（对齐旧版 Bootstrapper.cs:280-380） ----------
         private static IntPtr _hookId = IntPtr.Zero;
         private static readonly object PressLock = new object();
@@ -170,6 +269,7 @@ namespace QuickTranslator.Helper
                         _isButtonPressed = true;
                         _longPressHandled = false;
                         int id = _pressId;
+                        var pt = (POINT)Marshal.PtrToStructure(lParam, typeof(POINT)); // 按下位置的屏幕坐标
                         _pressTimer = new Timer(_ =>
                         {
                             lock (PressLock)
@@ -177,12 +277,18 @@ namespace QuickTranslator.Helper
                                 if (id != _pressId || !_isButtonPressed || _longPressHandled) return;
                                 _longPressHandled = true;
                             }
-                            // 长按成立：复制选中文本，等剪贴板更新后再通知 NSH 主程序
-                            //（SendInput 后目标应用处理 Ctrl+C + 剩贴板变更需要几十毫秒，
-                            //  立即读会拿到旧内容；此回调在 ThreadPool 线程，Sleep 无碍钩子）
+                            // 长按成立：先记录上下文（趁前台还是目标程序），再复制选中文本。
+                            //（BeginCaptureContext 的段落读取在后台与复制并发；Ctrl+C 后目标应用
+                            //  处理 + 剪贴板变更需要几十毫秒，立即读会拿到旧内容，故等 150ms 再上报）
+                            var info = BeginCaptureContext(pt);
                             SendCtrlC();
                             Thread.Sleep(150);
-                            Emit("{\"event\":\"captured\"}");
+                            // 等段落读取收尾（总预算 ParagraphTimeoutMs，含复制等待；超时放弃段落）
+                            var paragraph = info.Done.WaitOne(Math.Max(0, ParagraphTimeoutMs - 150 - _delayMs))
+                                ? info.Paragraph : "";
+                            Emit("{\"event\":\"captured\",\"app\":\"" + JsonEscape(info.App) + "\",\"title\":\""
+                                + JsonEscape(info.Title) + "\",\"paragraph\":\"" + JsonEscape(paragraph)
+                                + "\",\"x\":" + info.X + ",\"y\":" + info.Y + "}");
                         }, null, Math.Max(100, _delayMs), Timeout.Infinite);
                     }
                     // 吞掉按键本身：防止把中键传给浏览器变成“自动滚动”等
@@ -211,6 +317,20 @@ namespace QuickTranslator.Helper
         // ---------- stdout 行协议 ----------
         private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
         private static readonly object OutLock = new object();
+
+        // 最小 JSON 字符串转义：引号/反斜杠/控制字符（含 BOM、换行等），足够行协议使用
+        private static string JsonEscape(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            var sb = new StringBuilder(s.Length + 8);
+            foreach (var c in s)
+            {
+                if (c == '"' || c == '\\') sb.Append('\\').Append(c);
+                else if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4"));
+                else sb.Append(c);
+            }
+            return sb.ToString();
+        }
 
         private static void Emit(string line)
         {
