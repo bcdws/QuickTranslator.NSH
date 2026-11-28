@@ -15,6 +15,7 @@ import { createLookup } from "./src/lookup";
 import { ResultCard } from "./src/components/ResultCard";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { loadSettings, settings } from "./src/settings";
+import { setHelperCallbacks, watchHelperSettings } from "./src/helperProc";
 
 // 主窗口开闭（受控）：右上角 X 关闭只是隐藏，托盘菜单可再打开。
 const mainOpen = signal(true);
@@ -148,5 +149,11 @@ function AppRoot() {
   );
 }
 
-// 启动时加载持久化设置（${dataDir}/settings.json），完成后再挂载（AI 源读 settings()）
-loadSettings().finally(() => mount(AppRoot));
+// 启动时加载持久化设置（${dataDir}/settings.json），完成后再挂载（AI 源读 settings()）；
+// helper 回调注入 + 设置变更自动重启鼠标钩子进程。
+setHelperCallbacks({ onCaptured: () => openQuickLookup() });
+loadSettings()
+  .finally(() => {
+    watchHelperSettings();
+    mount(AppRoot);
+  });

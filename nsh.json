@@ -9,6 +9,7 @@
     "audio": true,
     "network": {
       "hosts": [
+        "*",
         "api.dictionaryapi.dev",
         "api.mymemory.translated.net",
         "dict.cn",
@@ -16,7 +17,8 @@
         "dict.youdao.com"
       ]
     },
-    "fs": { "write": ["${dataDir}"] }
+    "fs": { "write": ["${dataDir}"] },
+    "process": { "execute": ["cmd.exe"] }
   },
   "theme": {
     "appearance": "system",
