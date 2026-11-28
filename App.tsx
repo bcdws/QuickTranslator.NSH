@@ -52,6 +52,7 @@ function MainApp() {
         }}
       >
         <Input
+          testID="query-input"
           value={input()}
           onChange={(e) => input.set(e.value)}
           onSubmit={() => lookup.run(input())}

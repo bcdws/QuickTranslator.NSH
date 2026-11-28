@@ -1,9 +1,61 @@
+// 无头 UI 测试：主窗口输入→查询→结果卡片渲染（网络桩固定响应，不依赖真实源）。
+// 选择器语法（test.d.ts:452）：id:<testID> / label:<accessibilityLabel> / text:<text> / view:<id>。
+// open() 的 network 桩按 "<METHOD> <URL>" 匹配（:* 通配任意文本）；
+// clipboard 预置文本模拟"划词"，随后按 Alt+Q 的动作按钮验证弹窗数据流。
+// 目前仅验证主窗口流程；Alt+Q/托盘/全局快捷键是宿主桌面能力，无头桩不覆盖，待真机验证。
 import { expect, open, test } from "nsh/test";
 
-test("counts taps", async () => {
-  const app = await open("./App.tsx");
-  expect(app.texts()).toContain("0");
-  await app.press("Tap");
-  await app.press("Tap");
-  expect(app.texts()).toContain("2");
+const dictStub = {
+  status: 200,
+  headers: { "content-type": "text/html; charset=utf-8" },
+  body: `<html><head><title>test - dict.cn</title></head><body>
+  <div class="layout detail"><span>n.</span><ol slider="1"><li>测试</li></ol></div>
+  <bdo class="phonetic">美[tests]</bdo>
+  <span class="word-audio" fsound" naudio="test/q/8/test.mp3" title="女生版发音"></span>
+  </body></html>`,
+};
+
+test("主窗口查询与结果渲染", async () => {
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    clipboard: "hello",
+    network: {
+      // dictionaryapi.dev 桩：/entries/en/<word>
+      "GET *://api.dictionaryapi.dev/api/v2/entries/en/hello": {
+        status: 200,
+        body: JSON.stringify([
+          {
+            word: "hello",
+            phonetics: [{ text: "/həˈloʊ/", audio: "https://api.dictionaryapi.dev/media/pronunciations/en/hello-us.mp3" }],
+            meanings: [{ partOfSpeech: "noun", definitions: [{ definition: "an utterance of “hello”" }] }],
+          },
+        ]),
+      },
+      // dict.cn 刮削桩（body 为上面的 HTML 片段）
+      "GET *://dict.cn/search?q=hello": dictStub,
+      // MyMemory 桩
+      "GET *://api.mymemory.translated.net/get?q=hello&langpair=en|zh-CN": {
+        status: 200,
+        body: JSON.stringify({ responseData: { translatedText: "你好" } }),
+      },
+    },
+  });
+
+  // 主窗口已打开
+  expect(app.windowIds()).toContain("main");
+
+  // 输入单词并回车查询
+  await app.type("id:query-input", "hello");
+  await app.keyboard.press("Return");
+
+  // 三个源卡片都出现
+  await app.waitFor("text:词典·dict.cn");
+  await app.waitFor("text:词典");
+  await app.waitFor("text:翻译");
+
+  // 结果渲染：dict.cn 释义与音标、dictionary 释义、mymemory 译文
+  expect(app.texts()).toContain("[n.] 测试");
+  expect(app.texts()).toContain("/həˈloʊ/");
+  expect(app.texts()).toContain("你好");
+  expect(app.texts()).toContain("[noun] an utterance of “hello”");
 });
