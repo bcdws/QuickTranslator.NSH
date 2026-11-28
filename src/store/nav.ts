@@ -28,3 +28,10 @@ export function openDetail(word: string) {
 export function closeDetail() {
   detail.set(null);
 }
+
+// ---------- 复习窗口 ----------
+const reviewOpen = signal(false);
+export const isReviewOpen = () => reviewOpen();
+export function setReviewOpen(open: boolean) {
+  reviewOpen.set(open);
+}

@@ -145,3 +145,21 @@ test("收藏详情：从更多菜单打开，显示释义与查词历史", async
   await app.waitFor("text:查词历史（1 次）");
   await app.waitFor("text:苹果");
 });
+
+test("复习：收藏后主窗口显示「复习 1」，空格显示释义，记得后本轮完成", async () => {
+  const app = await open("./App.tsx", { platform: "windows" });
+  await app.type("id:query-input", "hello");
+  await app.press("id:query-button");
+  await app.press("id:star-button");
+  await app.waitFor("role:button[复习 1]");
+  await app.press("id:open-review");
+  expect(app.windowIds()).toContain("review");
+  await app.waitFor("id:review-word");
+  expect(app.enabled("id:grade-remembered")).toBe(false);
+  // 无头驱动把按键送到主窗口；复习窗口的空格 / 1 2 3 在 --target windows 上验证
+  await app.press("id:review-show");
+  await app.waitFor("text:收藏信息");
+  await app.press("id:grade-remembered");
+  await app.waitFor("text:本轮复习完成");
+  await app.waitFor("text:今天已复习 1 次 · 连续 1 天");
+});
