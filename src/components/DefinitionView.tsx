@@ -208,20 +208,37 @@ export function PrimarySections(props: {
   const usable = (s: Slot | null) => (s && !hiddenError(s) ? s : null);
   const primary = () => usable(props.primary);
   const ai = () => usable(props.ai);
-  const lines = () => valueLines(primary() ?? undefined);
-  /** 相同词性的释义并成一组：词性单独一行，下面跟该词性的释义 */
+  const allLines = () => valueLines(primary() ?? undefined);
+  /** dict.cn 一个词性是一行、多个义项用「；」连接；拆开逐条显示更好扫读 */
+  const senses = (text: string) =>
+    text
+      .split("；")
+      .map((x) => x.trim())
+      .filter(Boolean);
+  /** 最多展示 6 条义项，避免 record 这类多义词刷屏 */
+  const MAX_MEANINGS = 6;
   const groups = () => {
-    const out: { pos: string; lines: { pos?: string; text: string }[] }[] = [];
-    for (const l of lines()) {
+    const out: { pos: string; senses: string[] }[] = [];
+    for (const l of allLines()) {
       const pos = (l.pos ?? "").trim();
       let g = out.find((x) => x.pos === pos);
       if (!g) {
-        g = { pos, lines: [] };
+        g = { pos, senses: [] };
         out.push(g);
       }
-      g.lines.push(l);
+      g.senses.push(...senses(l.text));
     }
-    return out;
+    let left = MAX_MEANINGS;
+    for (const g of out) {
+      g.senses = g.senses.slice(0, Math.max(0, left));
+      left -= g.senses.length;
+    }
+    return out.filter((g) => g.senses.length);
+  };
+  const totalSenses = () => allLines().reduce((n, l) => n + senses(l.text).length, 0);
+  const moreLines = () => {
+    const shown = groups().reduce((n, g) => n + g.senses.length, 0);
+    return Math.max(0, totalSenses() - shown);
   };
   const examples = () => (primary()?.status === "ok" ? (primary()!.value?.examples ?? []) : []);
   const dict = () => primary()?.id === "dictcn";
@@ -251,35 +268,30 @@ export function PrimarySections(props: {
                     <If when={g().pos}>
                       <Text class="text-xs font-medium text-muted-foreground">{g().pos}</Text>
                     </If>
-                    <Each of={g().lines} key={(l) => l.text}>
-                      {(line) => (
-                        <Text class="text-foreground" style={body()}>
-                          {line().text}
-                        </Text>
-                      )}
-                    </Each>
+                    <Text class="text-foreground" style={body()}>
+                      {g().senses.join("\n")}
+                    </Text>
                   </View>
                 )}
               </Each>
+              <If when={moreLines()}>
+                <Text class="text-xs text-muted-foreground">还有 {moreLines()} 条释义</Text>
+              </If>
             </View>
             <If when={props.showExamples && examples().length}>
               <View class="mt-2 gap-1">
                 <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 16 }}>
                   例句
                 </Text>
-                <Each of={examples().slice(0, 3)} key={(ex) => ex.en}>
+                <Each of={examples().slice(0, 2)} key={(ex) => ex.en}>
                   {(ex) => (
-                    <View class="gap-0.5">
+                    <View class="mb-1">
                       <Text class="text-foreground" style={body()}>
                         {ex().en}
                       </Text>
-                      <Each of={ex().zh}>
-                        {(z) => (
-                          <Text class="text-muted-foreground" style={body()}>
-                            {z()}
-                          </Text>
-                        )}
-                      </Each>
+                      <Text class="text-muted-foreground" style={body()}>
+                        {ex().zh.join("\n")}
+                      </Text>
                     </View>
                   )}
                 </Each>
