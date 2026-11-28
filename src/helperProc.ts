@@ -38,6 +38,8 @@ export interface CapturedInfo {
   title: string;
   /** 选中内容所在段落的原文（UIA 读不到/超时为空串）；句子提取在 src/context.ts 做 */
   paragraph: string;
+  /** 取词前剪贴板里的文本（取词后写回，旧版「取词后自动恢复原来的剪贴板内容」）；没有文本时不给 */
+  previous?: string;
   /** 鼠标屏幕坐标（物理像素）：划词弹窗定位用 */
   x?: number;
   y?: number;
@@ -147,6 +149,7 @@ function startHelper() {
               app: evt.app ?? "",
               title: evt.title ?? "",
               paragraph: evt.paragraph ?? "",
+              previous: typeof evt.previous === "string" ? evt.previous : undefined,
               x: typeof evt.x === "number" ? evt.x : undefined,
               y: typeof evt.y === "number" ? evt.y : undefined,
             });

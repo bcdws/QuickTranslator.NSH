@@ -156,6 +156,61 @@ namespace QuickTranslator.Helper
             catch (Exception) { return string.Empty; }
         }
 
+        // ---------- 剪贴板（复制是否成功、取词前的文本） ----------
+        private const int CopyTimeoutMs = 500;
+        private const int MaxRestoreLength = 200000;
+        private const uint CF_UNICODETEXT = 13;
+
+        [DllImport("user32.dll")]
+        private static extern uint GetClipboardSequenceNumber();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool OpenClipboard(IntPtr owner);
+
+        [DllImport("user32.dll")]
+        private static extern bool CloseClipboard();
+
+        [DllImport("user32.dll")]
+        private static extern bool IsClipboardFormatAvailable(uint format);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetClipboardData(uint format);
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GlobalLock(IntPtr mem);
+
+        [DllImport("kernel32.dll")]
+        private static extern bool GlobalUnlock(IntPtr mem);
+
+        /// <summary>剪贴板里的文本；没有文本、过长或打不开时为 null（不恢复）</summary>
+        private static string ReadClipboardText()
+        {
+            if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return null;
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                if (OpenClipboard(IntPtr.Zero))
+                {
+                    try
+                    {
+                        var handle = GetClipboardData(CF_UNICODETEXT);
+                        if (handle == IntPtr.Zero) return null;
+                        var ptr = GlobalLock(handle);
+                        if (ptr == IntPtr.Zero) return null;
+                        try
+                        {
+                            var text = Marshal.PtrToStringUni(ptr);
+                            return text != null && text.Length <= MaxRestoreLength ? text : null;
+                        }
+                        finally { GlobalUnlock(handle); }
+                    }
+                    catch (Exception) { return null; }
+                    finally { CloseClipboard(); }
+                }
+                Thread.Sleep(10); // 别的程序正占着剪贴板
+            }
+            return null;
+        }
+
         // ---------- 不取词判断（对应旧版 Bootstrapper 的排除程序与全屏判断） ----------
         [DllImport("user32.dll")]
         private static extern IntPtr WindowFromPoint(POINT point);
@@ -396,12 +451,27 @@ namespace QuickTranslator.Helper
                             //（BeginCaptureContext 的段落读取在后台与复制并发；Ctrl+C 后目标应用
                             //  处理 + 剪贴板变更需要几十毫秒，立即读会拿到旧内容，故等 150ms 再上报）
                             var info = BeginCaptureContext(pt);
+                            // 复制前记下剪贴板：序号用来判断复制是否成功，文本用来取词后恢复（旧版 ClipboardManager）
+                            uint seqBefore = GetClipboardSequenceNumber();
+                            string previous = ReadClipboardText();
                             SendCtrlC();
-                            Thread.Sleep(150);
+                            // 监听剪贴板变化而不是固定等待：变了就继续，最多等 CopyTimeoutMs
+                            var waited = Stopwatch.StartNew();
+                            while (GetClipboardSequenceNumber() == seqBefore && waited.ElapsedMilliseconds < CopyTimeoutMs)
+                                Thread.Sleep(10);
+                            if (GetClipboardSequenceNumber() == seqBefore)
+                            {
+                                // 没复制到东西（没有选中文字）：不弹框，也不翻译剪贴板里原有的内容
+                                Emit("{\"event\":\"skipped\",\"reason\":\"no-selection\"}");
+                                return;
+                            }
+                            Thread.Sleep(30); // 目标程序可能分几次写入多种格式
                             // 等段落读取收尾（总预算 ParagraphTimeoutMs，含复制等待；超时放弃段落）
-                            var paragraph = info.Done.WaitOne(Math.Max(0, ParagraphTimeoutMs - 150 - _delayMs))
+                            var paragraph = info.Done.WaitOne(Math.Max(0, ParagraphTimeoutMs - (int)waited.ElapsedMilliseconds))
                                 ? info.Paragraph : "";
-                            Emit("{\"event\":\"captured\",\"app\":\"" + JsonEscape(info.App) + "\",\"title\":\""
+                            Emit("{\"event\":\"captured\""
+                                + (previous != null ? ",\"previous\":\"" + JsonEscape(previous) + "\"" : "")
+                                + ",\"app\":\"" + JsonEscape(info.App) + "\",\"title\":\""
                                 + JsonEscape(info.Title) + "\",\"paragraph\":\"" + JsonEscape(paragraph)
                                 + "\",\"x\":" + info.X + ",\"y\":" + info.Y + "}");
                         }, null, Math.Max(100, _delayMs), Timeout.Infinite);
