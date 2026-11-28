@@ -1,0 +1,174 @@
+// 翻译源适配层。
+// 旧版对应：DC.Translator.Core/TransApi/DictApi.cs、BaiduTransApi.cs、YoudaoApi.cs、WorkerApi.cs
+// 每个 Provider 把查询文本转成统一的展示模型（音标 + 释义行 + 可选发音 URL + 例句/近义词）。
+// TODO 需要百度的 appKey/appSecret 时走自建 Worker（Backend/translator，直接复用不改）。
+
+export type ProviderId = "dictionary" | "mymemory" | "dictcn";
+
+export interface ProviderResult {
+  phonetic?: string;
+  audioUrl?: string;
+  lines: { pos?: string; text: string }[];
+  examples?: { en: string; zh: string[] }[];
+  related?: { word: string; note: string }[];
+}
+
+export interface Provider {
+  id: ProviderId;
+  label: string;
+  run(text: string): Promise<ProviderResult>;
+}
+
+// 单词/短语（允许字母、空格、连字符、撇号）；长句走机器翻译源
+function isWordLike(text: string): boolean {
+  return /^[\p{L}\p{M}\s'-]+$/u.test(text) && text.length <= 60;
+}
+
+// 1) dictionaryapi.dev：免费英文词典，无需 key
+const dictionary: Provider = {
+  id: "dictionary",
+  label: "词典",
+  async run(text) {
+    const word = text.trim();
+    if (!isWordLike(word)) throw new Error("not-a-word");
+    const res = await fetch(
+      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.toLowerCase())}`
+    );
+    if (res.status === 404) throw new Error("no-entry");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const entries = await res.json();
+    const phonetic: string | undefined =
+      entries?.[0]?.phonetic ?? entries?.[0]?.phonetics?.find((p: any) => p.text)?.text;
+    const audioUrl: string | undefined = entries?.[0]?.phonetics?.find((p: any) => p.audio)?.audio;
+    const lines = entries
+      .flatMap((e: any) =>
+        (e.meanings ?? []).flatMap((m: any) =>
+          (m.definitions ?? []).slice(0, 3).map((d: any) => ({ pos: m.partOfSpeech, text: d.definition }))
+        )
+      )
+      .slice(0, 12);
+    if (!lines.length) throw new Error("no-entry");
+    return { phonetic, audioUrl, lines };
+  },
+};
+
+// 2) MyMemory：免费机器翻译 en→zh-CN，无需 key
+const mymemory: Provider = {
+  id: "mymemory",
+  label: "翻译",
+  async run(text) {
+    const res = await fetch(
+      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text.trim())}&langpair=en|zh-CN`
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const translated = data?.responseData?.translatedText;
+    if (!translated || /MYMEMORY WARNING/i.test(translated)) throw new Error("no-translation");
+    return { lines: [{ text: String(translated) }] };
+  },
+};
+
+// 3) dict.cn 刮削源：没有官方 API，下载 https://dict.cn/search?q=<word> 的整页 HTML，
+//    用正则抠出音标/发音/中文释义/英英/例句/近义词。移植自旧版
+//    DC.Translator.Core/TransApi/DictApi.cs + WordDefinition.cs（正则逐条对应）。
+//    隐患（旧版一直存在）：依赖 dict.cn 页面 HTML 结构，网站改版会失效，需跟着修。
+const DICT_CN_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36";
+
+// 旧版 DictApi.Trans 对整页返回做了 Regex.Unescape：页面内嵌数据里有 \uXXXX 转义，
+// 这里做等价还原（只处理 \uXXXX，不动正常 HTML；代理对相邻出现时拼接仍正确）。
+function unescapeUnicode(s: string): string {
+  return s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+}
+
+// 等价旧版 WordDefinition.Match(content, pattern).Groups[1]：取第一个捕获组，未命中返回 ""
+function match1(s: string, re: RegExp): string {
+  return s.match(re)?.[1] ?? "";
+}
+
+// 等价旧版 GetPureText：去掉连续空白（2 个以上）与所有 HTML 标签
+function pureText(s: string): string {
+  return s.replace(/(\s{2,})|(<\/?.*?>)/g, "").trim();
+}
+
+// 解析词性分组："<span>词性</span> … <ol slider="n">…<li>释义</li>…</ol>"
+function parseGroupedMeanings(block: string, liRe: RegExp): { pos?: string; text: string }[] {
+  const lines: { pos?: string; text: string }[] = [];
+  for (const part of block.matchAll(/<span>([\s\S]*?)<\/span>[\s\S]*?<ol slider="\d">([\s\S]*?)<\/ol>/g)) {
+    const pos = pureText(part[1]);
+    const meanings = [...part[2].matchAll(liRe)].map((m) => pureText(m[1]));
+    if (meanings.length) lines.push({ pos, text: meanings.join("；") });
+  }
+  return lines;
+}
+
+const dictcn: Provider = {
+  id: "dictcn",
+  label: "词典·dict.cn",
+  async run(text) {
+    const word = text.trim();
+    if (!isWordLike(word)) throw new Error("not-a-word");
+    // 旧版：3s 超时、非 200 按无结果处理；NSH fetch 为运行时实现，超时暂不单设
+    const res = await fetch(`https://dict.cn/search?q=${encodeURIComponent(word)}`, {
+      headers: { "User-Agent": DICT_CN_UA },
+    });
+    if (!res.ok) throw new Error(res.status === 404 ? "no-entry" : `HTTP ${res.status}`);
+    const html = unescapeUnicode(await res.text());
+
+    // —— 音标与发音（对应 ParsePhonetic）——
+    const phoneticBlock = match1(html, /"phonetic">[\s\S]*?<span>美([\s\S]*?)<\/span>/);
+    const phonetic = match1(phoneticBlock, />\[([\s\S]*?)\]<\/bdo>/) || undefined;
+    const audioPath = match1(html, /fsound" naudio="([\s\S]*?)" title="女生版发音">/);
+    // 发音优先 dict.cn 女声；缺失时退回有道 dictvoice（旧版对所有词都用有道兜底）
+    const audioUrl = audioPath
+      ? `https://audio.dict.cn/${audioPath}`
+      : `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word)}`;
+
+    // —— 中文释义（对应 ParseDetailMeaning）——
+    const lines: { pos?: string; text: string }[] = [];
+    let detail = match1(html, /<div class="layout detail">([\s\S]*?)<\/div>/);
+    if (detail) {
+      // 中文释义 li 里是纯文本（\S*）；英英/例句的 li 可能含标签，用 [\s\S]* 再清标签
+      lines.push(...parseGroupedMeanings(detail, /<li>(\S*)<\/li>/g));
+    } else {
+      // 短语页没有 layout detail，退回 basic 块：<span>词性</span>…<strong>释义</strong>
+      detail = match1(html, /<div class="basic clearfix">([\s\S]*?)<\/div>/);
+      for (const part of detail.matchAll(
+        /<span>([\s\S]*?)<\/span>[\s\S]*?<strong>([\s\S]*?)<\/strong>/g
+      )) {
+        lines.push({ pos: pureText(part[1]), text: pureText(part[2]) });
+      }
+    }
+
+    // —— 英英释义（对应 ParseEnMeaning）——
+    const en = parseGroupedMeanings(
+      match1(html, /<div class="layout en">([\s\S]*?)<\/div>/),
+      /<li>([\s\S]*?)<\/li>/g
+    );
+    for (const l of en) lines.push({ pos: l.pos ? `${l.pos}·英英` : "英英", text: l.text });
+
+    // —— 例句（对应 ParseExamples）：<b>英文例句</b> … <ol>…<li>中文翻译</li>…</ol> ——
+    const examples: { en: string; zh: string[] }[] = [];
+    const sortBlock = match1(html, /<div class="layout sort">([\s\S]*?)<h3>/);
+    for (const part of sortBlock.matchAll(/<b>([\s\S]*?)<\/b>[\s\S]*?<ol slider="\d">([\s\S]*?)<\/ol>/g)) {
+      const enSentence = pureText(part[1]);
+      const zh = [...part[2].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => pureText(m[1]));
+      if (enSentence && zh.length) examples.push({ en: enSentence, zh });
+    }
+
+    // —— 近义词/变形（对应 ParseWordMatch）——
+    const related: { word: string; note: string }[] = [];
+    const annoBlock = match1(html, /<div class="layout anno">([\s\S]*?)<h3>/);
+    for (const part of annoBlock.matchAll(/<li>\s*?<a[^>]*?>([\s\S]*?)<\/a>([\s\S]*?)<\/li>/g)) {
+      const w = pureText(part[1]);
+      if (w) related.push({ word: w, note: pureText(part[2]) });
+    }
+
+    if (!lines.length) throw new Error("no-entry");
+    return { phonetic, audioUrl, lines, examples, related };
+  },
+};
+
+// 当前启用的翻译源（dict.cn 放最前：单词查询内容最全；长句时它快速抛 not-a-word 落到机翻）
+// nsh.json 的 network.hosts 已放行：dict.cn、audio.dict.cn、dict.youdao.com（发音兜底）等本文件用到的域
+export const providers: Provider[] = [dictcn, dictionary, mymemory];
