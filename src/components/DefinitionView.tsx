@@ -5,14 +5,14 @@
 import { Text, View, type JSX } from "nsh";
 import { Icon } from "../ui";
 import type { Slot } from "../lookup";
-import type { ProviderId } from "../providers";
+import { providerLabel, type ProviderId } from "../providers";
 import { errorText, type TextScale } from "./ResultCard";
 
 const FONT: Record<TextScale, number> = { sm: 12, md: 13, lg: 15, xl: 17 };
 const lineOf = (px: number) => Math.round(px * 1.5);
 
 /** 一节：竖条 + 标题（加载时右侧省略号）+ 内容 */
-function Section(props: { title: string; loading?: boolean; testID?: string; children?: JSX.Element | JSX.Element[] }) {
+function Section(props: { title: string; loading?: boolean; testID?: string; source?: string; children?: JSX.Element | JSX.Element[] }) {
   return (
     <View testID={props.testID} class="pb-2.5">
       <View class="flex-row items-center gap-1.5">
@@ -25,6 +25,12 @@ function Section(props: { title: string; loading?: boolean; testID?: string; chi
             <Icon name="ellipsis" size="sm" tone="muted" />
           </View>
         </If>
+        <If when={props.source}>
+          <View class="flex-1" />
+          <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
+            {props.source}
+          </Text>
+        </If>
       </View>
       <If when={props.children}>
         <View style={{ marginTop: 5 }} selectable>
@@ -35,7 +41,7 @@ function Section(props: { title: string; loading?: boolean; testID?: string; chi
   );
 }
 
-function hiddenError(slot?: Slot): boolean {
+function hiddenError(slot?: Slot | null): boolean {
   return slot?.status === "error" && /not-a-word|not-configured/.test(slot.error ?? "");
 }
 
@@ -188,4 +194,97 @@ export function DefinitionView(props: { slots: Slot[]; scale?: TextScale }) {
 /** 供测试/页面复用的字号映射（与弹框字号档位一致） */
 export function bodyFontSize(scale: TextScale): number {
   return FONT[scale];
+}
+
+/**
+ * 弹框：普通源只保留最快完成的一个，整块显示（翻译/释义 + 例句），其余丢掉；再显示一个 AI 回答。
+ * 注意：props 里的值是响应式 getter，组件体只执行一次，所以全部用函数在 JSX 里现取。
+ */
+export function PrimarySections(props: { primary: Slot | null; ai: Slot | null; slots: Slot[]; scale?: TextScale }) {
+  const px = FONT[props.scale ?? "md"];
+  const body = () => ({ fontSize: px, lineHeight: lineOf(px) });
+  const usable = (s: Slot | null) => (s && !hiddenError(s) ? s : null);
+  const primary = () => usable(props.primary);
+  const ai = () => usable(props.ai);
+  const lines = () => valueLines(primary() ?? undefined);
+  const examples = () => (primary()?.status === "ok" ? (primary()!.value?.examples ?? []) : []);
+  const dict = () => primary()?.id === "dictcn" || primary()?.id === "dictionary";
+  const aiText = () => {
+    const a = ai();
+    if (!a) return "";
+    if (a.status === "loading") return a.partial ?? "";
+    return a.status === "ok" ? textOf(a) : "";
+  };
+  const ordinary = () => props.slots.filter((s) => s.id !== "ai");
+  const settled = () => ordinary().length > 0 && ordinary().every((s) => s.status !== "loading");
+  const empty = () => !primary() && !ai();
+
+  return (
+    <View>
+      <If when={primary()}>
+        <Section
+          title={dict() ? "释义" : "翻译"}
+          testID="section-primary"
+          loading={primary()?.status === "loading"}
+        >
+          <View class="gap-0.5">
+            <Each of={lines()} key={(l) => `${l.pos ?? ""}|${l.text}`}>
+              {(line) => (
+                <Text class="text-foreground" style={body()}>
+                  <If when={line().pos}>
+                    <Text class="text-muted-foreground">{line().pos} </Text>
+                  </If>
+                  {line().text}
+                </Text>
+              )}
+            </Each>
+          </View>
+          <If when={examples().length}>
+            <View class="mt-2 gap-1">
+              <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 16 }}>
+                例句
+              </Text>
+              <Each of={examples().slice(0, 3)} key={(ex) => ex.en}>
+                {(ex) => (
+                  <View class="gap-0.5">
+                    <Text class="text-foreground" style={body()}>
+                      {ex().en}
+                    </Text>
+                    <Each of={ex().zh}>
+                      {(z) => (
+                        <Text class="text-muted-foreground" style={body()}>
+                          {z()}
+                        </Text>
+                      )}
+                    </Each>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </If>
+        </Section>
+      </If>
+
+      <If when={ai()}>
+        <Section title="AI" testID="section-ai" loading={ai()?.status === "loading" && !aiText()}>
+          <If when={aiText()}>
+            <Text class="text-foreground" style={body()}>
+              {aiText()}
+            </Text>
+          </If>
+          <If when={ai()?.status === "error" && !hiddenError(ai())}>
+            <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+              {errorText(ai()?.error)}
+            </Text>
+          </If>
+        </Section>
+      </If>
+
+      <If when={empty()}>
+        <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 20 }}>
+          {settled() ? "没有查到结果" : "查询中…"}
+        </Text>
+      </If>
+    </View>
+  );
 }

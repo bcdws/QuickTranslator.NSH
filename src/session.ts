@@ -54,8 +54,14 @@ export async function starInBackground(text: string, ctx: CaptureContext | null)
   return word;
 }
 
-export function createLookupSession(): LookupSession {
-  const lookup = createLookup();
+export function createLookupSession(options?: { primaryOnly?: boolean }): LookupSession {
+  const lookup = createLookup(options);
+  /** 弹框只用最快完成的普通源；主窗口（默认）用全部 */
+  const sources = () => {
+    if (!options?.primaryOnly) return lookup.slots();
+    const p = lookup.primary();
+    return p ? [p] : [];
+  };
   const query = signal("");
   const context = signal<CaptureContext | null>(null);
   const count = signal(0);
@@ -116,21 +122,21 @@ export function createLookupSession(): LookupSession {
       return l && l !== query() ? l : null;
     },
     count: () => count(),
-    phonetic: () => bestPhonetic(lookup.slots()),
+    phonetic: () => bestPhonetic(sources()),
     starred: () => isStarred(word()),
     suggestStar: () => count() >= FREQUENT_LOOKUP_COUNT && !isStarred(word()),
     starring: () => starring(),
     run,
     cancel: () => lookup.cancel(),
     pronounce: () => {
-      const fallback = lookup.slots().find((s) => s.status === "ok" && s.value?.audioUrl)?.value?.audioUrl;
+      const fallback = sources().find((s) => s.status === "ok" && s.value?.audioUrl)?.value?.audioUrl;
       return speak(query() || word(), fallback);
     },
     toggleStar,
     copyText: () => {
-      const phonetic = bestPhonetic(lookup.slots());
+      const phonetic = bestPhonetic(sources());
       // 旧版：第一行「原文 [音标]」，空行后接释义
-      return [`${query()}${phonetic ? ` [${phonetic}]` : ""}`, bestExplain(lookup.slots())].filter(Boolean).join("\n\n");
+      return [`${query()}${phonetic ? ` [${phonetic}]` : ""}`, bestExplain(sources())].filter(Boolean).join("\n\n");
     },
   };
 }

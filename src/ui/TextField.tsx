@@ -88,6 +88,8 @@ export function InlineTextArea(props: {
   onOverflowChange?: (overflow: boolean) => void;
   fontSize?: number;
   lineHeight?: number;
+  /** 给定时固定宽度（标题栏原文按文字长度收窄，留出拖动空白） */
+  width?: number;
   testID?: string;
   accessibilityLabel?: string;
 }) {
@@ -117,6 +119,7 @@ export function InlineTextArea(props: {
       class="w-full text-foreground placeholder:text-muted-foreground"
       style={{
         height: height(),
+        ...(props.width ? { width: props.width } : {}),
         fontSize: props.fontSize ?? 18,
         lineHeight: line,
         textAlignVertical: "top",
