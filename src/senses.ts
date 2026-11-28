@@ -1,0 +1,113 @@
+// AI 词义合并：把模型输出的「词性. 释义」按词性并进词典结果，去重并限制数量。
+// 词性以词典为准：词典里没有的词性不追加，避免模型把词性标错时污染结果。
+export type SenseGroup = { pos: string; senses: string[] };
+
+const POS_ALIASES: Record<string, string> = {
+  n: "n",
+  noun: "n",
+  "名词": "n",
+  v: "v",
+  verb: "v",
+  vt: "v",
+  vi: "v",
+  "动词": "v",
+  adj: "adj",
+  adjective: "adj",
+  "形容词": "adj",
+  adv: "adv",
+  adverb: "adv",
+  "副词": "adv",
+  prep: "prep",
+  "介词": "prep",
+  conj: "conj",
+  "连词": "conj",
+  pron: "pron",
+  "代词": "pron",
+  num: "num",
+  "数词": "num",
+  int: "int",
+  "感叹词": "int",
+  aux: "aux",
+  "助动词": "aux",
+  phr: "phr",
+  phrase: "phr",
+  "短语": "phr",
+};
+
+/** 把 n.(名词)/noun/N. 之类归一成 n；未知词性保留首段小写字母 */
+export function posKey(label: string): string {
+  const t = label.trim().toLowerCase();
+  const letters = t.match(/^([a-z]+)/);
+  const raw = letters?.[1] ?? t;
+  return POS_ALIASES[raw] ?? raw;
+}
+
+/** 比较释义是否重复：忽略空白、标点与大小写 */
+function senseKey(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\s，。；、,.;:：!！?？()（）[\]【】"'“”‘’·-]/g, "");
+}
+
+/**
+ * 解析 AI 输出：
+ * - 「n. 上下文；语境」→ 词性 n、两条释义
+ * - 其他行（如「本句：…」）放进 notes，不当作义项
+ */
+export function parseAiSenses(text: string): { groups: SenseGroup[]; notes: string[] } {
+  const groups: SenseGroup[] = [];
+  const notes: string[] = [];
+  for (const raw of text.split("\n")) {
+    const line = raw.trim().replace(/^[-*•]\s*/, "");
+    if (!line) continue;
+    const m = line.match(/^([A-Za-z]{1,6})\.\s*(.+)$/);
+    if (!m) {
+      notes.push(line);
+      continue;
+    }
+    const senses = m[2]
+      .split(/[；;]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (senses.length) groups.push({ pos: m[1], senses });
+  }
+  return { groups, notes };
+}
+
+/**
+ * 合并词典义项与 AI 义项：
+ * - 同一词性（归一后）合并，按顺序追加
+ * - 全局去重（忽略标点/大小写）
+ * - 词典里没有的词性不追加（onlyExistingPos），避免词性标错
+ * - 每个词性最多 maxPerGroup 条
+ */
+export function mergeSenses(
+  base: SenseGroup[],
+  extra: SenseGroup[],
+  opts: { onlyExistingPos?: boolean; maxPerGroup?: number } = {}
+): SenseGroup[] {
+  const onlyExisting = opts.onlyExistingPos ?? base.length > 0;
+  const cap = opts.maxPerGroup ?? 8;
+  const out = base.map((g) => ({ pos: g.pos, senses: [...g.senses] }));
+  const seen = out.map((g) => new Set(g.senses.map(senseKey)));
+  const all = new Set(seen.flatMap((s) => [...s]));
+
+  for (const e of extra) {
+    let index = out.findIndex((g) => posKey(g.pos) === posKey(e.pos));
+    if (index < 0) {
+      if (onlyExisting) continue;
+      out.push({ pos: e.pos, senses: [] });
+      seen.push(new Set());
+      index = out.length - 1;
+    }
+    const group = out[index];
+    for (const s of e.senses) {
+      const key = senseKey(s);
+      if (!key || all.has(key) || group.senses.length >= cap) continue;
+      group.senses.push(s);
+      seen[index].add(key);
+      all.add(key);
+    }
+  }
+  return out.filter((g) => g.senses.length);
+}
