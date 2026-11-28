@@ -6,6 +6,7 @@
 export type ProviderId = "dictionary" | "mymemory" | "dictcn" | "youdao" | "baidu" | "ai";
 
 import { createHash } from "crypto";
+import { settings as settingsSignal } from "./settings";
 
 import type { CaptureContext } from "./context";
 import { renderPrompt } from "./context";
@@ -303,3 +304,22 @@ const baidu: Provider = {
 // nsh.json 的 network.hosts 已放行：dict.cn、audio.dict.cn、dict.youdao.com（发音兜底）、
 // m.youdao.com（有道免 key 翻译）等本文件用到的域。AI 放最后（流式，未配置时报 ai-not-configured）
 export const providers: Provider[] = [dictcn, dictionary, mymemory, youdao, baidu, ai];
+
+/** 按设置的顺序、去掉关闭的源（每次查询时读取，设置改动对下一次查询生效） */
+export function activeProviders(): Provider[] {
+  const s = settingsSignal();
+  const disabled = new Set<string>(s.disabledProviders);
+  return s.providerOrder
+    .map((id) => providers.find((p) => p.id === id))
+    .filter((p): p is Provider => !!p && !disabled.has(p.id));
+}
+
+/** 显示排序用：源在设置顺序中的位置 */
+export function providerRank(id: ProviderId): number {
+  const i = settingsSignal().providerOrder.indexOf(id);
+  return i < 0 ? 99 : i;
+}
+
+export function providerLabel(id: ProviderId): string {
+  return providers.find((p) => p.id === id)?.label ?? id;
+}

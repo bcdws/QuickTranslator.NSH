@@ -1,9 +1,9 @@
 // 单个翻译源的结果卡片：源名 + 操作（发音 / 复制）+ 加载 / 出错 / 结果。
 // 只用 ui 层控件；颜色、圆角、字号都来自令牌与刻度。
 // 动效：结果到达时上浮 8pt 淡入（slow, ease-out）；复制成功图标由「复制」切换为「对勾」（base）。
-import { createMotion, effect, signal, Text, View, Clipboard, Sound } from "nsh";
+import { createMotion, effect, signal, Text, View, Clipboard, Sound, type JSX } from "nsh";
 import { Icon, IconButton, Skeleton, Spinner, Surface, motion } from "../ui";
-import { providers } from "../providers";
+import { providerLabel } from "../providers";
 import type { Slot } from "../lookup";
 
 /** 不适用的源（不是单词、未配置）不显示卡片 */
@@ -23,7 +23,7 @@ function errorText(error?: string): string {
 export type TextScale = "sm" | "md" | "lg" | "xl";
 const BODY: Record<TextScale, string> = { sm: "text-xs", md: "text-sm", lg: "text-base", xl: "text-lg" };
 
-export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: string }) {
+export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: string; /** 标题行最前的拖动手柄 */ handle?: JSX.Element }) {
   const copied = signal(false);
   const content = createMotion();
   const glyph = createMotion();
@@ -57,13 +57,14 @@ export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: stri
     if (url) Sound.load(url).then((s) => s.play()).catch(() => {});
   }
 
-  const label = () => providers.find((x) => x.id === props.slot.id)?.label ?? props.slot.id;
+  const label = () => providerLabel(props.slot.id);
 
   return (
     <Surface variant="glass" padding="md" testID={props.testID}>
       <View class="gap-2">
         {/* 标题行：源名 + 操作 */}
         <View class="h-6 flex-row items-center gap-1">
+          {props.handle}
           <Text class="flex-1 text-xs font-medium text-muted-foreground">{label()}</Text>
           <If when={props.slot.status === "ok" && props.slot.value?.audioUrl}>
             <IconButton size="sm" icon="volume" tone="muted" label="发音" onPress={play} />

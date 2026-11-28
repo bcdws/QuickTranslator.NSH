@@ -19,6 +19,8 @@ export function Switch(props: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label?: string;
+  /** 没有可见标签时给读屏的名称 */
+  accessibilityLabel?: string;
   disabled?: boolean;
   testID?: string;
 }) {
@@ -27,7 +29,7 @@ export function Switch(props: {
       testID={props.testID}
       checked={props.checked}
       disabled={props.disabled}
-      accessibilityLabel={props.label}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       onChange={(e) => props.onChange(e.checked)}
       class="flex-row items-center gap-2 disabled:opacity-50"
       trackClass="h-5 w-9 rounded-full bg-input p-0.5 transition-colors duration-180 ease-out checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
