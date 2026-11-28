@@ -11,12 +11,14 @@ import { mount, signal, token } from "nsh";
 import { Window, Application, Tray, GlobalShortcut, displays } from "nsh/desktop";
 import { View, Text, Scroll, Clipboard } from "nsh";
 import { Input } from "nsh/base";
+import { TitleBar } from "nsh/base";
 import { createLookup } from "./src/lookup";
 import { ResultCard } from "./src/components/ResultCard";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { loadSettings, settings } from "./src/settings";
 import { setHelperCallbacks, watchHelperSettings, type CapturedInfo } from "./src/helperProc";
 import { extractSentence, type CaptureContext } from "./src/context";
+import type { ResizeEdge } from "nsh/types";
 
 // 主窗口开闭（受控）：右上角 X 关闭只是隐藏，托盘菜单可再打开。
 const mainOpen = signal(true);
@@ -49,6 +51,8 @@ function openQuickLookupWith(info: CapturedInfo | null) {
         id: "quick-lookup",
         kind: "popup", // 无边框、失焦自动关闭，适合划词小窗
         defaultSize: { width: 400, height: 260 },
+        minSize: { width: 280, height: 160 }, // 允许用户拖角落缩小（问题②）
+        resizable: true,
         // 定位到鼠标（迭代二）：helper 的 x/y 是物理像素，窗口坐标是逻辑点。
         // 物理点 → 逻辑点：先按各显示器 scaleFactor 反推逻辑屏幕坐标，
         // 再贴边收拢到工作区内（旧版 DefinitionWindow 的“优先在鼠标下方展开”逻辑）。
@@ -156,24 +160,87 @@ function placePopup(px: number, py: number): { x: number; y: number } {
 
 // ---------- 划词弹窗 ----------
 // 顶部展示来源上下文（来源程序/标题/所在句子），对应旧版 Definition 窗口的记录信息区。
+// 问题②改造：自绘标题栏（TitleBar 组件：按住拖动移动窗口、双击最大化语义）+
+// 四角/四边 resize 热区（desktop={{ windowResize }}）+ 自绘关闭钮（windowControl: "close"）。
 function QuickLookup(props: { text: string; context: CaptureContext | null }) {
   const lookup = createLookup();
   lookup.run(props.text, props.context); // 打开即查（带上下文）
+  // 自绘关闭钮：popup 默认 closeOnBlur，但自绘标题栏下用户期待明确的 X
+  const close = () => Window.get("quick-lookup")?.close();
+  // resize 热区样式（6px 边 + 12px 角，内缩在窗口内部，不遮内容中心）
+  const edge = (edgeName: ResizeEdge) => (
+    <View
+      desktop={{ windowResize: edgeName }}
+      style={
+        edgeName === "top" || edgeName === "bottom"
+          ? { position: "absolute", left: 12, right: 12, height: 6, [edgeName]: 0, cursor: edgeName === "top" ? "ns-resize" : "ns-resize" }
+          : edgeName === "left" || edgeName === "right"
+            ? { position: "absolute", top: 12, bottom: 12, width: 6, [edgeName]: 0, cursor: "ew-resize" }
+            : {
+                position: "absolute",
+                width: 12,
+                height: 12,
+                ...(edgeName === "topLeft"
+                  ? { left: 0, top: 0 }
+                  : edgeName === "topRight"
+                    ? { right: 0, top: 0 }
+                    : edgeName === "bottomLeft"
+                      ? { left: 0, bottom: 0 }
+                      : { right: 0, bottom: 0 }),
+                cursor: "nwse-resize",
+              }
+      }
+    />
+  );
   return (
-    <View style={{ flex: 1, backgroundColor: token("bg"), padding: 12, gap: 8 }}>
-      <Text style={{ color: token("muted"), fontSize: 12, numberOfLines: 2 }}>{props.text}</Text>
-      {props.context && (props.context.app || props.context.context) ? (
-        <Text style={{ color: token("muted"), fontSize: 11, numberOfLines: 1 }}>
-          来源：{[props.context.app, props.context.context].filter(Boolean).join(" · ")}
+    <View style={{ flex: 1, backgroundColor: token("bg") }}>
+      {/* 自绘标题栏：按住拖动移动弹窗（问题②） */}
+      <TitleBar
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          paddingRight: 8,
+          paddingLeft: 12,
+          paddingTop: 6,
+          paddingBottom: 6,
+          borderBottomWidth: 1,
+          borderColor: token("border"),
+        }}
+      >
+        <Text style={{ color: token("fg"), fontSize: 12, fontWeight: 600, flex: 1, numberOfLines: 1 }}>
+          划词翻译
         </Text>
-      ) : null}
-      <Scroll style={{ flex: 1 }}>
-        <View style={{ gap: 8 }}>
-          <Each of={lookup.slots()} key="index">
-            {(slot) => <ResultCard slot={slot()} compact />}
-          </Each>
-        </View>
-      </Scroll>
+        <Text
+          desktop={{ windowControl: "close" }}
+          style={{ color: token("muted"), fontSize: 14, paddingHorizontal: 6 }}
+        >
+          ✕
+        </Text>
+      </TitleBar>
+      <View style={{ padding: 12, gap: 8, flex: 1 }}>
+        <Text style={{ color: token("muted"), fontSize: 12, numberOfLines: 2 }}>{props.text}</Text>
+        {props.context && (props.context.app || props.context.context) ? (
+          <Text style={{ color: token("muted"), fontSize: 11, numberOfLines: 1 }}>
+            来源：{[props.context.app, props.context.context].filter(Boolean).join(" · ")}
+          </Text>
+        ) : null}
+        <Scroll style={{ flex: 1 }}>
+          <View style={{ gap: 8 }}>
+            <Each of={lookup.slots()} key="index">
+              {(slot) => <ResultCard slot={slot()} compact />}
+            </Each>
+          </View>
+        </Scroll>
+      </View>
+      {/* resize 热区（叠加在最上层，问题②） */}
+      {edge("top")}
+      {edge("bottom")}
+      {edge("left")}
+      {edge("right")}
+      {edge("topLeft")}
+      {edge("topRight")}
+      {edge("bottomLeft")}
+      {edge("bottomRight")}
     </View>
   );
 }
