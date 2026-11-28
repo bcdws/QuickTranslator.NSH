@@ -33,7 +33,8 @@ import {
   type Star,
 } from "../store/library";
 import { MASTERY_LABEL, type Mastery } from "../lemma";
-import { lookupInMain } from "../store/nav";
+import { lookupInMain, openDetail } from "../store/nav";
+import { exportStars, revealInExplorer, type ExportFormat } from "../export";
 
 type MasteryFilter = "all" | Mastery | "frequent";
 type TypeFilter = "all" | "word" | "sentence";
@@ -52,7 +53,7 @@ interface RowAction {
   run: () => void;
 }
 
-export function StarsPage(props: { onOpenDetail?: (word: string) => void }) {
+export function StarsPage() {
   const filter = signal<MasteryFilter>("all");
   const typeFilter = signal<TypeFilter>("all");
   const query = signal("");
@@ -126,7 +127,7 @@ export function StarsPage(props: { onOpenDetail?: (word: string) => void }) {
     }
     anchor = k;
     selected.set(new Set([k]));
-    if (e.clickCount >= 2 || e.clickCount === 0) props.onOpenDetail?.(star.word);
+    if (e.clickCount >= 2 || e.clickCount === 0) openDetail(star.word);
   }
 
   // ---------- 操作 ----------
@@ -145,7 +146,7 @@ export function StarsPage(props: { onOpenDetail?: (word: string) => void }) {
     const mastered = masteryOfStar(star) === "mastered" && star.mastered;
     return [
       { label: "查询", icon: "search", run: () => lookupInMain(star.word) },
-      { label: "详情", icon: "bookOpen", run: () => props.onOpenDetail?.(star.word) },
+      { label: "详情", icon: "bookOpen", run: () => openDetail(star.word) },
       { label: "发音", icon: "volume", run: () => playWord(star.word) },
       mastered
         ? { label: "取消已掌握", icon: "rotateCcw", run: () => setMastered([star.word], false) }
@@ -181,6 +182,27 @@ export function StarsPage(props: { onOpenDetail?: (word: string) => void }) {
   ];
 
   const selectedWords = () => rows().filter((s) => isSelected(s.word)).map((s) => s.word);
+
+  function doExport(format: ExportFormat, only?: string[]) {
+    const keys = only ? new Set(only.map(keyOf)) : null;
+    const list = keys ? rows().filter((s) => keys.has(keyOf(s.word))) : rows();
+    if (!list.length) return;
+    exportStars(list, format)
+      .then((path) =>
+        toaster.show(
+          { icon: "download", text: `已导出 ${list.length} 个词条`, action: { label: "打开位置", onPress: () => revealInExplorer(path) } },
+          { timeout: 6000 }
+        )
+      )
+      .catch((e: unknown) => toaster.show({ icon: "circleAlert", tone: "destructive", text: `导出失败：${String((e as Error)?.message ?? e)}` }));
+  }
+
+  const exportMenu = (only?: () => string[]) => (
+    <Menu align="end" trigger={<Button size="sm" variant="ghost" icon="download" label="导出" disabled={!rows().length} />}>
+      <MenuItem label="导出为 CSV（Excel）" onSelect={() => doExport("csv", only?.())} />
+      <MenuItem label="导出为 TXT" onSelect={() => doExport("txt", only?.())} />
+    </Menu>
+  );
 
   return (
     <View class="flex-1">
@@ -348,14 +370,18 @@ export function StarsPage(props: { onOpenDetail?: (word: string) => void }) {
         <If
           when={selected().size >= 2}
           else={
-            <Text class="flex-1 text-xs text-muted-foreground">
-              {filter() === "frequent" ? `${frequent().length} 个常查词` : `共 ${rows().length} 条`}
-            </Text>
+            <>
+              <Text class="flex-1 text-xs text-muted-foreground">
+                {filter() === "frequent" ? `${frequent().length} 个常查词` : `共 ${rows().length} 条`}
+              </Text>
+              {filter() !== "frequent" ? exportMenu() : null}
+            </>
           }
         >
           <Text class="flex-1 text-xs text-foreground">已选 {selected().size} 项</Text>
           <Button size="sm" variant="ghost" icon="circleCheck" label="标为已掌握" onPress={() => setMastered(selectedWords(), true)} />
           <Button size="sm" variant="ghost" icon="rotateCcw" label="取消已掌握" onPress={() => setMastered(selectedWords(), false)} />
+          {exportMenu(selectedWords)}
           <Button size="sm" variant="ghost" icon="trash" label="删除" onPress={() => remove(selectedWords())} />
           <IconButton size="sm" icon="x" tone="muted" label="取消选择（Esc）" onPress={clearSelection} />
         </If>

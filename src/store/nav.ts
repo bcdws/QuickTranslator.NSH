@@ -18,3 +18,13 @@ export function lookupInMain(text: string) {
   pendingLookup.set({ text, seq: ++seq });
 }
 export const pendingMainLookup = () => pendingLookup();
+
+// ---------- 收藏详情窗口 ----------
+const detail = signal<string | null>(null);
+export const detailWord = () => detail();
+export function openDetail(word: string) {
+  detail.set(word);
+}
+export function closeDetail() {
+  detail.set(null);
+}

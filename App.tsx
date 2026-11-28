@@ -3,7 +3,8 @@
 import { mount, signal, Clipboard } from "nsh";
 import { Window, Application, Tray, GlobalShortcut } from "nsh/desktop";
 import { MainWindow } from "./src/pages/MainWindow";
-import { mainTab } from "./src/store/nav";
+import { closeDetail, detailWord, mainTab } from "./src/store/nav";
+import { StarDetailPage } from "./src/pages/StarDetailPage";
 import { PopupPage, POPUP_ID } from "./src/pages/PopupPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
 import { loadSettings } from "./src/settings";
@@ -100,6 +101,20 @@ function AppRoot() {
         minSize={{ width: 520, height: 420 }}
       >
         <SettingsPage />
+      </Window>
+      <Window
+        id="star-detail"
+        title="收藏详情"
+        kind="dialog"
+        open={detailWord() !== null}
+        onOpenChange={(e) => {
+          if (!e.open) closeDetail();
+        }}
+        closeOnEscape
+        defaultSize={{ width: 480, height: 600 }}
+        minSize={{ width: 380, height: 360 }}
+      >
+        <StarDetailPage />
       </Window>
     </>
   );
