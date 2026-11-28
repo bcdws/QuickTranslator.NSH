@@ -34,6 +34,27 @@ const POS_ALIASES: Record<string, string> = {
   "短语": "phr",
 };
 
+const POS_LABELS: Record<string, string> = {
+  n: "名词",
+  v: "动词",
+  adj: "形容词",
+  adv: "副词",
+  prep: "介词",
+  conj: "连词",
+  pron: "代词",
+  num: "数词",
+  int: "感叹词",
+  aux: "助动词",
+  phr: "短语",
+};
+
+/** 词性展示：n.(名词) → 「n 名词」；未知词性去掉括号里的中文后原样显示 */
+export function posLabel(label: string): string {
+  const key = posKey(label);
+  const cn = POS_LABELS[key];
+  return cn ? `${key} ${cn}` : label.trim();
+}
+
 /** 把 n.(名词)/noun/N. 之类归一成 n；未知词性保留首段小写字母 */
 export function posKey(label: string): string {
   const t = label.trim().toLowerCase();

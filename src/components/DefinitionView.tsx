@@ -8,7 +8,7 @@ import type { Slot } from "../lookup";
 import { providerLabel, type ProviderId } from "../providers";
 import { errorText, type TextScale } from "./ResultCard";
 import { settings } from "../settings";
-import { mergeSenses, parseAiSenses } from "../senses";
+import { mergeSenses, parseAiSenses, posLabel } from "../senses";
 
 const FONT: Record<TextScale, number> = { sm: 12, md: 13, lg: 15, xl: 17 };
 const lineOf = (px: number) => Math.round(px * 1.5);
@@ -216,7 +216,7 @@ export function PrimarySections(props: {
   const senses = (text: string) =>
     text
       .split("；")
-      .map((x) => x.trim())
+      .map((x) => x.replace(/s+/g, " ").trim())
       .filter(Boolean);
   /** 每个词性：普通源最多 4 条、AI 最多 3 条，合计最多 7 条，避免刷屏 */
   const MAX_BASE_PER_GROUP = 4;
@@ -278,7 +278,7 @@ export function PrimarySections(props: {
                   <View class="gap-1">
                     <View class="flex-row items-baseline gap-1.5">
                       <If when={!!g().pos}>
-                        <Text class="text-xs font-medium text-muted-foreground">{g().pos}</Text>
+                        <Text class="text-xs font-medium text-muted-foreground">{posLabel(g().pos)}</Text>
                       </If>
                       <Text class="text-[10px] text-muted-foreground">{g().senses.length} 条</Text>
                     </View>

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { mergeSenses, parseAiSenses, posKey } from "./senses";
+import { mergeSenses, parseAiSenses, posKey, posLabel } from "./senses";
 
 test("AI 义项解析：词性行分组，其他行作为备注", () => {
   const r = parseAiSenses("n. 上下文；语境\nn. 背景；环境\n本句：这里指语言环境\n- v. 记录（动词用法）");
@@ -18,6 +18,13 @@ test("结构化管道行：一行一条，不按分号再拆，本句行进备�
     { pos: "n", senses: ["语境"] },
   ]);
   expect(r.notes).toEqual(["本句|这里指语言环境"]);
+});
+
+test("词性标签带中文：n 名词 / v 动词 / adj 形容词", () => {
+  expect(posLabel("n.(名词)")).toBe("n 名词");
+  expect(posLabel("v.")).toBe("v 动词");
+  expect(posLabel("adj")).toBe("adj 形容词");
+  expect(posLabel("xyz")).toBe("xyz");
 });
 
 test("词性归一：名词/noun/N. 视为同一类", () => {
