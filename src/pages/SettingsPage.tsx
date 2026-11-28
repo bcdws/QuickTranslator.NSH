@@ -718,7 +718,7 @@ export function SettingsPage() {
             <AboutSection />
           </If>
           <If when={saveError()}>
-            <Text class="text-xs text-destructive">保存失败：{saveError()}</Text>
+            <Text class="text-xs text-destructive">{saveError()}</Text>
           </If>
         </View>
       </Scroll>
