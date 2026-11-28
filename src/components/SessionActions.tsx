@@ -88,11 +88,11 @@ export function PronounceButton(props: { session: LookupSession; size?: "sm" | "
 }
 
 /** 原形徽标 + 「第 N 次查询」/「已查 N 次，收藏？」 */
-export function SessionInfo(props: { session: LookupSession }) {
+export function SessionInfo(props: { session: LookupSession; showLemma?: boolean }) {
   const label = createMotion();
   return (
     <View class="flex-row items-center gap-1.5">
-      <If when={props.session.lemmaLabel()}>
+      <If when={props.showLemma !== false && !!props.session.lemmaLabel()}>
         <Badge label={`原形 ${props.session.lemmaLabel()}`} tone="primary" />
       </If>
       <If
