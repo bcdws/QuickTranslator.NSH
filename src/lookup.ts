@@ -1,5 +1,6 @@
 // 查询编排：并发跑所有启用的翻译源，每个源一个 slot（loading/ok/error）。
 // 主窗口和划词弹窗各自 createLookup() 一个实例；signal 在同一引擎内全局响应。
+// API 依据 .nsh/types/nsh/index.d.ts:641：signal(value) 返回 Signal<T>（.set/.update）。
 import { signal } from "nsh";
 import { providers, type ProviderId, type ProviderResult } from "./providers";
 
@@ -16,25 +17,27 @@ export interface Lookup {
 }
 
 export function createLookup(initialText?: string): Lookup {
-  const [slots, setSlots] = signal<Slot[]>([]);
+  const slots = signal<Slot[]>([]);
 
   function run(text: string) {
     const trimmed = text.trim();
     if (!trimmed) return;
-    setSlots(providers.map((p) => ({ id: p.id, status: "loading" as const })));
+    slots.set(providers.map((p) => ({ id: p.id, status: "loading" as const })));
     for (const p of providers) {
       p.run(trimmed)
         .then((value) =>
-          setSlots((rs) => rs.map((r) => (r.id === p.id ? { ...r, status: "ok", value } : r)))
+          slots.update((rs) => rs.map((r) => (r.id === p.id ? { ...r, status: "ok" as const, value } : r)))
         )
-        .catch((e: any) =>
-          setSlots((rs) =>
-            rs.map((r) => (r.id === p.id ? { ...r, status: "error", error: String(e?.message ?? e) } : r))
+        .catch((e: unknown) =>
+          slots.update((rs) =>
+            rs.map((r) =>
+              r.id === p.id ? { ...r, status: "error" as const, error: String((e as Error)?.message ?? e) } : r
+            )
           )
         );
     }
   }
 
   if (initialText) run(initialText);
-  return { slots, run };
+  return { slots: () => slots(), run };
 }
