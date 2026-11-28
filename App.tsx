@@ -151,7 +151,10 @@ function AppRoot() {
 
 // 启动时加载持久化设置（${dataDir}/settings.json），完成后再挂载（AI 源读 settings()）；
 // helper 回调注入 + 设置变更自动重启鼠标钩子进程。
-setHelperCallbacks({ onCaptured: () => openQuickLookup() });
+setHelperCallbacks({
+  onCaptured: () => openQuickLookup(),
+  onStatus: (line) => console.log(line), // dev 会话日志可见（nsh run 终端）
+});
 loadSettings()
   .finally(() => {
     watchHelperSettings();
