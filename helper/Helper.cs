@@ -38,7 +38,10 @@ namespace QuickTranslator.Helper
         private const int WM_MBUTTONDOWN = 0x0207, WM_MBUTTONUP = 0x0208;
         private const int WM_XBUTTONDOWN = 0x020B, WM_XBUTTONUP = 0x020C;
         private const int XBUTTON1 = 0x0001, XBUTTON2 = 0x0002;
-        private const int MOUSE_DATA_OFFSET = 12; // MSLLHOOKSTRUCT.mouseData 在 lParam 结构中的偏移（pt 8 字节 + padding）
+        // MSLLHOOKSTRUCT 布局：POINT pt(8) + DWORD mouseData(4) + DWORD flags(4) + DWORD time(4) + ULONG_PTR extraInfo(8)
+        // mouseData 在偏移 8（32 位下 POINT 8 字节无 padding；64 位下同）。
+        // 旧值 12 是错的——那里是 flags 字段，导致侧键识别永假（修复「所有键位都触发」排查中发现）。
+        private const int MOUSE_DATA_OFFSET = 8;
         private const int INPUT_MOUSE = 0;
 
         [StructLayout(LayoutKind.Sequential)]
@@ -207,6 +210,15 @@ namespace QuickTranslator.Helper
             return info;
         }
 
+        // ---------- 系统级单实例互斥 ----------
+        // 设置保存会重启 helper：旧进程退出的钩子拆卸与文件锁释放有延迟，新进程可能先起钩子。
+        // 双 helper = 双低级鼠标钩子 = 多键位触发（用户反馈 bug 1 的根因之一）。
+        // 互斥体让后起者立即退出，从根上保证任意时刻至多一个钩子。
+        private const string MutexName = @"Local\QuickTranslator.Helper.SingleInstance";
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern Microsoft.Win32.SafeHandles.SafeWaitHandle CreateMutex(IntPtr lpMutexAttributes, bool bInitialOwner, string lpName);
+
         // ---------- 长按状态机（对齐旧版 Bootstrapper.cs:280-380） ----------
         private static IntPtr _hookId = IntPtr.Zero;
         private static readonly object PressLock = new object();
@@ -367,6 +379,15 @@ namespace QuickTranslator.Helper
 
         private static int Main(string[] args)
         {
+            // 单实例互斥：后起者立即退出（避免双钩子；见 MutexName 注释）
+            bool isNew;
+            var mutex = new Mutex(true, MutexName, out isNew);
+            if (!isNew)
+            {
+                return 0; // 已有实例在跑：静默退出，新配置由旧实例自己重启时接管
+            }
+            GC.KeepAlive(mutex);
+
             // 解析参数：--button middle --delay 250
             for (int i = 0; i + 1 < args.Length; i += 2)
             {

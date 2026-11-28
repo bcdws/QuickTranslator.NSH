@@ -6,8 +6,14 @@
 //   spawn("cmd.exe", ["/c", "helper.exe", ...])        → execute 白名单 ["cmd.exe"]（裸名走宿主 PATH）；
 //                                                          cwd 默认 = dataDir（免授权），cmd 相对路径解析
 // stdout 行协议：{"event":"captured"} → 触发划词弹窗；stdin 收 "quit" 行退出。
-import { spawn, type ChildProcess } from "process";
-import { writeFile } from "fs/promises";
+//
+// 单实例保证（修复「所有键位都能唤起」）：
+//   - helper.exe 内部有系统互斥体（Local\QuickTranslator.Helper.SingleInstance），后起者立即退出；
+//   - TS 侧：写盘前先比对现有文件内容（相同则跳过，避免撞旧进程的文件锁 os error 32）；
+//   - 启动串行化：上一次启动流程（含写盘）完成前不再并发起第二个；
+//   - 启动失败兜底：taskkill 清掉一切残留 helper.exe 后重试一次（旧进程钩子是错键位的根源）。
+import { spawn, run, type ChildProcess } from "process";
+import { writeFile, readFile } from "fs/promises";
 import { effect } from "nsh";
 import { settings, type MouseButtonName } from "./settings";
 import helperUrl from "../helper/helper.exe?url";
@@ -22,6 +28,7 @@ const BUTTON_NAMES: Record<MouseButtonName, string> = {
 
 let current: ChildProcess | null = null;
 let startSeq = 0; // 防旧进程的迟到 stdout 误触发
+let startChain: Promise<void> = Promise.resolve(); // 启动串行化：同一时刻只有一次（停止→写盘→起进程）
 let onCaptured: ((info: CapturedInfo) => void) | null = null;
 let onStatus: ((line: string) => void) | null = null;
 
@@ -62,12 +69,47 @@ function stopHelper() {
   }
 }
 
+/** 写盘 helper.exe：内容一致时跳过（避免与旧进程的文件锁冲突 os error 32） */
 async function ensureHelperBinary(): Promise<void> {
   // asset:/ 的 fetch 不查 network 白名单（access.rs allows_http 对 asset: 恒真）。
   const res = await fetch(helperUrl);
   if (!res.ok) throw new Error(`fetch helper asset failed: ${res.status}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
-  await writeFile("helper.exe", bytes); // 相对路径 → dataDir（nsh fs 语义：相对 = ${dataDir} 下）
+
+  try {
+    const existing = await readFile("helper.exe"); // 相对路径 → dataDir
+    if (existing.length === bytes.length) {
+      let same = true;
+      for (let i = 0; i < bytes.length; i++) {
+        if (existing[i] !== bytes[i]) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return; // 二进制没变（helper 版本未升级）：不碰文件，旧进程锁也无所谓
+    }
+  } catch {
+    /* 文件不存在或读失败：走写盘 */
+  }
+
+  try {
+    await writeFile("helper.exe", bytes); // 相对路径 → dataDir（nsh fs 语义：相对 = ${dataDir} 下）
+  } catch (e) {
+    // 写失败几乎总是旧 helper.exe 还没退干净（文件锁）。清残留后重试一次。
+    onStatus?.(`[helper] 写入失败（${String((e as Error)?.message ?? e)}），清理残留进程后重试`);
+    await killStrayHelpers();
+    await new Promise((r) => setTimeout(r, 400)); // 给 OS 释放句柄一点时间
+    await writeFile("helper.exe", bytes);
+  }
+}
+
+/** 兜底：taskkill 强杀所有 helper.exe（execute 白名单 cmd.exe；正常路径不会走到这） */
+async function killStrayHelpers(): Promise<void> {
+  try {
+    await run("cmd.exe", ["/c", "taskkill", "/IM", "helper.exe", "/F"], { timeoutMs: 8000 });
+  } catch {
+    /* 没有 helper 在跑（taskkill 退出码非 0）或超时：忽略 */
+  }
 }
 
 function startHelper() {
@@ -77,8 +119,12 @@ function startHelper() {
   const button = BUTTON_NAMES[s.mouseButton] ?? "middle";
   const delay = String(Math.max(100, Math.min(2000, s.longPressDelay)));
 
-  ensureHelperBinary()
-    .then(() => {
+  // 串行化：等上一轮启动链（可能还在写盘）完成后再起。设置连续变化时每次都排队，
+  // seq 过期的会自行短路。
+  startChain = startChain
+    .catch(() => {})
+    .then(async () => {
+      await ensureHelperBinary();
       if (seq !== startSeq) return; // 期间设置又变了：让最新的一次接管
       const child = spawn("cmd.exe", ["/c", "helper.exe", "--button", button, "--delay", delay], {
         lines: true,
@@ -112,7 +158,7 @@ function startHelper() {
       onStatus?.(`[helper] started (button=${button}, delay=${delay}ms)`);
     })
     .catch((e: unknown) => {
-      onStatus?.(`[helper] 启动失败：${String((e as Error)?.message ?? e)}`);
+      if (seq === startSeq) onStatus?.(`[helper] 启动失败：${String((e as Error)?.message ?? e)}`);
     });
 }
 
