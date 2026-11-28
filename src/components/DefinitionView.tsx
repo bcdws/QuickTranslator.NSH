@@ -200,7 +200,6 @@ export function PrimarySections(props: {
   primary: Slot | null;
   ai: Slot | null;
   slots: Slot[];
-  showExamples: boolean;
   scale?: TextScale;
 }) {
   const px = FONT[props.scale ?? "md"];
@@ -278,7 +277,7 @@ export function PrimarySections(props: {
                 <Text class="text-xs text-muted-foreground">还有 {moreLines()} 条释义</Text>
               </If>
             </View>
-            <If when={props.showExamples && examples().length}>
+            <If when={examples().length}>
               <View class="mt-2 gap-1">
                 <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 16 }}>
                   例句
