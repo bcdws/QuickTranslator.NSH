@@ -72,6 +72,59 @@ export function TextField(props: TextFieldProps) {
   );
 }
 
+/** 无边框的内联多行输入（弹框标题栏的原文）：高度随内容，超过 maxLines 后内部滚动。 */
+export function InlineTextArea(props: {
+  value: string;
+  onChange: (value: string) => void;
+  /** 给定时 Enter 提交（Shift+Enter 换行由平台决定），不插入换行 */
+  onSubmit?: (text: string) => void;
+  onSelectionChange?: (start: number, end: number) => void;
+  onBlur?: () => void;
+  placeholder?: string;
+  minLines?: number;
+  maxLines?: number;
+  /** 内容超过这个行数时通过 onOverflowChange 报告（标题栏据此显示展开按钮） */
+  collapsedLines?: number;
+  onOverflowChange?: (overflow: boolean) => void;
+  fontSize?: number;
+  lineHeight?: number;
+  testID?: string;
+  accessibilityLabel?: string;
+}) {
+  const contentHeight = signal(0);
+  const line = props.lineHeight ?? 25;
+  const maxLines = () => props.maxLines ?? 2;
+  const height = () => Math.min(maxLines() * line, Math.max((props.minLines ?? 1) * line, contentHeight()));
+  const overflow = () => contentHeight() > (props.collapsedLines ?? maxLines()) * line + 1;
+  return (
+    <Input
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel ?? props.placeholder}
+      value={props.value}
+      onChange={(e) => props.onChange(e.value)}
+      onContentSizeChange={(e) => {
+        contentHeight.set(e.size.height);
+        props.onOverflowChange?.(overflow());
+      }}
+      onSubmit={(e) => props.onSubmit?.(e.text)}
+      submitBehavior={props.onSubmit ? "submit" : "newline"}
+      onSelectionChange={(e) => props.onSelectionChange?.(e.start, e.end)}
+      onBlur={() => props.onBlur?.()}
+      scrollbar={contentHeight() > maxLines() * line}
+      placeholder={props.placeholder}
+      multiline
+      autoCorrect={false}
+      class="w-full text-foreground placeholder:text-muted-foreground"
+      style={{
+        height: height(),
+        fontSize: props.fontSize ?? 18,
+        lineHeight: line,
+        textAlignVertical: "top",
+      }}
+    />
+  );
+}
+
 export interface TextAreaProps {
   value: string;
   onChange: (value: string) => void;

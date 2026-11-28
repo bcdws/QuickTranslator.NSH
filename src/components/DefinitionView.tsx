@@ -1,0 +1,191 @@
+// 弹框正文（旧版 Views/Definition.xaml + Controls/Block.xaml）：
+// 按原版顺序一节接一节：GPT → 释义 → 例句 → 有道翻译 → 百度翻译（额外的免费源排在后面）。
+// 每节标题左边 2px 强调色竖条、13px 半粗小标题；内容字号跟随「弹框字号」档位（12/13/15/17），
+// 来源之间不再各占一张玻璃卡，也没有每源复制按钮——复制统一在标题栏。
+import { Text, View, type JSX } from "nsh";
+import { Icon } from "../ui";
+import type { Slot } from "../lookup";
+import type { ProviderId } from "../providers";
+import { errorText, type TextScale } from "./ResultCard";
+
+const FONT: Record<TextScale, number> = { sm: 12, md: 13, lg: 15, xl: 17 };
+const lineOf = (px: number) => Math.round(px * 1.5);
+
+/** 一节：竖条 + 标题（加载时右侧省略号）+ 内容 */
+function Section(props: { title: string; loading?: boolean; testID?: string; children?: JSX.Element | JSX.Element[] }) {
+  return (
+    <View testID={props.testID} class="pb-2.5">
+      <View class="flex-row items-center gap-1.5">
+        <View class="w-0.5 self-stretch rounded-full bg-warning" />
+        <Text class="font-semibold text-muted-foreground" style={{ fontSize: 13, lineHeight: 18, paddingTop: 2, paddingBottom: 2 }}>
+          {props.title}
+        </Text>
+        <If when={props.loading}>
+          <View class="animate-pulse motion-reduce:animate-none">
+            <Icon name="ellipsis" size="sm" tone="muted" />
+          </View>
+        </If>
+      </View>
+      <If when={props.children}>
+        <View style={{ marginTop: 5 }} selectable>
+          {props.children}
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function hiddenError(slot?: Slot): boolean {
+  return slot?.status === "error" && /not-a-word|not-configured/.test(slot.error ?? "");
+}
+
+function valueLines(slot?: Slot): { pos?: string; text: string }[] {
+  return slot?.status === "ok" ? (slot.value?.lines ?? []) : [];
+}
+
+function textOf(slot?: Slot): string {
+  return valueLines(slot)
+    .map((l) => (l.pos ? `${l.pos} ${l.text}` : l.text))
+    .join("\n");
+}
+
+function hasContent(slot: Slot): boolean {
+  if (slot.status === "loading") return true;
+  if (slot.status !== "ok") return false;
+  return !!(slot.value?.lines?.length || slot.value?.examples?.length);
+}
+
+export function DefinitionView(props: { slots: Slot[]; scale?: TextScale }) {
+  const px = FONT[props.scale ?? "md"];
+  const body = () => ({ fontSize: px, lineHeight: lineOf(px) });
+  const byId = (id: ProviderId) => props.slots.find((s) => s.id === id);
+  /** 源存在、且不是「不是单词 / 未配置」这类不适用错误 */
+  const usable = (id: ProviderId) => {
+    const s = byId(id);
+    return s && !hiddenError(s) ? s : undefined;
+  };
+  const visible = (id: ProviderId) => {
+    const s = usable(id);
+    return !!s && hasContent(s);
+  };
+  const dictcn = usable("dictcn");
+  const meanings = dictcn?.status === "ok" ? (dictcn.value?.lines ?? []) : [];
+  const examples = dictcn?.status === "ok" ? (dictcn.value?.examples ?? []) : [];
+  const ai = usable("ai");
+  const aiText = () =>
+    ai?.status === "loading" ? (ai.partial ?? "") : ai?.status === "ok" ? textOf(ai) : "";
+
+  const anyShown = () =>
+    !!ai ||
+    meanings.length > 0 ||
+    examples.length > 0 ||
+    visible("youdao") ||
+    visible("baidu") ||
+    visible("mymemory") ||
+    visible("dictionary");
+
+  return (
+    <View>
+      {/* GPT：始终显示（未配置时不占位） */}
+      <If when={ai}>
+        <Section title="GPT" testID="section-gpt" loading={ai?.status === "loading" && !aiText()}>
+          <If when={aiText()}>
+            <Text class="text-foreground" style={body()}>
+              {aiText()}
+            </Text>
+          </If>
+          <If when={ai?.status === "error" && !hiddenError(ai)}>
+            <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
+              {errorText(ai?.error)}
+            </Text>
+          </If>
+        </Section>
+      </If>
+
+      {/* 释义 / 例句：原版只在有内容时占位 */}
+      <If when={meanings.length}>
+        <Section title="释义" testID="section-meaning">
+          <View class="gap-0.5">
+            <Each of={meanings} key={(l) => `${l.pos ?? ""}|${l.text}`}>
+              {(line) => (
+                <Text class="text-foreground" style={body()}>
+                  <If when={line().pos}>
+                    <Text class="text-muted-foreground">{line().pos} </Text>
+                  </If>
+                  {line().text}
+                </Text>
+              )}
+            </Each>
+          </View>
+        </Section>
+      </If>
+
+      <If when={examples.length}>
+        <Section title="例句" testID="section-examples">
+          <View class="gap-1.5">
+            <Each of={examples} key={(ex) => ex.en}>
+              {(ex) => (
+                <View class="gap-0.5">
+                  <Text class="text-foreground" style={body()}>
+                    {ex().en}
+                  </Text>
+                  <Each of={ex().zh}>
+                    {(z) => (
+                      <Text class="text-muted-foreground" style={body()}>
+                        {z()}
+                      </Text>
+                    )}
+                  </Each>
+                </View>
+              )}
+            </Each>
+          </View>
+        </Section>
+      </If>
+
+      {/* 有道 / 百度 / 其余免费源：有内容或加载中时显示 */}
+      <If when={visible("youdao")}>
+        <Section title="有道翻译" testID="section-youdao" loading={byId("youdao")?.status === "loading" && !textOf(byId("youdao"))}>
+          <Text class="text-foreground" style={body()}>
+            {textOf(byId("youdao"))}
+          </Text>
+        </Section>
+      </If>
+
+      <If when={visible("baidu")}>
+        <Section title="百度翻译" testID="section-baidu" loading={byId("baidu")?.status === "loading" && !textOf(byId("baidu"))}>
+          <Text class="text-foreground" style={body()}>
+            {textOf(byId("baidu"))}
+          </Text>
+        </Section>
+      </If>
+
+      <If when={visible("mymemory")}>
+        <Section title="翻译" testID="section-mymemory" loading={byId("mymemory")?.status === "loading" && !textOf(byId("mymemory"))}>
+          <Text class="text-foreground" style={body()}>
+            {textOf(byId("mymemory"))}
+          </Text>
+        </Section>
+      </If>
+
+      <If when={visible("dictionary")}>
+        <Section title="英文释义" testID="section-dictionary" loading={byId("dictionary")?.status === "loading" && !textOf(byId("dictionary"))}>
+          <Text class="text-foreground" style={body()}>
+            {textOf(byId("dictionary"))}
+          </Text>
+        </Section>
+      </If>
+
+      <If when={!anyShown()}>
+        <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 20 }}>
+          没有查到结果
+        </Text>
+      </If>
+    </View>
+  );
+}
+
+/** 供测试/页面复用的字号映射（与弹框字号档位一致） */
+export function bodyFontSize(scale: TextScale): number {
+  return FONT[scale];
+}

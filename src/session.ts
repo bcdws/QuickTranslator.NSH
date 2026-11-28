@@ -25,6 +25,8 @@ export interface LookupSession {
   run: (text: string, context?: CaptureContext | null) => void;
   /** 取消进行中的查询（弹框/主窗口关闭时），迟到的流式增量不再写回 */
   cancel: () => void;
+  /** 音标（结果源给的，通常是 dict.cn） */
+  phonetic: () => string | null;
   /** 播放发音：有道音源，失败时退回结果源给的音频地址 */
   pronounce: () => Promise<boolean>;
   toggleStar: () => Promise<void>;
@@ -114,6 +116,7 @@ export function createLookupSession(): LookupSession {
       return l && l !== query() ? l : null;
     },
     count: () => count(),
+    phonetic: () => bestPhonetic(lookup.slots()),
     starred: () => isStarred(word()),
     suggestStar: () => count() >= FREQUENT_LOOKUP_COUNT && !isStarred(word()),
     starring: () => starring(),
@@ -126,7 +129,8 @@ export function createLookupSession(): LookupSession {
     toggleStar,
     copyText: () => {
       const phonetic = bestPhonetic(lookup.slots());
-      return [query(), phonetic, bestExplain(lookup.slots())].filter(Boolean).join("\n");
+      // 旧版：第一行「原文 [音标]」，空行后接释义
+      return [`${query()}${phonetic ? ` [${phonetic}]` : ""}`, bestExplain(lookup.slots())].filter(Boolean).join("\n\n");
     },
   };
 }
