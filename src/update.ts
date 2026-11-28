@@ -6,6 +6,7 @@
 import { signal, untracked, Storage } from "nsh";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, type AppUpdate } from "nsh/updater";
 import { settings } from "./settings";
+import { present } from "./store/nav";
 
 export type UpdateState =
   | { phase: "idle" }
@@ -24,6 +25,11 @@ export const updateProgress = () => progress();
 
 export const updateState = () => state();
 export const isUpdateWindowOpen = () => windowOpen();
+function showUpdateWindow() {
+  windowOpen.set(true);
+  present("update");
+}
+
 export function setUpdateWindowOpen(open: boolean) {
   windowOpen.set(open);
   // 关掉窗口等于「稍后提醒」：还没开始下载的更新回到空闲，下次检查再提示
@@ -47,25 +53,26 @@ function message(e: unknown): string {
 }
 
 /**
- * 检查新版本。manual：用户点的「检查更新」——已是最新、失败都要告诉用户，并忽略「跳过此版本」；
- * 静默检查（启动、定时）只在有未跳过的新版本时打开窗口，开启自动更新时直接后台下载、退出时安装。
+ * 检查新版本：只有发现新版本时才打开更新窗口；已是最新或检查失败时只更新状态，由「关于」显示。
+ * manual：用户点的「检查更新」，忽略「跳过此版本」；静默检查（启动、定时）开启自动更新时直接后台下载、退出时安装。
  */
 export async function checkUpdates(manual: boolean): Promise<void> {
   if (busy()) {
-    if (manual) windowOpen.set(true);
+    // 正在下载：把进度窗口带到前面；正在检查：等它出结果
+    if (manual && untracked(state).phase === "downloading") showUpdateWindow();
     return;
   }
   const phase = untracked(state).phase;
   if (phase === "available" || phase === "ready") {
-    if (manual) windowOpen.set(true);
+    if (manual) showUpdateWindow();
     return;
   }
   state.set({ phase: "checking", manual });
   try {
     const update = await checkForUpdate({ locale: "zh-CN" });
     if (!update) {
+      // 已是最新：不弹窗，「关于」里检查更新按钮下显示结果
       state.set({ phase: "upToDate", at: Date.now() });
-      if (manual) windowOpen.set(true);
       return;
     }
     const skipped = await Storage.getItem(SKIP_KEY).catch(() => null);
@@ -78,10 +85,10 @@ export async function checkUpdates(manual: boolean): Promise<void> {
       await download(true);
       return;
     }
-    windowOpen.set(true);
+    showUpdateWindow();
   } catch (e) {
+    // 检查失败：不弹窗，「关于」里显示原因（静默检查失败时不打扰）
     state.set({ phase: "error", message: message(e) });
-    if (manual) windowOpen.set(true);
   }
 }
 
