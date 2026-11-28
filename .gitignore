@@ -8,3 +8,4 @@ helper/*.exe
 
 # 打包产物不入库
 .dist/
+.shots/
