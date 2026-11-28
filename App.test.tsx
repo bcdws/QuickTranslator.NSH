@@ -54,8 +54,8 @@ test("主窗口查询与结果渲染", async () => {
   await app.waitFor("text:翻译");
 
   // 结果渲染：dict.cn 释义与音标、dictionary 释义、mymemory 译文
-  expect(app.texts()).toContain("[n.] 测试");
+  expect(app.texts()).toContain("n. 测试");
   expect(app.texts()).toContain("/həˈloʊ/");
   expect(app.texts()).toContain("你好");
-  expect(app.texts()).toContain("[noun] an utterance of “hello”");
+  expect(app.texts()).toContain("noun an utterance of “hello”");
 });

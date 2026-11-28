@@ -1,0 +1,141 @@
+// 文本输入：TextField（单行，可带前置图标、遮罩切换）、TextArea（多行，随内容长高）、Field（标签 + 控件 + 说明 + 错误）。
+// 包裹 nsh/base 的 Input；边框、聚焦、错误态都在这里。
+import { signal, Text, View, type InputRef, type JSX } from "nsh";
+import { Input } from "nsh/base";
+import { Icon, type IconName } from "./Icon";
+import { IconButton } from "./Button";
+import { hoverTransition } from "./motion";
+
+const BOX =
+  "flex-row items-center gap-2 rounded-(--radius) border bg-card px-2.5 focus-within:border-ring";
+
+export interface TextFieldProps {
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit?: (text: string) => void;
+  onKeyPress?: (key: string) => void;
+  placeholder?: string;
+  /** 前置图标（搜索框等） */
+  icon?: IconName;
+  /** 密钥：默认遮住，右侧眼睛按钮切换 */
+  secret?: boolean;
+  /** 等宽（地址、密钥、版本号） */
+  mono?: boolean;
+  invalid?: boolean;
+  size?: "sm" | "md";
+  autoFocus?: boolean;
+  selectTextOnFocus?: boolean;
+  testID?: string;
+  accessibilityLabel?: string;
+  class?: string;
+  ref?: (r: InputRef) => void;
+  /** 尾部槽位（清除按钮等） */
+  trailing?: JSX.Element;
+}
+
+export function TextField(props: TextFieldProps) {
+  const revealed = signal(false);
+  return (
+    <View
+      class={`${BOX} ${props.size === "sm" ? "h-7" : "h-8"} ${hoverTransition} ${props.class ?? ""}`}
+      classList={{ "border-destructive": !!props.invalid, "border-input": !props.invalid }}
+    >
+      {props.icon ? <Icon name={props.icon} size="sm" tone="muted" /> : null}
+      <Input
+        ref={props.ref}
+        testID={props.testID}
+        accessibilityLabel={props.accessibilityLabel ?? props.placeholder}
+        value={props.value}
+        onChange={(e) => props.onChange(e.value)}
+        onSubmit={(e) => props.onSubmit?.(e.text)}
+        onKeyPress={(e) => props.onKeyPress?.(e.key)}
+        placeholder={props.placeholder}
+        masked={props.secret ? !revealed() : false}
+        autoFocus={props.autoFocus}
+        autoCorrect={false}
+        autoCapitalize="none"
+        submitBehavior="submit"
+        selectTextOnFocus={props.selectTextOnFocus}
+        class={`flex-1 ${props.size === "sm" ? "text-xs" : "text-sm"} text-foreground placeholder:text-muted-foreground ${props.mono ? "font-mono" : ""}`}
+      />
+      {props.trailing}
+      {props.secret ? (
+        <IconButton
+          size="sm"
+          icon={revealed() ? "eyeOff" : "eye"}
+          tone="muted"
+          label={revealed() ? "遮住" : "显示"}
+          onPress={() => revealed.update((v) => !v)}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+export interface TextAreaProps {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  minLines?: number;
+  maxLines?: number;
+  mono?: boolean;
+  invalid?: boolean;
+  testID?: string;
+  accessibilityLabel?: string;
+}
+
+const LINE = 20; // text-sm 的行高（pt）
+
+export function TextArea(props: TextAreaProps) {
+  const contentHeight = signal(0);
+  const height = () => {
+    const min = (props.minLines ?? 3) * LINE;
+    const max = (props.maxLines ?? 16) * LINE;
+    return Math.min(max, Math.max(min, contentHeight())) + 12;
+  };
+  return (
+    <View
+      class={`rounded-(--radius) border bg-card px-2.5 py-1.5 focus-within:border-ring ${hoverTransition}`}
+      classList={{ "border-destructive": !!props.invalid, "border-input": !props.invalid }}
+      style={{ height: height() }}
+    >
+      <Input
+        testID={props.testID}
+        accessibilityLabel={props.accessibilityLabel ?? props.placeholder}
+        value={props.value}
+        onChange={(e) => props.onChange(e.value)}
+        onContentSizeChange={(e) => contentHeight.set(e.size.height)}
+        placeholder={props.placeholder}
+        multiline
+        autoCorrect={false}
+        class={`flex-1 text-sm text-foreground placeholder:text-muted-foreground ${props.mono ? "font-mono" : ""}`}
+      />
+    </View>
+  );
+}
+
+/** 表单字段：标签、控件、说明、错误。label/控件间距小于字段之间的间距。 */
+export function Field(props: {
+  label: string;
+  description?: string;
+  error?: string;
+  /** 标签右侧的附加操作（「恢复默认」等） */
+  action?: JSX.Element;
+  children?: JSX.Element;
+}) {
+  return (
+    <View class="gap-1.5">
+      <View class="flex-row items-center justify-between gap-2">
+        <Text class="text-xs font-medium text-foreground">{props.label}</Text>
+        {props.action}
+      </View>
+      {props.children}
+      <If when={props.error}>
+        <Text class="text-xs text-destructive">{props.error}</Text>
+      </If>
+      <If when={!props.error && props.description}>
+        <Text class="text-xs text-muted-foreground">{props.description}</Text>
+      </If>
+    </View>
+  );
+}

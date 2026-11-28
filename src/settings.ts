@@ -111,6 +111,24 @@ export async function loadSettings(): Promise<void> {
   }
 }
 
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+/** 最近一次落盘失败的原因（设置页在出错时提示） */
+export const saveError = signal("");
+
+/**
+ * 改设置：内存即时生效，400ms 内的连续改动合并成一次落盘（设置项本身就是反馈，不弹「已保存」）。
+ */
+export function updateSettings(fn: (s: Settings) => Settings): void {
+  settings.set(coerce(fn(settings())));
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    saveSettings(settings())
+      .then(() => saveError.set(""))
+      .catch((e: unknown) => saveError.set(String((e as Error)?.message ?? e)));
+  }, 400);
+}
+
 export async function saveSettings(next: Settings): Promise<void> {
   const path = settingsPath();
   if (!path) throw new Error("no-data-dir");
