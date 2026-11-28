@@ -13,11 +13,12 @@ const BUTTON_OPTIONS: { value: MouseButtonName; label: string }[] = [
   { value: "x2", label: "侧键 2" },
 ];
 
-type Section = "general" | "ai" | "about";
+type Section = "general" | "ai" | "baidu" | "about";
 
-const SECTIONS: { value: Section; label: string; icon: "settings" | "sparkles" | "info" }[] = [
+const SECTIONS: { value: Section; label: string; icon: "settings" | "sparkles" | "languages" | "info" }[] = [
   { value: "general", label: "常规", icon: "settings" },
   { value: "ai", label: "模型配置", icon: "sparkles" },
+  { value: "baidu", label: "百度翻译", icon: "languages" },
   { value: "about", label: "关于", icon: "info" },
 ];
 
@@ -108,6 +109,26 @@ function AiSection() {
   );
 }
 
+function BaiduSection() {
+  const baidu = () => settings().baidu;
+  const setBaidu = (patch: Partial<ReturnType<typeof baidu>>) =>
+    updateSettings((s) => ({ ...s, baidu: { ...s.baidu, ...patch } }));
+  return (
+    <View class="gap-5">
+      <SectionTitle title="百度翻译" />
+      <Text class="text-xs text-muted-foreground">
+        在百度翻译开放平台（fanyi-api.baidu.com）申请通用翻译 API 后填写。不填则不显示百度翻译结果。
+      </Text>
+      <Field label="APP ID">
+        <TextField testID="baidu-appid" mono value={baidu().appId} onChange={(v) => setBaidu({ appId: v })} placeholder="2015063000000001" />
+      </Field>
+      <Field label="密钥">
+        <TextField testID="baidu-secret" mono secret value={baidu().secretKey} onChange={(v) => setBaidu({ secretKey: v })} />
+      </Field>
+    </View>
+  );
+}
+
 function AboutSection() {
   return (
     <View class="gap-5">
@@ -147,6 +168,9 @@ export function SettingsPage() {
           </If>
           <If when={section() === "ai"}>
             <AiSection />
+          </If>
+          <If when={section() === "baidu"}>
+            <BaiduSection />
           </If>
           <If when={section() === "about"}>
             <AboutSection />

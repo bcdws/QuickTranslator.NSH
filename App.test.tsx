@@ -59,3 +59,25 @@ test("主窗口查询与结果渲染", async () => {
   expect(app.texts()).toContain("你好");
   expect(app.texts()).toContain("noun an utterance of “hello”");
 });
+
+test("填写百度 APP ID 与密钥后出现百度翻译结果", async () => {
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    network: {
+      "GET *://fanyi-api.baidu.com/api/trans/vip/translate*": {
+        status: 200,
+        body: JSON.stringify({ from: "en", to: "zh", trans_result: [{ src: "apple", dst: "苹果" }] }),
+      },
+    },
+  });
+  await app.press("id:open-settings");
+  await app.press("id:nav-baidu");
+  await app.type("id:baidu-appid", "2015063000000001");
+  await app.type("id:baidu-secret", "12345678");
+  await app.type("id:query-input", "apple");
+  await app.keyboard.press("Return");
+  await app.waitFor("text:百度翻译");
+  await app.waitFor("text:苹果");
+  const req = app.requests().find((r) => r.url.includes("fanyi-api.baidu.com"));
+  expect(req?.url).toContain("from=en&to=zh");
+});
