@@ -75,6 +75,10 @@ export function TextField(props: TextFieldProps) {
 export interface TextAreaProps {
   value: string;
   onChange: (value: string) => void;
+  /** 给定时 Enter 提交（Shift+Enter 换行由平台决定），不插入换行 */
+  onSubmit?: (text: string) => void;
+  onSelectionChange?: (start: number, end: number) => void;
+  onBlur?: () => void;
   placeholder?: string;
   minLines?: number;
   maxLines?: number;
@@ -105,6 +109,11 @@ export function TextArea(props: TextAreaProps) {
         value={props.value}
         onChange={(e) => props.onChange(e.value)}
         onContentSizeChange={(e) => contentHeight.set(e.size.height)}
+        onSubmit={(e) => props.onSubmit?.(e.text)}
+        submitBehavior={props.onSubmit ? "submit" : "newline"}
+        onSelectionChange={(e) => props.onSelectionChange?.(e.start, e.end)}
+        onBlur={() => props.onBlur?.()}
+        scrollbar={contentHeight() > (props.maxLines ?? 16) * LINE}
         placeholder={props.placeholder}
         multiline
         autoCorrect={false}
