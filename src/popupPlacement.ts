@@ -1,6 +1,7 @@
 // 划词弹框定位（旧版 DefinitionWindow）：helper 给的是鼠标物理像素坐标，窗口坐标是逻辑点。
-// 先按所在显示器的 scaleFactor 反推逻辑坐标，再以鼠标所在屏幕的中线分界：
-// 鼠标在左半屏时弹框贴中线右侧，鼠标在右半屏时贴中线左侧（不挡住正在读原文的一侧）；
+// 先按所在显示器的 scaleFactor 反推逻辑坐标，再以鼠标所在屏幕的中线判断方向：
+// 鼠标在左半屏时弹框落在鼠标右侧，鼠标在右半屏时落在鼠标左侧（不挡住正在读原文的一侧），
+// 位置都以鼠标为准再 +5px；
 // 纵向仍靠鼠标下沿展开，放不下就翻到上方，始终限制在鼠标所在屏幕的工作区内（不遮挡任务栏）。
 import { displays } from "nsh/desktop";
 
@@ -15,8 +16,8 @@ export function placeInWorkArea(lx: number, ly: number, w: number, h: number, vb
   const bottom = vb.origin.y + vb.size.height;
   const leftHalf = lx < mid;
 
-  // 鼠标在左半屏 → 弹框出现在中线右侧；鼠标在右半屏 → 出现在中线左侧
-  let x = leftHalf ? mid + MARGIN : mid - w - MARGIN;
+  // 先判断方向：鼠标在左半屏 → 出现在鼠标右侧；右半屏 → 出现在鼠标左侧；再按鼠标 ± 5px
+  let x = leftHalf ? lx + MARGIN : lx - w - MARGIN;
   let y = ly + MARGIN;
   if (y + h > bottom) y = ly - h - MARGIN;
   if (y < vb.origin.y) y = vb.origin.y + MARGIN;
