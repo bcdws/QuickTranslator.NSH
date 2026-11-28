@@ -20,7 +20,6 @@
     "network": {
       "hosts": [
         "*",
-        "api.dictionaryapi.dev",
         "api.mymemory.translated.net",
         "api.fanyi.baidu.com",
         "dict.cn",

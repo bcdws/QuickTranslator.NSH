@@ -409,7 +409,6 @@ function AiSection(props: { toast: (text: string) => void }) {
 
 const PROVIDER_INFO: Record<ProviderKey, string> = {
   dictcn: "海词词典：中文释义、音标、发音、例句",
-  dictionary: "英文词典（dictionaryapi.dev）：英文释义与发音",
   mymemory: "MyMemory 机器翻译，免费",
   youdao: "有道翻译",
   baidu: "百度翻译开放平台，需要填写 APP ID 和密钥",
