@@ -84,15 +84,16 @@ export function parseAiSenses(text: string): { groups: SenseGroup[]; notes: stri
  * - 同一词性（归一后）合并，按顺序追加
  * - 全局去重（忽略标点/大小写）
  * - 词典里没有的词性不追加（onlyExistingPos），避免词性标错
- * - 每个词性最多 maxPerGroup 条
+ * - 每个词性最多 maxPerGroup 条，其中 AI 追加最多 maxExtraPerGroup 条
  */
 export function mergeSenses(
   base: SenseGroup[],
   extra: SenseGroup[],
-  opts: { onlyExistingPos?: boolean; maxPerGroup?: number } = {}
+  opts: { onlyExistingPos?: boolean; maxPerGroup?: number; maxExtraPerGroup?: number } = {}
 ): SenseGroup[] {
   const onlyExisting = opts.onlyExistingPos ?? base.length > 0;
   const cap = opts.maxPerGroup ?? 8;
+  const extraCap = opts.maxExtraPerGroup ?? Infinity;
   const out = base.map((g) => ({ pos: g.pos, senses: [...g.senses] }));
   const seen = out.map((g) => new Set(g.senses.map(senseKey)));
   const all = new Set(seen.flatMap((s) => [...s]));
@@ -106,9 +107,11 @@ export function mergeSenses(
       index = out.length - 1;
     }
     const group = out[index];
+    const start = group.senses.length;
     for (const s of e.senses) {
       const key = senseKey(s);
       if (!key || all.has(key) || group.senses.length >= cap) continue;
+      if (group.senses.length - start >= extraCap) break;
       group.senses.push(s);
       seen[index].add(key);
       all.add(key);

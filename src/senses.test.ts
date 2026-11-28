@@ -39,6 +39,15 @@ test("合并义项：同词性追加、忽略大小写与标点去重、词典�
   expect(merged).toEqual([{ pos: "n.(名词)", senses: ["来龙去脉", "背景", "范围", "上下文", "（计算机）上下文"] }]);
 });
 
+test("每个词性：普通 4 条 + AI 3 条，最多 7 条", () => {
+  const merged = mergeSenses(
+    [{ pos: "n.(名词)", senses: ["一", "二", "三", "四"] }],
+    [{ pos: "n", senses: ["五", "六", "七", "八"] }],
+    { maxPerGroup: 7, maxExtraPerGroup: 3 }
+  );
+  expect(merged).toEqual([{ pos: "n.(名词)", senses: ["一", "二", "三", "四", "五", "六", "七"] }]);
+});
+
 test("词典为空时保留 AI 义项，并遵守每组上限", () => {
   const merged = mergeSenses([], [{ pos: "n", senses: Array.from({ length: 12 }, (_, i) => `义项${i}`) }], {
     maxPerGroup: 8,
