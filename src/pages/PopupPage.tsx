@@ -8,7 +8,7 @@ import { createMotion, effect, signal, untracked, Scroll, Text, View } from "nsh
 import { Window } from "nsh/desktop";
 import { Button, DragBar, Icon, IconButton, ResizeEdges, TextArea, motion } from "../ui";
 import { ResultList } from "../components/ResultList";
-import { CopyButton, SessionInfo, StarButton } from "../components/SessionActions";
+import { CopyButton, PronounceButton, SessionInfo, StarButton } from "../components/SessionActions";
 import { createLookupSession, starInBackground } from "../session";
 import type { CaptureContext } from "../context";
 import { settings } from "../settings";
@@ -100,6 +100,7 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
         </View>
         <StarButton session={session} />
         <CopyButton session={session} />
+        <PronounceButton session={session} />
         <IconButton
           testID="pin-button"
           size="sm"

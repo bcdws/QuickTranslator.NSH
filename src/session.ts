@@ -1,6 +1,7 @@
 // 一次查词会话（弹框与主窗口共用）：查询 + 原形 + 查询次数 + 收藏 / 复制。
 // 旧版对应：DefinitionViewModel（第 N 次查询、已查 N 次收藏？、收藏时等 AI 输出完再保存）。
 import { computed, signal } from "nsh";
+import { speak } from "./audio";
 import { bestExplain, bestPhonetic, createLookup } from "./lookup";
 import type { CaptureContext } from "./context";
 import { normalizeWord, termTypeOf, FREQUENT_LOOKUP_COUNT } from "./lemma";
@@ -24,6 +25,8 @@ export interface LookupSession {
   run: (text: string, context?: CaptureContext | null) => void;
   /** 取消进行中的查询（弹框/主窗口关闭时），迟到的流式增量不再写回 */
   cancel: () => void;
+  /** 播放发音：有道音源，失败时退回结果源给的音频地址 */
+  pronounce: () => Promise<boolean>;
   toggleStar: () => Promise<void>;
   /** 原文、音标和释义，复制用 */
   copyText: () => string;
@@ -116,6 +119,10 @@ export function createLookupSession(): LookupSession {
     starring: () => starring(),
     run,
     cancel: () => lookup.cancel(),
+    pronounce: () => {
+      const fallback = lookup.slots().find((s) => s.status === "ok" && s.value?.audioUrl)?.value?.audioUrl;
+      return speak(query() || word(), fallback);
+    },
     toggleStar,
     copyText: () => {
       const phonetic = bestPhonetic(lookup.slots());

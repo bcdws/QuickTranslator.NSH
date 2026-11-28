@@ -2,8 +2,9 @@
 // 搜索（Ctrl+F，Enter 直接查词），虚拟列表，多选（Ctrl 点选、Shift 连选、Ctrl+A、Esc），
 // 标为已掌握、删除（可撤销）。旧版对应：Views/Stars.xaml + StarsViewModel。
 // 动效：筛选下划线滑动（Tabs）；首次进入前 10 行波浪上浮；行悬停底色；删除后底部轻提示滑入。
-import { computed, createMotion, keymap, signal, untracked, List, Sound, Text, View, type PressEvent } from "nsh";
+import { computed, createMotion, keymap, signal, untracked, List, Text, View, type PressEvent } from "nsh";
 import { Menu as NativeMenu, Window } from "nsh/desktop";
+import { speak } from "../audio";
 import {
   Badge,
   Button,
@@ -40,11 +41,9 @@ import { exportStars, revealInExplorer, type ExportFormat } from "../export";
 type MasteryFilter = "all" | Mastery | "frequent";
 type TypeFilter = "all" | "word" | "sentence";
 
-/** 有道发音（美式），和旧版一致 */
+/** 有道发音（美式），和旧版一致；失败记日志 */
 export function playWord(word: string) {
-  Sound.load(`https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word)}&type=2`)
-    .then((s) => s.play())
-    .catch(() => {});
+  void speak(word);
 }
 
 interface RowAction {
