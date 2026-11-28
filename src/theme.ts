@@ -26,8 +26,8 @@ const PINK_COLORS: Record<string, string> = {
   input: "#be185d29",
   ring: "#e6336e73",
   highlight: "#c2185b",
-  success: "#248a3d",
-  warning: "#c93400",
+  success: "#5b3a48",
+  warning: "#a86e00",
   mask: "#f5d0dc",
   shadow: "#be185d24",
   scrim: "#3b1d2a40",
@@ -38,11 +38,14 @@ const PINK_COLORS: Record<string, string> = {
   segment: "#ffffff",
   on: "#e6336e",
   "on-thumb": "#ffffff",
+  "stage-learning": "#8a3a5a",
+  "stage-mastered": "#c78500",
+  star: "#f2a516",
 };
 
 const PINK: Theme = {
   cssVars: {
-    theme: { radius: "0.625rem", "radius-lg": "0.875rem", "radius-sm": "0.375rem", "radius-xl": "1.25rem" },
+    theme: { radius: "0.375rem", "radius-lg": "0.625rem", "radius-sm": "0.25rem" },
     light: PINK_COLORS,
     dark: PINK_COLORS,
   },

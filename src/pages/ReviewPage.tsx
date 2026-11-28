@@ -3,13 +3,13 @@
 // 动效：换卡时新卡上浮 16pt 淡入（slow）；显示释义时释义区上浮 4pt 淡入（base）；本轮完成图标弹一下。
 import { computed, createMotion, keymap, openUrl, signal, Scroll, Text, View, type MotionSpec } from "nsh";
 import { Window } from "nsh/desktop";
-import { Badge, Button, ButtonRow, Empty, Icon, IconButton, Kbd, SectionTitle, Separator, Surface, motion } from "../ui";
+import { Button, ButtonRow, Empty, Icon, IconButton, Kbd, ProgressBar, SectionTitle, Separator, Surface, motion } from "../ui";
+import { MasteryBadge } from "../components/Mastery";
 import { HighlightText } from "../components/HighlightText";
 import { ExamplesSection, requestExamples } from "../components/Examples";
 import { canGenerateExamples, examplesAvailable } from "../examples";
 import { dueCount, dueStars, reviewStats, submitReview, type ReviewGrade } from "../review";
-import { lookupsOf, masteryOfStar, starOf, type Star } from "../store/library";
-import { MASTERY_LABEL } from "../lemma";
+import { lookupsOf, starOf, type Star } from "../store/library";
 import { formatTime } from "../export";
 import { playWord } from "./StarsPage";
 
@@ -22,9 +22,10 @@ function sourceOf(star: Star): { context: string; app: string; title: string } {
   return { context: star.context, app: star.app, title: star.title };
 }
 
-const GRADES: { grade: ReviewGrade; label: string; key: string; variant: "default" | "primary" }[] = [
-  { grade: "forgot", label: "忘了", key: "1", variant: "default" },
-  { grade: "vague", label: "模糊", key: "2", variant: "default" },
+// 评分按钮：忘了 / 模糊 是灰色填充，记得是实心主按钮（本页唯一的主操作）
+const GRADES: { grade: ReviewGrade; label: string; key: string; variant: "secondary" | "primary" }[] = [
+  { grade: "forgot", label: "忘了", key: "1", variant: "secondary" },
+  { grade: "vague", label: "模糊", key: "2", variant: "secondary" },
   { grade: "remembered", label: "记得", key: "3", variant: "primary" },
 ];
 
@@ -99,7 +100,9 @@ export function ReviewPage() {
           else={
             <View class="flex-1 items-center justify-center gap-3 p-6">
               <View style={doneIcon.style}>
-                <Icon name="circleCheck" size="lg" tone="success" />
+                <View class="size-14 items-center justify-center rounded-(--radius-lg) bg-card shadow-sm inset-ring inset-ring-border">
+                  <Icon name="circleCheck" size="lg" tone="amber" />
+                </View>
               </View>
               <Text class="text-base font-semibold text-foreground">本轮复习完成</Text>
               <Text class="text-xs text-muted-foreground">
@@ -115,13 +118,13 @@ export function ReviewPage() {
             </View>
           }
         >
-          <View class="h-10 flex-row items-center gap-2 border-b border-border px-4">
-            <Text class="flex-1 text-xs text-muted-foreground">{progress()}</Text>
-            <If when={current()}>
-              {(s) => (
-                <Badge label={MASTERY_LABEL[masteryOfStar(s())]} tone={masteryOfStar(s()) === "learning" ? "primary" : "neutral"} />
-              )}
-            </If>
+          {/* 顶栏：本轮进度（渐变细条）+ 当前词的学习阶段 */}
+          <View class="h-11 flex-row items-center gap-3 px-4">
+            <Text class="text-xs text-muted-foreground tabular-nums">{progress()}</Text>
+            <View class="flex-1">
+              <ProgressBar size="xs" label="本轮复习进度" value={queue().length ? (index() / queue().length) * 100 : 0} />
+            </View>
+            <If when={current()}>{(s) => <MasteryBadge star={s()} />}</If>
           </View>
           <Scroll class="flex-1">
             <If when={current()}>

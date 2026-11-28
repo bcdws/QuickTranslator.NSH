@@ -96,7 +96,7 @@ export function Select(props: {
       onChange={(e) => {
         if (e.value) props.onChange(e.value);
       }}
-      class={`h-8 flex-row items-center justify-between gap-2 rounded-full bg-card/70 px-3.5 shadow-xs inset-ring inset-ring-border hover:bg-card ${FOCUS} ${hoverTransition} ${props.class ?? ""}`}
+      class={`h-8 flex-row items-center justify-between gap-2 rounded-(--radius) bg-card/70 px-3 shadow-xs inset-ring inset-ring-border hover:bg-card ${FOCUS} ${hoverTransition} ${props.class ?? ""}`}
       trigger={
         <View class="flex-1 flex-row items-center justify-between gap-2">
           <Text class="text-sm text-foreground" style={{ numberOfLines: 1 }}>
@@ -131,8 +131,8 @@ export function Segmented(props: {
       testID={props.testID}
       orientation="horizontal"
       accessibilityLabel={props.accessibilityLabel}
-      class="flex-row self-start rounded-full bg-fill p-0.5"
-      indicatorClass="inset-y-0.5 rounded-full bg-segment shadow-sm"
+      class="flex-row self-start rounded-(--radius) bg-fill p-0.5"
+      indicatorClass="inset-y-0.5 rounded-(--radius-sm) bg-segment shadow-sm"
     >
       <Each of={props.options} key={(o) => o.value}>
         {(o) => (
@@ -140,7 +140,7 @@ export function Segmented(props: {
             selected={props.value === o().value}
             onPress={() => props.onChange(o().value)}
             accessibilityLabel={o().label}
-            class={`${props.size === "sm" ? "h-6 px-2.5" : "h-7 px-3.5"} min-w-9 items-center justify-center rounded-full ${FOCUS} ${pressScale}`}
+            class={`${props.size === "sm" ? "h-6 px-2.5" : "h-7 px-3.5"} min-w-9 items-center justify-center rounded-(--radius-sm) ${FOCUS} ${pressScale}`}
           >
             <Text
               class={`${props.size === "sm" ? "text-xs" : "text-sm"}`}
@@ -222,15 +222,15 @@ export function Tabs(props: {
     <BaseTabs
       orientation="horizontal"
       accessibilityLabel={props.accessibilityLabel}
-      class={segmented() ? "flex-row self-center rounded-full bg-fill p-0.5" : "flex-row gap-0.5"}
-      indicatorClass={segmented() ? "inset-y-0.5 rounded-full bg-segment shadow-sm" : "inset-y-0 rounded-full bg-accent"}
+      class={segmented() ? "flex-row self-center rounded-(--radius) bg-fill p-0.5" : "flex-row gap-0.5"}
+      indicatorClass={segmented() ? "inset-y-0.5 rounded-(--radius-sm) bg-segment shadow-sm" : "inset-y-0 rounded-(--radius) bg-card shadow-sm"}
     >
       <Each of={props.options} key={(o) => o.value}>
         {(o) => (
           <Tab
             selected={props.value === o().value}
             onPress={() => props.onChange(o().value)}
-            class={`flex-row items-center justify-center gap-1 rounded-full ${segmented() ? "h-7 px-4" : "h-7 px-2.5"} ${FOCUS} ${pressScale}`}
+            class={`flex-row items-center justify-center gap-1.5 ${segmented() ? "h-7 px-4 rounded-(--radius-sm)" : "h-7 px-2.5 rounded-(--radius)"} ${FOCUS} ${pressScale}`}
           >
             <Text
               class="text-sm"
@@ -242,7 +242,7 @@ export function Tabs(props: {
               {o().label}
             </Text>
             <If when={o().count !== undefined}>
-              <Text class="text-xs text-muted-foreground">{o().count}</Text>
+              <Text class="text-xs text-muted-foreground tabular-nums">{o().count}</Text>
             </If>
           </Tab>
         )}

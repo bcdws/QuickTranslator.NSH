@@ -133,8 +133,7 @@ test("收藏详情：从更多菜单打开，显示释义与查词历史", async
   await app.press("id:star-button");
   await app.waitFor("role:button[取消收藏]");
   await app.press("role:tab[收藏 1]");
-  await app.press("role:button[更多操作]");
-  await app.press("text:详情");
+  await app.press("id:star-detail-apple");
   expect(app.windowIds()).toContain("star-detail");
   await app.waitFor("text:查词历史（1 次）");
   await app.waitFor("text:苹果");

@@ -72,7 +72,7 @@ export function createToaster(): Toaster {
                   transitionStatus={entry().status}
                   accessibilityLabel={msg().text}
                   onDismissRequest={() => dismiss(entry().id)}
-                  class={`flex-row items-center gap-2 rounded-(--radius-xl) py-2 ps-4 pe-2 ${glassClass("popover")} transition ease-spring-[380,34] motion-reduce:transition-none`}
+                  class={`flex-row items-center gap-2 rounded-(--radius-lg) py-2 ps-3 pe-2 ${glassClass("popover")} transition ease-spring-[380,34] motion-reduce:transition-none`}
                   style={glassStyle("popover")}
                   startingClass="opacity-0 translate-y-4 scale-[0.9]"
                   endingClass="opacity-0 translate-y-2 duration-180 ease-in"

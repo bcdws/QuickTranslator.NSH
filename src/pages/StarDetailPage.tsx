@@ -1,9 +1,9 @@
 // 收藏详情（旧版 Views/StarDetail.xaml）：单词、音标、发音、释义、上下文与来源、查词历史；查询 / 已掌握 / 删除。
 // 动效：内容上浮 8pt 淡入（slow）；切换到另一个词时再次播放。
 import { computed, createMotion, effect, openUrl, Scroll, Text, View } from "nsh";
-import { Badge, Button, ButtonRow, Empty, IconButton, SectionTitle, Separator, Surface, motion } from "../ui";
-import { lookupsOf, masteryOfStar, removeStars, setMastered, starOf } from "../store/library";
-import { MASTERY_LABEL } from "../lemma";
+import { Button, ButtonRow, Empty, IconButton, SectionTitle, Separator, Surface, motion } from "../ui";
+import { lookupsOf, removeStars, setMastered, starOf } from "../store/library";
+import { MasteryBadge, NextReview } from "../components/Mastery";
 import { closeDetail, detailWord, lookupInMain } from "../store/nav";
 import { formatTime } from "../export";
 import { playWord } from "./StarsPage";
@@ -50,10 +50,10 @@ export function StarDetailPage() {
                     <Text class="text-2xl font-semibold text-foreground">{s().word}</Text>
                     <IconButton size="sm" icon="volume" tone="muted" label="发音" onPress={() => playWord(s().word)} />
                     <View class="flex-1" />
-                    <Badge
-                      label={MASTERY_LABEL[masteryOfStar(s())]}
-                      tone={masteryOfStar(s()) === "mastered" ? "success" : masteryOfStar(s()) === "learning" ? "primary" : "neutral"}
-                    />
+                    <View class="items-end gap-1">
+                      <MasteryBadge star={s()} />
+                      <NextReview star={s()} />
+                    </View>
                   </View>
                   <View class="flex-row gap-2">
                     <If when={s().pronounce}>
