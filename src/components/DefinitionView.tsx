@@ -326,8 +326,11 @@ export function PrimarySections(props: {
           </If>
         </If>
 
+        {/* 流式输出中用一整段 Text（不按词拆成大量节点）；结束后再按词换行，避免长译文每次刷新都重建几百个节点 */}
         <If when={props.mode === "sentence" && !!sentenceText()}>
-          <WordWrapText text={sentenceText()} class="text-foreground" style={body()} />
+          <If when={ai()?.status !== "loading"} else={<Text class="text-foreground" style={body()}>{sentenceText()}</Text>}>
+            <WordWrapText text={sentenceText()} class="text-foreground" style={body()} />
+          </If>
         </If>
 
         <If when={props.mode === "translation" && !groups().length && !!aiText()}>

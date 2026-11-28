@@ -17,9 +17,18 @@ test("结构化管道行：按行分组，行内分号拆多条，本句行进�
     { pos: "n", senses: ["上下文"] },
     { pos: "n", senses: ["语境"] },
   ]);
-  expect(r.notes).toEqual(["本句|这里指语言环境"]);
+  expect(r.notes).toEqual(["本句：这里指语言环境"]);
   const multi = parseAiSenses("adj|深的；纵深的；深奥的");
   expect(multi.groups).toEqual([{ pos: "adj", senses: ["深的", "纵深的", "深奥的"] }]);
+});
+
+test("新提示词的 ctx 行：显示为「本句：…」，不当作义项（ctx 也是 1–6 个字母，不能被词性规则吞掉）", () => {
+  const r = parseAiSenses("ctx|这里指计算机的内存\nn|记忆；记忆力\nn|存储器");
+  expect(r.notes).toEqual(["本句：这里指计算机的内存"]);
+  expect(r.groups).toEqual([
+    { pos: "n", senses: ["记忆", "记忆力"] },
+    { pos: "n", senses: ["存储器"] },
+  ]);
 });
 
 test("词性标签带中文：n 名词 / v 动词 / adj 形容词", () => {

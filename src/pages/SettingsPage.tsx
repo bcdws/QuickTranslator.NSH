@@ -165,13 +165,6 @@ function GeneralSection() {
           </View>
         </Row>
         <SwitchRow
-          testID="context-capture"
-          label="记录上下文"
-          checked={settings().contextCapture}
-          onChange={(v) => updateSettings((s) => ({ ...s, contextCapture: v }))}
-          description="取词时顺带记下所在的句子和出处（程序、窗口），AI 能给出更贴切的释义，复习时也能看到原句。"
-        />
-        <SwitchRow
           testID="open-links"
           label="打开网址和路径"
           checked={settings().openLinks}
@@ -280,7 +273,7 @@ function AiConfig() {
       </Group>
       <Group
         title="提示词"
-        footer="可插入：{word} 查询的内容，{context} 所在句子，{app} 程序，{title} 窗口标题。"
+        footer="查询的文字作为用户消息发送。提示词里可插入：{word} 查询的内容，{context} 所在句子，{app} 程序，{title} 窗口标题。"
         trailing={
           <Button
             size="sm"

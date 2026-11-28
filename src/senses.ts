@@ -102,7 +102,8 @@ function similarSense(a: string, b: string): boolean {
  * 解析 AI 输出：
  * - 结构化「n|上下文」→ 词性 n、一条释义（一行一条，不在「；」处再拆）
  * - 兼容旧格式「n. 上下文；语境」→ 词性 n、按「；」拆成两条
- * - 其他行（如「本句|…」）放进 notes，不当作义项
+ * - 「ctx|…」（以及旧提示词的「本句|…」）是本句中的意思：放进 notes，显示为「本句：…」
+ * - 其他行放进 notes，不当作义项
  */
 export function parseAiSenses(text: string): { groups: SenseGroup[]; notes: string[] } {
   const groups: SenseGroup[] = [];
@@ -110,6 +111,11 @@ export function parseAiSenses(text: string): { groups: SenseGroup[]; notes: stri
   for (const raw of text.split("\n")) {
     const line = raw.trim().replace(/^[-*•]\s*/, "");
     if (!line) continue;
+    const ctx = line.match(/^(?:ctx|本句)\s*[|｜:：]\s*(.+)$/i);
+    if (ctx) {
+      notes.push(`本句：${ctx[1].trim()}`);
+      continue;
+    }
     const pipe = line.match(/^([A-Za-z]{1,6})\s*[|｜]\s*(.+)$/);
     const dotted = pipe ? null : line.match(/^([A-Za-z]{1,6})\.\s*(.+)$/);
     const m = pipe ?? dotted;
