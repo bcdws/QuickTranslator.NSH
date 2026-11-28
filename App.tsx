@@ -81,11 +81,11 @@ function MainApp() {
 }
 
 // ---------- 划词弹窗 ----------
-function QuickLookup({ text }: { text: string }) {
-  const lookup = createLookup(text); // 打开即查
+function QuickLookup(props: { text: string }) {
+  const lookup = createLookup(props.text); // 打开即查
   return (
     <View style={{ flex: 1, backgroundColor: token("bg"), padding: 12, gap: 8 }}>
-      <Text style={{ color: token("muted"), fontSize: 12, numberOfLines: 2 }}>{text}</Text>
+      <Text style={{ color: token("muted"), fontSize: 12, numberOfLines: 2 }}>{props.text}</Text>
       <Scroll style={{ flex: 1 }}>
         <View style={{ gap: 8 }}>
           <Each of={lookup.slots()} key="index">
