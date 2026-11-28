@@ -8,6 +8,7 @@ import { PopupPage, POPUP_ID } from "./src/pages/PopupPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
 import { loadSettings } from "./src/settings";
 import { watchTheme } from "./src/theme";
+import { flushLibrary, loadLibrary } from "./src/store/library";
 import { setHelperCallbacks, watchHelperSettings, type CapturedInfo } from "./src/helperProc";
 import { extractSentence, type CaptureContext } from "./src/context";
 import { placePopup } from "./src/popupPlacement";
@@ -127,7 +128,9 @@ setHelperCallbacks({
 // 单实例（nsh.json singleInstance）：二次启动唤起已有实例的主窗口
 Application.on("secondInstance", () => showMain());
 
-loadSettings().finally(() => {
+Application.on("quit", () => flushLibrary());
+
+Promise.all([loadSettings(), loadLibrary()]).finally(() => {
   watchTheme();
   watchHelperSettings();
   mount(AppRoot);

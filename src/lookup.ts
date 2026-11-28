@@ -1,56 +1,112 @@
-// 查询编排：并发跑所有启用的翻译源，每个源一个 slot（loading/ok/error）。
-// 主窗口和划词弹窗各自 createLookup() 一个实例；signal 在同一引擎内全局响应。
-// 上下文（取词来源/所在句子）随查询传递给 AI 源填充提示词占位符（旧版：查词弹框带 context）。
-// API 依据 .nsh/types/nsh/index.d.ts:641：signal(value) 返回 Signal<T>（.set/.update）。
+// 查询编排：并发跑所有翻译源，每个源一个 slot（loading/ok/error）。
+// AI 源流式输出：第一行是单词原形时拆出来（lemma），显示内容去掉这一行（旧版 LemmaParser）。
+// 主窗口和划词弹框各自 createLookup() 一个实例。
 import { signal } from "nsh";
 import { providers, type ProviderId, type ProviderResult } from "./providers";
 import type { CaptureContext } from "./context";
+import { isSingleWord, splitLemma } from "./lemma";
 
 export interface Slot {
   id: ProviderId;
   status: "loading" | "ok" | "error";
   value?: ProviderResult;
   error?: string;
-  /** 流式源（AI）：已到达的增量文本（value 在流结束后才有完整结果） */
+  /** 流式源（AI）：已到达、要显示的增量文本 */
   partial?: string;
 }
 
 export interface Lookup {
   slots: () => Slot[];
-  run: (text: string, context?: CaptureContext | null) => void;
+  /** AI 回复第一行给出的单词原形（只在查单个英文单词时） */
+  lemma: () => string | null;
+  /** 开始查询；返回的 Promise 在 AI 源结束（成功、失败或未配置）时完成 */
+  run: (text: string, context?: CaptureContext | null) => Promise<void>;
+  /** 取消进行中的查询（弹框关闭） */
+  cancel: () => void;
 }
 
-export function createLookup(initialText?: string): Lookup {
+export function createLookup(): Lookup {
   const slots = signal<Slot[]>([]);
+  const lemma = signal<string | null>(null);
+  let generation = 0;
 
-  function run(text: string, context?: CaptureContext | null) {
+  const patch = (gen: number, id: ProviderId, fn: (s: Slot) => Slot) => {
+    if (gen !== generation) return; // 新的查询已开始：旧结果作废
+    slots.update((rs) => rs.map((r) => (r.id === id ? fn(r) : r)));
+  };
+
+  function run(text: string, context?: CaptureContext | null): Promise<void> {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed) return Promise.resolve();
+    const gen = ++generation;
+    const wantLemma = isSingleWord(trimmed);
+    lemma.set(null);
     slots.set(providers.map((p) => ({ id: p.id, status: "loading" as const })));
+    let aiDone: Promise<void> = Promise.resolve();
+
     for (const p of providers) {
-      const done = (value: ProviderResult) =>
-        slots.update((rs) => rs.map((r) => (r.id === p.id ? { ...r, status: "ok" as const, value } : r)));
+      const done = (value: ProviderResult) => patch(gen, p.id, (r) => ({ ...r, status: "ok", value }));
       const fail = (e: unknown) =>
-        slots.update((rs) =>
-          rs.map((r) =>
-            r.id === p.id ? { ...r, status: "error" as const, error: String((e as Error)?.message ?? e) } : r
-          )
-        );
+        patch(gen, p.id, (r) => ({ ...r, status: "error", error: String((e as Error)?.message ?? e) }));
+
       if (p.stream) {
-        // 流式源：增量先落到 partial（弹窗实时出字），流结束再落完整 value
-        p.stream(trimmed, (delta) =>
-          slots.update((rs) =>
-            rs.map((r) => (r.id === p.id ? { ...r, partial: (r.partial ?? "") + delta } : r))
+        let raw = "";
+        const shown = (completed: boolean): string => {
+          if (!wantLemma) return raw;
+          const split = splitLemma(raw, completed);
+          if (!split) return ""; // 第一行还没完整：先不显示
+          if (split.lemma && gen === generation) lemma.set(split.lemma);
+          return split.body.replace(/^\s+/, "");
+        };
+        aiDone = p
+          .stream(
+            trimmed,
+            (delta) => {
+              raw += delta;
+              const body = shown(false);
+              patch(gen, p.id, (r) => ({ ...r, partial: body }));
+            },
+            context
           )
-        , context)
-          .then(done)
+          .then(() => {
+            const body = shown(true).trim();
+            if (!body) throw new Error("no-entry");
+            done({ lines: [{ text: body }] });
+          })
           .catch(fail);
       } else {
         p.run(trimmed).then(done).catch(fail);
       }
     }
+    return aiDone;
   }
 
-  if (initialText) run(initialText);
-  return { slots: () => slots(), run };
+  return {
+    slots: () => slots(),
+    lemma: () => lemma(),
+    run,
+    cancel: () => {
+      generation++;
+    },
+  };
+}
+
+/** 收藏时用的释义：优先 AI 的完整回复，其次词典、有道、百度、机翻（旧版 DefinitionViewModel 的回退顺序） */
+export function bestExplain(slots: Slot[]): string {
+  const order: ProviderId[] = ["ai", "dictcn", "dictionary", "youdao", "baidu", "mymemory"];
+  for (const id of order) {
+    const s = slots.find((x) => x.id === id);
+    if (s?.status === "ok" && s.value?.lines.length) {
+      return s.value.lines
+        .slice(0, 8)
+        .map((l) => (l.pos ? `${l.pos} ${l.text}` : l.text))
+        .join("\n");
+    }
+  }
+  return "";
+}
+
+/** 音标：取第一个给出音标的源 */
+export function bestPhonetic(slots: Slot[]): string {
+  return slots.find((s) => s.status === "ok" && s.value?.phonetic)?.value?.phonetic ?? "";
 }
