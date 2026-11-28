@@ -35,6 +35,28 @@ const inputBoxStyle = {
   paddingRight: 10,
 } as const;
 
+// 一段设置的分组卡片：标题 + 内容（分组让页面层次更清晰，对齐旧版设置的分组布局）
+function Section(props: { title: string; children: JSX.Element }) {
+  return (
+    <View
+      style={{
+        gap: 10,
+        backgroundColor: token("card"),
+        borderWidth: 1,
+        borderColor: token("border"),
+        borderRadius: 10,
+        paddingTop: 12,
+        paddingBottom: 14,
+        paddingLeft: 14,
+        paddingRight: 14,
+      }}
+    >
+      <Text style={{ color: token("fg"), fontSize: 14, fontWeight: "bold" }}>{props.title}</Text>
+      {props.children}
+    </View>
+  );
+}
+
 function Field(props: { label: string; children: JSX.Element }) {
   return (
     <View style={{ gap: 4 }}>
@@ -48,6 +70,8 @@ export function SettingsWindow() {
   // 保存状态提示（signal 驱动，1.5s 后复位）
   const saved = signal(false);
   const saveError = signal("");
+  // 提示词输入框的行数（onContentSizeChange 驱动，控制多行框高度自适应）
+  const promptLines = signal(6);
 
   function save() {
     saveSettings(settings())
@@ -68,100 +92,113 @@ export function SettingsWindow() {
 
   return (
     <Scroll style={{ flex: 1, backgroundColor: token("bg") }}>
-      <View style={{ padding: 16, gap: 16 }}>
+      <View style={{ padding: 16, gap: 14 }}>
         {/* —— 取词触发 —— */}
-        <Text style={{ color: token("fg"), fontSize: 15, fontWeight: "bold" }}>取词</Text>
-        <Field label="选中文本后，按住以下鼠标键取词（长按触发，对应旧版划词）">
-          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-            <Each of={BUTTON_OPTIONS} key={(opt) => opt.value}>
-              {(opt) => (
-                <Text
-                  onPress={() => settings.update((s) => ({ ...s, mouseButton: opt().value }))}
-                  style={{
-                    color: settings().mouseButton === opt().value ? token("accentFg") : token("fg"),
-                    fontSize: 13,
-                    borderWidth: 1,
-                    borderColor: settings().mouseButton === opt().value ? token("accentFg") : token("border"),
-                    borderRadius: 8,
-                    paddingTop: 4,
-                    paddingBottom: 4,
-                    paddingLeft: 10,
-                    paddingRight: 10,
-                  }}
-                >
-                  {opt().label}
-                </Text>
-              )}
-            </Each>
-          </View>
-        </Field>
-        <Field label={`长按判定（毫秒，${MIN_DELAY}–${MAX_DELAY}）`}>
-          <View style={inputBoxStyle}>
-            <Input
-              testID="delay-input"
-              value={String(settings().longPressDelay)}
-              onChange={(e) => setDelay(e.value)}
-              style={inputStyle}
-            />
-          </View>
-        </Field>
+        <Section title="取词">
+          <Field label="选中文本后，按住以下鼠标键取词（长按触发）">
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              <Each of={BUTTON_OPTIONS} key={(opt) => opt.value}>
+                {(opt) => (
+                  <Text
+                    onPress={() => settings.update((s) => ({ ...s, mouseButton: opt().value }))}
+                    style={{
+                      color: settings().mouseButton === opt().value ? token("accentFg") : token("fg"),
+                      fontSize: 13,
+                      borderWidth: 1,
+                      borderColor: settings().mouseButton === opt().value ? token("accentFg") : token("border"),
+                      borderRadius: 8,
+                      paddingTop: 4,
+                      paddingBottom: 4,
+                      paddingLeft: 10,
+                      paddingRight: 10,
+                    }}
+                  >
+                    {opt().label}
+                  </Text>
+                )}
+              </Each>
+            </View>
+          </Field>
+          <Field label={`长按判定（毫秒，${MIN_DELAY}–${MAX_DELAY}）`}>
+            <View style={inputBoxStyle}>
+              <Input
+                testID="delay-input"
+                value={String(settings().longPressDelay)}
+                onChange={(e) => setDelay(e.value)}
+                style={inputStyle}
+              />
+            </View>
+          </Field>
+        </Section>
 
         {/* —— AI 接入 —— */}
-        <Text style={{ color: token("fg"), fontSize: 15, fontWeight: "bold" }}>AI 翻译</Text>
-        <Text style={labelStyle}>
-          填 OpenAI 兼容接口地址（如 https://api.moonshot.cn/v1），程序请求「地址/chat/completions」。留空则不启用 AI 源。
-        </Text>
-        <Field label="接口地址">
-          <View style={inputBoxStyle}>
-            <Input
-              testID="endpoint-input"
-              value={settings().ai.endpoint}
-              onChange={(e) => settings.update((s) => ({ ...s, ai: { ...s.ai, endpoint: e.value } }))}
-              placeholder="https://api.example.com/v1"
-              style={inputStyle}
-            />
-          </View>
-        </Field>
-        <Field label="API Key">
-          <View style={inputBoxStyle}>
-            <Input
-              testID="apikey-input"
-              value={settings().ai.apiKey}
-              onChange={(e) => settings.update((s) => ({ ...s, ai: { ...s.ai, apiKey: e.value } }))}
-              placeholder="sk-…"
-              masked
-              style={inputStyle}
-            />
-          </View>
-        </Field>
-        <Field label="模型">
-          <View style={inputBoxStyle}>
-            <Input
-              testID="model-input"
-              value={settings().ai.model}
-              onChange={(e) => settings.update((s) => ({ ...s, ai: { ...s.ai, model: e.value } }))}
-              placeholder="kimi-latest-8k"
-              style={inputStyle}
-            />
-          </View>
-        </Field>
-        <Field label="系统提示词（{context} {app} {title} 占位符由程序填入）">
-          <View style={[inputBoxStyle, { height: 120 }]}>
-            <Input
-              testID="prompt-input"
-              value={settings().ai.prompt}
-              onChange={(e) => settings.update((s) => ({ ...s, ai: { ...s.ai, prompt: e.value } }))}
-              multiline
-              style={inputStyle}
-            />
-          </View>
-        </Field>
-        <Text
-          onPress={() => settings.update((s) => ({ ...s, ai: { ...s.ai, prompt: DEFAULT_AI_PROMPT } }))}
-          style={{ color: token("accentFg"), fontSize: 12 }}
-        >
-          恢复默认提示词
-        </Text>
+        <Section title="AI 翻译（可选，OpenAI 兼容接口）">
+          <Text style={labelStyle}>
+            填接口地址（如 https://api.moonshot.cn/v1），程序请求「地址/chat/completions」。留空则不启用 AI 源。
+          </Text>
+          <Field label="接口地址">
+            <View style={inputBoxStyle}>
+              <Input
+                testID="endpoint-input"
+                value={settings().ai.endpoint}
+                onChange={(e) => settings.update((s) => ({ ...s, ai: { ...s.ai, endpoint: e.value } }))}
+                placeholder="https://api.example.com/v1"
+                style={inputStyle}
+              />
+            </View>
+          </Field>
+          <Field label="API Key">
+            <View style={inputBoxStyle}>
+              <Input
+                testID="apikey-input"
+                value={settings().ai.apiKey}
+                onChange={(e) => settings.update((s) => ({ ...s, ai: { ...s.ai, apiKey: e.value } }))}
+                placeholder="sk-…"
+                masked
+                style={inputStyle}
+              />
+            </View>
+          </Field>
+          <Field label="模型">
+            <View style={inputBoxStyle}>
+              <Input
+                testID="model-input"
+                value={settings().ai.model}
+                onChange={(e) => settings.update((s) => ({ ...s, ai: { ...s.ai, model: e.value } }))}
+                placeholder="kimi-latest-8k"
+                style={inputStyle}
+              />
+            </View>
+          </Field>
+          <Field label="系统提示词（{word} {context} {app} {title} 占位符由程序填入）">
+            {/* 多行输入随内容行数长高（onContentSizeChange：内容尺寸回调，InputHostProps），
+                最小 6 行、最大 22 行——修复固定 120 高度下长提示词溢出遮挡问题 */}
+            <View
+              style={[
+                inputBoxStyle,
+                { height: Math.min(22, Math.max(6, promptLines())) * 18 + 12 },
+              ]}
+            >
+              <Input
+                testID="prompt-input"
+                value={settings().ai.prompt}
+                onChange={(e) => settings.update((s) => ({ ...s, ai: { ...s.ai, prompt: e.value } }))}
+                onContentSizeChange={(e) => {
+                  // e.size.height 是内容高度（px）；18 ≈ 13px 字号 + 行距，向上取整
+                  promptLines.set(Math.ceil(e.size.height / 18));
+                }}
+                multiline
+                style={inputStyle}
+              />
+            </View>
+          </Field>
+          <Text
+            onPress={() => settings.update((s) => ({ ...s, ai: { ...s.ai, prompt: DEFAULT_AI_PROMPT } }))}
+            style={{ color: token("accentFg"), fontSize: 12 }}
+          >
+            恢复默认提示词
+          </Text>
+        </Section>
 
         {/* —— 保存 —— */}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>

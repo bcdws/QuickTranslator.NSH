@@ -230,6 +230,11 @@ setHelperCallbacks({
   onCaptured: (info) => openQuickLookupWith(info),
   onStatus: (line) => console.log(line), // dev 会话日志可见（nsh run 终端）
 });
+// 单实例（nsh.json singleInstance）：二次启动不再起第二套鼠标钩子/托盘，
+// 而是唤起已有实例的主窗口（旧版 Mutex 单实例行为）。
+Application.on("secondInstance", () => {
+  mainOpen.set(true);
+});
 loadSettings()
   .finally(() => {
     watchHelperSettings();

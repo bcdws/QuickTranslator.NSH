@@ -1,0 +1,1 @@
+{"network":{"hosts":["*","api.dictionaryapi.dev","api.mymemory.translated.net","dict.cn","audio.dict.cn","dict.youdao.com","m.youdao.com"],"http":[]},"process":{"execute":["cmd.exe"],"exit":false,"env":[]},"fs":{"read":[],"write":["${dataDir}"]},"statusBar":false,"clipboard":true,"picker":false,"audio":true,"application":true,"openUrl":false,"windows":{}}
