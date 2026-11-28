@@ -32,12 +32,23 @@ export interface BaiduSettings {
 }
 
 export type ThemeName = "system" | "light" | "dark" | "pink";
+export type PopupFontSize = "sm" | "md" | "lg" | "xl";
+export type PopupWidth = "narrow" | "normal" | "wide";
 
 export interface Settings {
   /** 界面主题（旧版 Dark / Light / Pink，新增跟随系统） */
   theme: ThemeName;
   /** 有待复习的单词时发系统通知（每天最多 2 次，旧版 EnableReviewReminder） */
   reviewReminder: boolean;
+  /** 取词时记下所在句子与出处（程序、窗口），旧版 EnableContextCapture，默认关闭 */
+  contextCapture: boolean;
+  /** 取到网址或文件路径时直接打开而不翻译，旧版 OpenLinks，默认开启 */
+  openLinks: boolean;
+  /** 光标在这些程序上时长按不取词（进程名，不含 .exe），旧版 ExcludedApps */
+  excludedApps: string[];
+  /** 查词弹框的字号与宽度 */
+  popupFontSize: PopupFontSize;
+  popupWidth: PopupWidth;
   /** 取词触发键，默认中键（旧版 ConfigService.cs:89） */
   mouseButton: MouseButtonName;
   /** 长按判定毫秒数，100–2000，默认 250（旧版 ConfigService.cs:89-93） */
@@ -74,6 +85,11 @@ export const DEFAULT_AI_PROMPT =
 export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
   reviewReminder: true,
+  contextCapture: false,
+  openLinks: true,
+  excludedApps: [],
+  popupFontSize: "md",
+  popupWidth: "normal",
   mouseButton: "middle",
   longPressDelay: 250,
   ai: {
@@ -99,6 +115,21 @@ const num = (v: unknown, min: number, max: number, d: number): number =>
   typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : d;
 const bool = (v: unknown, d: boolean): boolean => (typeof v === "boolean" ? v : d);
 
+/** 程序名列表：去空白、去 .exe、去重（不区分大小写） */
+export function normalizeAppList(list: unknown[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const a of list) {
+    if (typeof a !== "string") continue;
+    const name = a.trim().replace(/\.exe$/i, "");
+    if (name && !seen.has(name.toLowerCase())) {
+      seen.add(name.toLowerCase());
+      out.push(name);
+    }
+  }
+  return out;
+}
+
 function coerce(value: unknown): Settings {
   const raw = (typeof value === "object" && value !== null ? value : {}) as Record<string, any>;
   const ai = (typeof raw.ai === "object" && raw.ai ? raw.ai : {}) as Record<string, any>;
@@ -107,6 +138,11 @@ function coerce(value: unknown): Settings {
   return {
     theme: oneOf(raw.theme, ["system", "light", "dark", "pink"] as const, D.theme),
     reviewReminder: bool(raw.reviewReminder, D.reviewReminder),
+    contextCapture: bool(raw.contextCapture, D.contextCapture),
+    openLinks: bool(raw.openLinks, D.openLinks),
+    excludedApps: Array.isArray(raw.excludedApps) ? normalizeAppList(raw.excludedApps) : [],
+    popupFontSize: oneOf(raw.popupFontSize, ["sm", "md", "lg", "xl"] as const, D.popupFontSize),
+    popupWidth: oneOf(raw.popupWidth, ["narrow", "normal", "wide"] as const, D.popupWidth),
     mouseButton: oneOf(raw.mouseButton, ["left", "right", "middle", "x1", "x2"] as const, D.mouseButton),
     longPressDelay: num(raw.longPressDelay, 100, 2000, D.longPressDelay),
     ai: {

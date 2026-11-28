@@ -1,6 +1,6 @@
 // Quick Translator —— NSH 版应用外壳：窗口、托盘、全局热键、取词 helper 接线。页面逻辑在 src/pages。
 // 旧版对应：DC.Translator（WPF）App + Bootstrapper。
-import { mount, signal, Clipboard } from "nsh";
+import { effect, mount, signal, Clipboard } from "nsh";
 import { Window, Application, Tray, GlobalShortcut } from "nsh/desktop";
 import { MainWindow } from "./src/pages/MainWindow";
 import { closeDetail, detailWord, isReviewOpen, mainTab, setReviewOpen } from "./src/store/nav";
@@ -9,11 +9,13 @@ import { startReviewReminders } from "./src/reminder";
 import { StarDetailPage } from "./src/pages/StarDetailPage";
 import { PopupPage, POPUP_ID } from "./src/pages/PopupPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
-import { loadSettings } from "./src/settings";
+import { loadSettings, settings } from "./src/settings";
+import { openIfLink } from "./src/links";
+import { launchAtLogin, setLaunchAtLogin } from "./src/launch";
 import { watchTheme } from "./src/theme";
 import { flushLibrary, loadLibrary } from "./src/store/library";
 import { loadUsage } from "./src/store/usage";
-import { setHelperCallbacks, watchHelperSettings, type CapturedInfo } from "./src/helperProc";
+import { capturePaused, setCapturePaused, setHelperCallbacks, watchHelperSettings, type CapturedInfo } from "./src/helperProc";
 import { extractSentence, type CaptureContext } from "./src/context";
 import { placePopup } from "./src/popupPlacement";
 
@@ -21,7 +23,9 @@ import { placePopup } from "./src/popupPlacement";
 const mainOpen = signal(true);
 const settingsOpen = signal(false);
 
-const POPUP_SIZE = { width: 400, height: 300 };
+// 弹框宽度档位（旧版 PopupWidth 360–640，默认 420）
+const POPUP_WIDTH = { narrow: 360, normal: 420, wide: 560 } as const;
+const POPUP_HEIGHT = 320;
 
 // ---------- 划词弹框 ----------
 
@@ -32,9 +36,12 @@ function openQuickLookup() {
 // 取词路径：helper 带出 app/title/段落 + 鼠标物理像素坐标，主程序提取句子后随查询传给 AI 源
 function openQuickLookupWith(info: CapturedInfo | null) {
   Clipboard.readText()
-    .then((text) => {
+    .then(async (text) => {
       const trimmed = text.trim();
       if (!trimmed) return;
+      // 取到的是网址或文件路径：直接打开，不翻译（设置「打开网址和路径」）
+      if (info && settings().openLinks && (await openIfLink(trimmed))) return;
+      const size = { width: POPUP_WIDTH[settings().popupWidth], height: POPUP_HEIGHT };
       const context: CaptureContext | null = info
         ? { app: info.app, title: info.title, context: extractSentence(info.paragraph, trimmed), x: info.x, y: info.y }
         : null;
@@ -43,12 +50,12 @@ function openQuickLookupWith(info: CapturedInfo | null) {
         id: POPUP_ID,
         title: "划词翻译",
         kind: "popup", // 无边框、失焦关闭
-        defaultSize: POPUP_SIZE,
+        defaultSize: size,
         minSize: { width: 280, height: 160 },
         resizable: true,
         closeOnEscape: true,
         ...(context?.x !== undefined && context?.y !== undefined
-          ? { defaultPosition: placePopup(context.x, context.y, POPUP_SIZE.width, POPUP_SIZE.height) }
+          ? { defaultPosition: placePopup(context.x, context.y, size.width, size.height) }
           : {}),
       });
     })
@@ -58,17 +65,24 @@ function openQuickLookupWith(info: CapturedInfo | null) {
 // ---------- 桌面集成：托盘 + 全局热键 ----------
 Application.setQuitMode("explicit");
 
-Tray.set({
-  tooltip: "Quick Translator",
-  menu: [
-    { label: "翻译剪贴板", shortcut: "alt+q", onSelect: openQuickLookup },
-    { label: "显示主窗口", onSelect: () => showMain() },
-    { label: "复习", onSelect: () => openReview() },
-    { label: "设置", onSelect: () => settingsOpen.set(true) },
-    { type: "separator" },
-    { label: "退出", onSelect: () => Application.quit() },
-  ],
-  onClick: () => showMain(),
+// 托盘：暂停取词、开机启动是勾选项，提示文字显示已暂停（effect 跟随状态刷新）
+effect(() => {
+  const paused = capturePaused();
+  Tray.set({
+    tooltip: paused ? "Quick Translator（已暂停取词）" : "Quick Translator",
+    menu: [
+      { label: "翻译剪贴板", shortcut: "alt+q", onSelect: openQuickLookup },
+      { label: "显示主窗口", onSelect: () => showMain() },
+      { label: "复习", onSelect: () => openReview() },
+      { type: "separator" },
+      { label: "暂停取词", checked: paused, onSelect: () => setCapturePaused(!paused) },
+      { label: "开机启动", checked: launchAtLogin(), onSelect: () => setLaunchAtLogin(!launchAtLogin()) },
+      { label: "设置", onSelect: () => settingsOpen.set(true) },
+      { type: "separator" },
+      { label: "退出", onSelect: () => Application.quit() },
+    ],
+    onClick: () => showMain(),
+  });
 });
 
 function openReview() {
