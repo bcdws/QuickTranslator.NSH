@@ -171,12 +171,16 @@ const dictcn: Provider = {
     // —— 英英释义（ParseEnMeaning）不再展示：旧版解析了但界面从不显示，
     //    且长词的英英一屏几十条，是弹框「数据太多」的主要来源。
 
-    // —— 例句（对应 ParseExamples）：<b>英文例句</b> … <ol>…<li>中文翻译</li>…</ol> ——
+    // —— 例句（对应 ParseExamples）：<ol><li>English<br/>中文</li>…</ol> ——
+    // 真实结构里 <b> 是「用作名词 (n.)」分组标题，英文与中文在同一个 <li> 里用 <br/> 分隔，
+    // 所以按 <li> 逐条拆 <br/>，不要把整条 li 拼成一段。
     const examples: { en: string; zh: string[] }[] = [];
     const sortBlock = match1(html, /<div class="layout sort">([\s\S]*?)<h3>/);
-    for (const part of sortBlock.matchAll(/<b>([\s\S]*?)<\/b>[\s\S]*?<ol slider="\d">([\s\S]*?)<\/ol>/g)) {
-      const enSentence = pureText(part[1]);
-      const zh = [...part[2].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => pureText(m[1]));
+    const exampleList = sortBlock.match(/<ol[^>]*>([\s\S]*?)<\/ol>/);
+    for (const li of exampleList?.[1].matchAll(/<li>([\s\S]*?)<\/li>/g) ?? []) {
+      const parts = li[1].split(/<br\s*\/?>/i);
+      const enSentence = pureText(parts[0] ?? "");
+      const zh = parts.slice(1).map(pureText).filter(Boolean);
       if (enSentence && zh.length) examples.push({ en: enSentence, zh });
     }
 

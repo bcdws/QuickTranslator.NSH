@@ -5,6 +5,7 @@
 import { createMotion, effect, signal, Text, View, Clipboard, type JSX } from "nsh";
 import { Icon, IconButton, Skeleton, Spinner, motion, Button } from "../ui";
 import { providerLabel } from "../providers";
+import { settings } from "../settings";
 import type { Slot } from "../lookup";
 
 /** 不适用的源（不是单词、未配置）不显示卡片 */
@@ -147,13 +148,15 @@ export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: stri
             <If when={props.slot.value?.examples?.length}>
               <View class="mt-1 gap-1.5">
                 <Text class="text-xs font-medium text-muted-foreground">例句</Text>
-                <Each of={props.slot.value?.examples?.slice(0, 3) ?? []} key={(ex) => ex.en}>
+                <Each of={props.slot.value?.examples?.slice(0, settings().exampleCount) ?? []} key={(ex) => ex.en}>
                   {(ex) => (
-                    <View class="gap-0.5">
+                    <View class="mb-1.5">
                       <Text class="text-xs text-foreground">
                         {ex().en}
                       </Text>
-                      <Each of={ex().zh}>{(z) => <Text class="text-xs text-muted-foreground">{z()}</Text>}</Each>
+                      <View class="mt-0.5 border-l-2 border-border pl-2">
+                        <Text class="text-xs text-muted-foreground">{ex().zh.join(" ")}</Text>
+                      </View>
                     </View>
                   )}
                 </Each>

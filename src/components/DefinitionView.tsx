@@ -7,6 +7,7 @@ import { Icon } from "../ui";
 import type { Slot } from "../lookup";
 import { providerLabel, type ProviderId } from "../providers";
 import { errorText, type TextScale } from "./ResultCard";
+import { settings } from "../settings";
 
 const FONT: Record<TextScale, number> = { sm: 12, md: 13, lg: 15, xl: 17 };
 const lineOf = (px: number) => Math.round(px * 1.5);
@@ -128,19 +129,21 @@ export function DefinitionView(props: { slots: Slot[]; scale?: TextScale }) {
       <If when={examples.length}>
         <Section title="例句" testID="section-examples">
           <View class="gap-1.5">
-            <Each of={examples} key={(ex) => ex.en}>
+            <Each of={examples.slice(0, settings().exampleCount)} key={(ex) => ex.en}>
               {(ex) => (
-                <View class="gap-0.5">
+                <View class="mb-1.5">
                   <Text class="text-foreground" style={body()}>
                     {ex().en}
                   </Text>
-                  <Each of={ex().zh}>
-                    {(z) => (
-                      <Text class="text-muted-foreground" style={body()}>
-                        {z()}
-                      </Text>
-                    )}
-                  </Each>
+                  <View class="mt-0.5 border-l-2 border-border pl-2">
+                    <Each of={ex().zh}>
+                      {(z) => (
+                        <Text class="text-muted-foreground" style={{ fontSize: px - 1, lineHeight: lineOf(px - 1) }}>
+                          {z()}
+                        </Text>
+                      )}
+                    </Each>
+                  </View>
                 </View>
               )}
             </Each>
@@ -208,7 +211,7 @@ export function PrimarySections(props: {
   const primary = () => usable(props.primary);
   const ai = () => usable(props.ai);
   const allLines = () => valueLines(primary() ?? undefined);
-  /** dict.cn 一个词性是一行、多个义项用「；」连接；拆开逐条显示更好扫读 */
+  /** dict.cn 返回的同一词性里多个义项用「；」连接，这里按词性分组后用「；」并回一行，省地方 */
   const senses = (text: string) =>
     text
       .split("；")
@@ -274,7 +277,7 @@ export function PrimarySections(props: {
                       <Text class="text-xs font-medium text-muted-foreground">{g().pos}</Text>
                     </If>
                     <Text class="text-foreground" style={body()}>
-                      {g().senses.join("\n")}
+                      {g().senses.join("；")}
                     </Text>
                   </View>
                 )}
@@ -288,15 +291,17 @@ export function PrimarySections(props: {
                 <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 16 }}>
                   例句
                 </Text>
-                <Each of={examples().slice(0, 2)} key={(ex) => ex.en}>
+                <Each of={examples().slice(0, settings().exampleCount)} key={(ex) => ex.en}>
                   {(ex) => (
-                    <View class="mb-1">
+                    <View class="mb-1.5">
                       <Text class="text-foreground" style={body()}>
                         {ex().en}
                       </Text>
-                      <Text class="text-muted-foreground" style={body()}>
-                        {ex().zh.join("\n")}
-                      </Text>
+                      <View class="mt-0.5 border-l-2 border-border pl-2">
+                        <Text class="text-muted-foreground" style={{ fontSize: px - 1, lineHeight: lineOf(px - 1) }}>
+                          {ex().zh.join(" ")}
+                        </Text>
+                      </View>
                     </View>
                   )}
                 </Each>
