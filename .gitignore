@@ -3,5 +3,5 @@ build/
 dist/
 .DS_Store
 .nsh/
-helper/
+helper/*.exe
 *.exe
