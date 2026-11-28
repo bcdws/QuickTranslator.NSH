@@ -282,15 +282,9 @@ export function PrimarySections(props: {
                       </If>
                       <Text class="text-[10px] text-muted-foreground">{g().senses.length} 条</Text>
                     </View>
-                    <View class="gap-0.5">
-                      <Each of={g().senses} key={(s) => s}>
-                        {(s) => (
-                          <Text class="text-foreground" style={body()}>
-                            {s()}
-                          </Text>
-                        )}
-                      </Each>
-                    </View>
+                    <Text class="text-foreground" style={body()}>
+                      {g().senses.join("；")}
+                    </Text>
                   </View>
                 )}
               </Each>
