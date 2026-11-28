@@ -8,7 +8,7 @@
 //   Application.setQuitMode("explicit")（:543，关窗不退出、驻留托盘）、
 //   Clipboard.readText()（index.d.ts:391）、Input 来自 nsh/base（base.d.ts:6444）。
 import { mount, signal, token } from "nsh";
-import { Window, Application, Tray, GlobalShortcut } from "nsh/desktop";
+import { Window, Application, Tray, GlobalShortcut, displays } from "nsh/desktop";
 import { View, Text, Scroll, Clipboard } from "nsh";
 import { Input } from "nsh/base";
 import { createLookup } from "./src/lookup";
@@ -29,8 +29,9 @@ function openQuickLookup() {
   openQuickLookupWith(null);
 }
 
-// 取词路径：helper 带出 app/title/段落，主程序提取句子后随查询传给 AI 源
+// 取词路径：helper 带出 app/title/段落 + 鼠标物理像素坐标，主程序提取句子后随查询传给 AI 源
 //（旧版对应：Bootstrapper.TextCaptured(text, context) → Definition 窗口）。
+// 弹窗定位（旧版 DefinitionWindow 逻辑）：优先在鼠标下方展开，超出屏幕工作区时向上/左收拢。
 function openQuickLookupWith(info: CapturedInfo | null) {
   Clipboard.readText()
     .then((text) => {
@@ -48,6 +49,12 @@ function openQuickLookupWith(info: CapturedInfo | null) {
         id: "quick-lookup",
         kind: "popup", // 无边框、失焦自动关闭，适合划词小窗
         defaultSize: { width: 400, height: 260 },
+        // 定位到鼠标（迭代二）：helper 的 x/y 是物理像素，窗口坐标是逻辑点。
+        // 物理点 → 逻辑点：先按各显示器 scaleFactor 反推逻辑屏幕坐标，
+        // 再贴边收拢到工作区内（旧版 DefinitionWindow 的“优先在鼠标下方展开”逻辑）。
+        ...(context?.x !== undefined && context?.y !== undefined
+          ? { defaultPosition: placePopup(context.x, context.y) }
+          : {}),
       });
     })
     .catch(() => {
@@ -101,6 +108,50 @@ function MainApp() {
       </Text>
     </View>
   );
+}
+
+// 物理像素鼠标坐标 → 弹窗逻辑点坐标（迭代二，旧版 DefinitionWindow 的定位逻辑）。
+// Windows 多显示器下逻辑屏幕坐标 = 主显示器工作区原点起算的点；物理像素按所在
+// 显示器 scaleFactor 折算。先反推逻辑坐标，再向下展开 20pt，右/下溢出时向内收拢。
+function placePopup(px: number, py: number): { x: number; y: number } {
+  const W = 400, H = 260; // 与 defaultSize 一致；先算含边距的目标点
+  const MARGIN = 20;
+  // 找物理点所在的显示器（各显示器 bounds 是逻辑坐标 × scaleFactor 后的物理范围）
+  let lx = 0, ly = 0;
+  let found = false;
+  for (const d of displays()) {
+    const sf = d.scaleFactor || 1;
+    const p = {
+      x0: d.bounds.origin.x * sf, y0: d.bounds.origin.y * sf,
+      x1: (d.bounds.origin.x + d.bounds.size.width) * sf,
+      y1: (d.bounds.origin.y + d.bounds.size.height) * sf,
+    };
+    if (px >= p.x0 && px < p.x1 && py >= p.y0 && py < p.y1) {
+      lx = d.bounds.origin.x + (px - p.x0) / sf;
+      ly = d.bounds.origin.y + (py - p.y0) / sf;
+      found = true;
+      break;
+    }
+  }
+  if (!found) {
+    // 兜底：按主显示器 scale 折算（display 无匹配时 helper 坐标已在主屏）
+    const primary = displays().find((d) => d.primary);
+    const sf = primary?.scaleFactor || 1;
+    lx = px / sf;
+    ly = py / sf;
+  }
+  // 在鼠标右下展开；右/下溢出时向内收拢（含边距），不越过所在显示器工作区
+  const d = displays().find((dd) => lx >= dd.bounds.origin.x && lx < dd.bounds.origin.x + dd.bounds.size.width && ly >= dd.bounds.origin.y && ly < dd.bounds.origin.y + dd.bounds.size.height);
+  const vb = d?.visibleBounds;
+  let x = lx + MARGIN, y = ly + MARGIN;
+  if (vb) {
+    const vr = vb.origin.x + vb.size.width, vbo = vb.origin.y + vb.size.height;
+    if (x + W > vr) x = vr - W - MARGIN;
+    if (y + H > vbo) y = ly - H - MARGIN; // 下方放不下 → 鼠标上方展开
+    if (x < vb.origin.x) x = vb.origin.x + MARGIN;
+    if (y < vb.origin.y) y = vb.origin.y + MARGIN;
+  }
+  return { x, y };
 }
 
 // ---------- 划词弹窗 ----------
