@@ -1,6 +1,6 @@
-// 按钮：Button（胶囊：文字 + 可选图标）与 IconButton（圆形图标按钮）。包裹 nsh/base 的 Button，
+// 按钮：Button（文字 + 可选图标）与 IconButton（方形图标按钮），圆角统一为 radius（6）。包裹 nsh/base 的 Button，
 // 外观、悬停、按压、焦点环、禁用、忙碌都在这里；页面只选 variant / size。
-// iOS 的按钮族：primary 实心（filled）、default 浅玻璃（bordered）、secondary 灰色填充（gray）、ghost 纯文字（plain）、danger 实心红。
+// 按钮族：primary 实心近黑（filled）、default 浅玻璃（bordered）、secondary 灰色填充（gray）、ghost 纯文字（plain）、danger 实心红。
 import { Text, View, type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Icon, type IconName, type IconTone } from "./Icon";
@@ -35,11 +35,11 @@ const ICON_TONE: Record<ButtonVariant, IconTone> = {
   danger: "onDestructive",
 };
 
-// 一个 size 同时决定高度、内边距、字号、图标与间距（desktop 紧凑：24 / 32 / 36pt）；形状一律是胶囊
+// 一个 size 同时决定高度、内边距、字号、图标与间距（desktop 紧凑：24 / 32 / 36pt）
 const SIZE_CLASS: Record<ButtonSize, string> = {
-  sm: "h-6 px-2.5 gap-1 rounded-full",
-  md: "h-8 px-3.5 gap-1.5 rounded-full",
-  lg: "h-9 px-4 gap-2 rounded-full",
+  sm: "h-6 px-2 gap-1 rounded-(--radius)",
+  md: "h-8 px-3 gap-1.5 rounded-(--radius)",
+  lg: "h-9 px-4 gap-2 rounded-(--radius)",
 };
 const TEXT_SIZE: Record<ButtonSize, string> = { sm: "text-xs", md: "text-sm", lg: "text-sm" };
 
@@ -108,11 +108,11 @@ export interface IconButtonProps {
   children?: JSX.Element;
 }
 
-// 图标按钮是控件高度的圆
+// 图标按钮是控件高度的正方形
 const ICON_BOX: Record<ButtonSize, string> = {
-  sm: "size-6 rounded-full",
-  md: "size-8 rounded-full",
-  lg: "size-9 rounded-full",
+  sm: "size-6 rounded-(--radius)",
+  md: "size-8 rounded-(--radius)",
+  lg: "size-9 rounded-(--radius)",
 };
 
 export function IconButton(props: IconButtonProps) {

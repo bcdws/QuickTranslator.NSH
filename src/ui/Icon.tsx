@@ -101,7 +101,9 @@ export type IconTone =
   | "destructive"
   | "onDestructive"
   | "warning"
-  | "success";
+  | "success"
+  | "star"
+  | "amber";
 
 /** 尺寸刻度：sm 14 / md 16 / lg 20 */
 export type IconSize = "sm" | "md" | "lg";
@@ -126,6 +128,10 @@ export function toneColor(tone: IconTone): string {
       return token("warning");
     case "success":
       return token("success");
+    case "star":
+      return token("star");
+    case "amber":
+      return token("stage-mastered");
     default:
       return token("foreground");
   }

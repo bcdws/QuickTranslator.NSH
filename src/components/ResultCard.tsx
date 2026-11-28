@@ -154,7 +154,7 @@ export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: stri
                       <Text class="text-xs text-foreground">
                         {ex().en}
                       </Text>
-                      <View class="mt-0.5 border-l-2 border-border pl-2">
+                      <View class="mt-0.5">
                         <Text class="text-xs text-muted-foreground">{ex().zh.join(" ")}</Text>
                       </View>
                     </View>

@@ -25,7 +25,7 @@ export function StarButton(props: { session: LookupSession; size?: "sm" | "md" }
         <Icon
           name={props.session.starred() ? "starFill" : "star"}
           size={props.size === "md" ? "md" : "sm"}
-          tone={props.session.starred() ? "warning" : "muted"}
+          tone={props.session.starred() ? "star" : "muted"}
         />
       </View>
     </IconButton>

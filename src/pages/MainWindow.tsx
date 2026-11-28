@@ -35,8 +35,8 @@ export function MainWindow(props: { onOpenSettings: () => void }) {
                   accessibilityLabel={`连续复习 ${reviewStats().streak} 天`}
                   tooltip={<Tip text={`连续复习 ${reviewStats().streak} 天`} />}
                 >
-                  <Icon name="flame" size="sm" tone="warning" />
-                  <Text class="text-xs text-muted-foreground">{reviewStats().streak}</Text>
+                  <Icon name="flame" size="sm" tone="amber" />
+                  <Text class="text-xs font-medium text-stage-mastered tabular-nums">{reviewStats().streak}</Text>
                 </View>
               </If>
               <Button
@@ -57,7 +57,7 @@ export function MainWindow(props: { onOpenSettings: () => void }) {
         <View class="px-4 pt-3">
           <Surface variant="inset" padding="md">
             <View class="flex-row items-start gap-2">
-              <Icon name="info" size="sm" tone="primary" />
+              <Icon name="info" size="sm" tone="default" />
               <View class="flex-1 gap-1">
                 <Text class="text-sm font-medium text-foreground">Quick Translator 在系统托盘中运行</Text>
                 <Text class="text-xs text-muted-foreground">

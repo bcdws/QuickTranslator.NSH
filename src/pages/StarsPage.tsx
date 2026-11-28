@@ -14,7 +14,6 @@ import {
   ListRow,
   Menu,
   MenuItem,
-  MenuSeparator,
   Tabs,
   TextField,
   createToaster,
@@ -35,6 +34,7 @@ import {
   type Star,
 } from "../store/library";
 import { MASTERY_LABEL, type Mastery } from "../lemma";
+import { MasteryBadge, NextReview, nextReviewText } from "../components/Mastery";
 import { lookupInMain, openDetail } from "../store/nav";
 import { exportStars, revealInExplorer, type ExportFormat } from "../export";
 
@@ -47,6 +47,8 @@ export function playWord(word: string) {
 }
 
 interface RowAction {
+  /** 稳定的 id（测试与 key 用） */
+  id: string;
   label: string;
   icon: IconName;
   destructive?: boolean;
@@ -142,16 +144,20 @@ export function StarsPage() {
     }, { timeout: 5000 });
   }
 
+  /** 页面宽度：窄于 420pt 时行尾只留「详情 / 掌握 / 删除」 */
+  const pageWidth = signal(Number.POSITIVE_INFINITY);
+  const compact = () => pageWidth() < 420;
+
   function actionsFor(star: Star): RowAction[] {
     const mastered = masteryOfStar(star) === "mastered" && star.mastered;
     return [
-      { label: "查询", icon: "search", run: () => lookupInMain(star.word) },
-      { label: "详情", icon: "bookOpen", run: () => openDetail(star.word) },
-      { label: "发音", icon: "volume", run: () => playWord(star.word) },
+      { id: "lookup", label: "查询", icon: "search", run: () => lookupInMain(star.word) },
+      { id: "detail", label: "详情", icon: "bookOpen", run: () => openDetail(star.word) },
+      { id: "speak", label: "发音", icon: "volume", run: () => playWord(star.word) },
       mastered
-        ? { label: "取消已掌握", icon: "rotateCcw", run: () => setMastered([star.word], false) }
-        : { label: "标为已掌握（不再复习）", icon: "circleCheck", run: () => setMastered([star.word], true) },
-      { label: "删除", icon: "trash", destructive: true, run: () => remove([star.word]) },
+        ? { id: "mastered", label: "取消已掌握", icon: "rotateCcw", run: () => setMastered([star.word], false) }
+        : { id: "mastered", label: "标为已掌握（不再复习）", icon: "circleCheck", run: () => setMastered([star.word], true) },
+      { id: "delete", label: "删除", icon: "trash", destructive: true, run: () => remove([star.word]) },
     ];
   }
 
@@ -205,7 +211,7 @@ export function StarsPage() {
   );
 
   return (
-    <View class="flex-1">
+    <View class="flex-1" onLayout={(e) => pageWidth.set(e.bounds.size.width)}>
       {/* 顶栏：掌握程度标签 + 类型筛选 + 搜索 */}
       <View class="px-4 pt-2">
         <Tabs
@@ -281,7 +287,7 @@ export function StarsPage() {
             <If when={libraryLoaded()}>
               <If
                 when={query().trim()}
-                else={<Empty icon="star" title="还没有收藏" description="查词时点标题栏的星标即可收藏，之后会出现在复习中" />}
+                else={<Empty icon="star" tone="star" title="还没有收藏" description="查词时点标题栏的星标即可收藏，之后会出现在复习中" />}
               >
                 <Empty
                   icon="search"
@@ -329,28 +335,36 @@ export function StarsPage() {
                         {star().explain.replace(/\s*\n\s*/g, "；")}
                       </Text>
                     </View>
-                    <View class="items-end gap-0.5">
-                      <Badge
-                        label={MASTERY_LABEL[masteryOfStar(star())]}
-                        tone={masteryOfStar(star()) === "mastered" ? "success" : masteryOfStar(star()) === "learning" ? "primary" : "neutral"}
-                      />
-                      <If when={(lookupCounts().get(keyOf(star().word)) ?? 0) > 0}>
-                        <Text class="text-xs text-muted-foreground">查过 {lookupCounts().get(keyOf(star().word))} 次</Text>
+                    {/* 固定宽度的状态列：阶段标签 + 下一次复习 / 查询次数 */}
+                    <View class="w-28 items-end gap-1">
+                      <MasteryBadge star={star()} />
+                      <If
+                        when={nextReviewText(star())}
+                        else={
+                          <If when={(lookupCounts().get(keyOf(star().word)) ?? 0) > 0}>
+                            <Text class="text-xs text-muted-foreground tabular-nums">查过 {lookupCounts().get(keyOf(star().word))} 次</Text>
+                          </If>
+                        }
+                      >
+                        <NextReview star={star()} />
                       </If>
                     </View>
-                    <Menu
-                      align="end"
-                      trigger={<IconButton size="sm" icon="ellipsis" tone="muted" label="更多操作" />}
-                    >
-                      <Each of={actionsFor(star())} key={(a) => a.label}>
+                    {/* 行内操作：直接可点的图标按钮，悬停显示说明（右键菜单里也有同样的操作）；
+                        页面窄于 420pt 时收起「查询」「发音」，给单词和释义留出宽度 */}
+                    <View class="flex-row items-center">
+                      <Each of={actionsFor(star()).filter((a) => !compact() || (a.id !== "lookup" && a.id !== "speak"))} key={(a) => a.id}>
                         {(a) => (
-                          <>
-                            {a().destructive ? <MenuSeparator /> : null}
-                            <MenuItem label={a().label} icon={a().icon} destructive={a().destructive} onSelect={a().run} />
-                          </>
+                          <IconButton
+                            size="sm"
+                            testID={`star-${a().id}-${star().word}`}
+                            icon={a().icon}
+                            tone="muted"
+                            label={a().label}
+                            onPress={a().run}
+                          />
                         )}
                       </Each>
-                    </Menu>
+                    </View>
                   </ListRow>
                 </View>
               );
@@ -366,7 +380,7 @@ export function StarsPage() {
             {(item) => (
               <ListRow accessibilityLabel={item().word} onPress={() => lookupInMain(item().word)}>
                 <Text class="flex-1 text-sm font-medium text-foreground">{item().word}</Text>
-                <Text class="text-xs text-muted-foreground">查过 {item().count} 次</Text>
+                <Badge tone="frequent" label={`查过 ${item().count} 次`} />
                 <IconButton size="sm" icon="star" tone="muted" label="打开查词，在查词中收藏" onPress={() => lookupInMain(item().word)} />
               </ListRow>
             )}

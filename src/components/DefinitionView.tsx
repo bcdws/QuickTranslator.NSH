@@ -18,7 +18,6 @@ function Section(props: { title: string; loading?: boolean; testID?: string; sou
   return (
     <View testID={props.testID} class="pb-2.5">
       <View class="flex-row items-center gap-1.5">
-        <View class="w-0.5 self-stretch rounded-full bg-primary" />
         <Text class="font-semibold text-muted-foreground" style={{ fontSize: 13, lineHeight: 18, paddingTop: 2, paddingBottom: 2 }}>
           {props.title}
         </Text>
@@ -136,7 +135,7 @@ export function DefinitionView(props: { slots: Slot[]; scale?: TextScale }) {
                   <Text class="text-foreground" style={body()}>
                     {ex().en}
                   </Text>
-                  <View class="mt-0.5 border-l-2 border-border pl-2">
+                  <View class="mt-0.5">
                     <Each of={ex().zh}>
                       {(z) => (
                         <Text class="text-muted-foreground" style={{ fontSize: px - 1, lineHeight: lineOf(px - 1) }}>
@@ -313,7 +312,7 @@ export function PrimarySections(props: {
                 {(ex) => (
                   <View class="mb-1.5">
                     <WordWrapText text={ex().en} class="text-foreground" style={body()} />
-                    <View class="mt-0.5 border-l-2 border-border pl-2">
+                    <View class="mt-0.5">
                       <WordWrapText
                         text={ex().zh.join(" ")}
                         class="text-muted-foreground"

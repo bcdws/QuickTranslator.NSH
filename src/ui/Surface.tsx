@@ -1,14 +1,16 @@
 // 表面与展示：Surface（玻璃 / 分组卡片 / 内嵌）、Group（iOS 分组列表）、Badge、Separator、Empty、Spinner、Skeleton、Kbd、SectionTitle。
+// 圆角只有三档：radius-sm 4（徽标、键位、分段里的选中块）、radius 6（控件、行）、radius-lg 10（卡片、弹层、面板）。
 import { Text, View, type JSX } from "nsh";
 import { Progress } from "nsh/base";
-import { Icon, type IconName } from "./Icon";
+import { Icon, type IconName, type IconTone } from "./Icon";
 import { glassClass, glassStyle } from "./material";
+import { TAG_FONT } from "./fonts";
 
 export type SurfaceVariant = "glass" | "card" | "inset";
 
 const SURFACE: Record<SurfaceVariant, string> = {
   // 玻璃：浮在内容上的面板（结果卡）；材质见 material.ts
-  glass: "rounded-(--radius-xl)",
+  glass: "rounded-(--radius-lg)",
   // 分组卡片：iOS 分组列表的实色底，不描边
   card: "rounded-(--radius-lg) bg-card",
   // 内嵌：一层填充色（提示条、次要信息块）
@@ -36,25 +38,54 @@ export function Surface(props: {
   );
 }
 
-export type BadgeTone = "neutral" | "primary" | "success" | "warning";
+/** 徽标色调：中性 / 强调，以及学习阶段（新词 灰、学习中 蓝、已掌握 琥珀、常查 蓝） */
+export type BadgeTone = "neutral" | "primary" | "success" | "warning" | "new" | "learning" | "mastered" | "frequent";
 
 const BADGE: Record<BadgeTone, string> = {
   neutral: "bg-fill",
-  primary: "bg-primary/15",
+  primary: "bg-primary/10",
   success: "bg-success/15",
   warning: "bg-warning/15",
+  new: "bg-fill",
+  learning: "bg-stage-learning/12",
+  mastered: "bg-stage-mastered/14",
+  frequent: "bg-stage-learning/12",
+};
+const BADGE_FILL: Record<BadgeTone, string> = {
+  neutral: "bg-foreground/10",
+  primary: "bg-primary/15",
+  success: "bg-success/20",
+  warning: "bg-warning/20",
+  new: "bg-foreground/10",
+  learning: "bg-stage-learning/24",
+  mastered: "bg-stage-mastered/26",
+  frequent: "bg-stage-learning/24",
 };
 const BADGE_TEXT: Record<BadgeTone, string> = {
   neutral: "text-muted-foreground",
-  primary: "text-highlight",
+  primary: "text-foreground",
   success: "text-success",
   warning: "text-warning",
+  new: "text-muted-foreground",
+  learning: "text-stage-learning",
+  mastered: "text-stage-mastered",
+  frequent: "text-stage-learning",
 };
-
-export function Badge(props: { label: string; tone?: BadgeTone }) {
+/**
+ * 徽标：短状态、分类。`script` 时文字用英文标签字体 Poppins（学习阶段标签 New / Learning / Mastered），
+ * 这时 accessibilityLabel 给读屏的中文名称。
+ */
+export function Badge(props: { label: string; tone?: BadgeTone; script?: boolean; accessibilityLabel?: string }) {
+  const tone = () => props.tone ?? "neutral";
   return (
-    <View class={`h-5 justify-center rounded-full px-2 ${BADGE[props.tone ?? "neutral"]}`}>
-      <Text class={`text-xs ${BADGE_TEXT[props.tone ?? "neutral"]}`} style={{ numberOfLines: 1 }}>
+    <View
+      class={`flex-row items-center rounded-(--radius-sm) ${props.script ? "h-5 px-2" : "h-5 px-1.5"} ${BADGE[tone()]}`}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+    >
+      <Text
+        class={`${props.script ? "" : "text-xs font-medium"} ${BADGE_TEXT[tone()]}`}
+        style={props.script ? { fontFamily: TAG_FONT, fontSize: 12, lineHeight: 16, numberOfLines: 1 } : { numberOfLines: 1 }}
+      >
         {props.label}
       </Text>
     </View>
@@ -65,11 +96,15 @@ export function Separator(props: { vertical?: boolean }) {
   return <View class={props.vertical ? "w-px self-stretch bg-border" : "h-px bg-border"} />;
 }
 
-/** 空状态：图标 + 一句话 + 可选操作 */
-export function Empty(props: { icon?: IconName; title: string; description?: string; action?: JSX.Element }) {
+/** 空状态：浮起的图标块 + 一句话 + 可选操作；tone 给图标上色 */
+export function Empty(props: { icon?: IconName; tone?: IconTone; title: string; description?: string; action?: JSX.Element }) {
   return (
     <View class="flex-1 items-center justify-center gap-2 p-6">
-      {props.icon ? <Icon name={props.icon} size="lg" tone="muted" /> : null}
+      {props.icon ? (
+        <View class="mb-1 size-12 items-center justify-center rounded-(--radius-lg) bg-card shadow-sm inset-ring inset-ring-border">
+          <Icon name={props.icon} size="lg" tone={props.tone ?? "muted"} />
+        </View>
+      ) : null}
       <Text class="text-sm text-foreground text-center">{props.title}</Text>
       <If when={props.description}>
         <Text class="text-xs text-muted-foreground text-center">{props.description}</Text>
@@ -93,7 +128,7 @@ export function Spinner(props: { label?: string }) {
 
 /** 占位条：内容到达前缓慢呼吸 */
 export function Skeleton(props: { class?: string }) {
-  return <View class={`h-3 rounded-full bg-mask animate-pulse motion-reduce:animate-none ${props.class ?? ""}`} />;
+  return <View class={`h-3 rounded-(--radius-sm) bg-mask animate-pulse motion-reduce:animate-none ${props.class ?? ""}`} />;
 }
 
 /** 键位提示 */
@@ -117,14 +152,15 @@ export function SectionTitle(props: { title: string; level?: "page" | "section";
   );
 }
 
-/** 确定进度：0–100（下载等） */
-export function ProgressBar(props: { value: number; label: string }) {
+/** 确定进度：0–100（下载、复习进度） */
+export function ProgressBar(props: { value: number; label: string; size?: "xs" | "sm" }) {
+  const h = () => (props.size === "xs" ? "h-1" : "h-1.5");
   return (
     <Progress
       value={props.value}
       accessibilityLabel={props.label}
-      trackClass="h-1.5 rounded-full bg-fill overflow-hidden"
-      indicatorClass="h-1.5 rounded-full bg-primary transition-all duration-180 ease-out motion-reduce:transition-none"
+      trackClass={`${h()} rounded-full bg-fill overflow-hidden`}
+      indicatorClass={`${h()} rounded-full bg-primary transition-all duration-360 ease-out motion-reduce:transition-none`}
     />
   );
 }
