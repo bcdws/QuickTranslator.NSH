@@ -46,7 +46,6 @@ const SECTIONS: { value: Section; label: string; icon: "settings" | "sparkles" |
   { value: "general", label: "常规", icon: "settings" },
   { value: "providers", label: "翻译源", icon: "listChecks" },
   { value: "ai", label: "模型配置", icon: "sparkles" },
-  { value: "baidu", label: "百度翻译", icon: "languages" },
   { value: "sync", label: "收藏同步", icon: "refresh" },
   { value: "about", label: "关于", icon: "info" },
 ];
@@ -417,7 +416,7 @@ const PROVIDER_INFO: Record<ProviderKey, string> = {
 };
 
 function providerNote(id: ProviderKey): string {
-  if (id === "baidu" && !(settings().baidu.appId && settings().baidu.secretKey)) return "未配置，到「百度翻译」中填写";
+  if (id === "baidu" && !(settings().baidu.appId && settings().baidu.secretKey)) return "未配置：展开下方填写 APP ID 与密钥";
   if (id === "ai" && !settings().ai.endpoint.trim()) return "未配置，到「模型配置」中填写";
   return "";
 }
@@ -455,11 +454,11 @@ function ProvidersSection() {
       <Surface variant="card" padding="none" class="overflow-hidden">
         <Each of={order()}>
           {(id, index) => (
-            <View
-              testID={`provider-row-${id()}`}
-              class="min-h-12 flex-row items-center gap-3 px-3 py-2"
-              classList={{ "border-t border-border": index() > 0 }}
-            >
+            <View classList={{ "border-t border-border": index() > 0 }}>
+              <View
+                testID={`provider-row-${id()}`}
+                class="min-h-12 flex-row items-center gap-3 px-3 py-2"
+              >
               <View class="flex-row">
                 <IconButton
                   size="sm"
@@ -490,6 +489,10 @@ function ProvidersSection() {
                 checked={enabled(id())}
                 onChange={(v) => setProviderEnabled(id(), v)}
               />
+              </View>
+              <If when={id() === "baidu" && enabled(id())}>
+                <BaiduFields />
+              </If>
             </View>
           )}
         </Each>
@@ -498,13 +501,12 @@ function ProvidersSection() {
   );
 }
 
-function BaiduSection() {
+function BaiduFields() {
   const baidu = () => settings().baidu;
   const setBaidu = (patch: Partial<ReturnType<typeof baidu>>) =>
     updateSettings((s) => ({ ...s, baidu: { ...s.baidu, ...patch } }));
   return (
-    <View class="gap-5">
-      <SectionTitle title="百度翻译" />
+    <View testID="baidu-fields" class="gap-2 border-t border-border/60 bg-muted/40 px-3 py-3">
       <Text class="text-xs text-muted-foreground">
         在百度翻译开放平台（fanyi-api.baidu.com）申请通用翻译 API 后填写。不填则不显示百度翻译结果。
       </Text>
@@ -697,7 +699,7 @@ export function SettingsPage() {
           onChange={(v) => setSettingsSection(v as Section)}
         />
       </View>
-      <Scroll class="flex-1">
+      <Scroll class="flex-1" testID="settings-scroll">
         <View class="gap-4 p-5" style={content.style}>
           <If when={section() === "general"}>
             <GeneralSection />
@@ -707,9 +709,6 @@ export function SettingsPage() {
           </If>
           <If when={section() === "providers"}>
             <ProvidersSection />
-          </If>
-          <If when={section() === "baidu"}>
-            <BaiduSection />
           </If>
           <If when={section() === "sync"}>
             <SyncSection />
