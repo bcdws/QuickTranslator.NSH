@@ -1,0 +1,138 @@
+// OpenAI 兼容 chat/completions 流式调用（旧版 Services/ChatGptService.cs）：
+// - max_tokens 来自设置（推理模型的思考也算在内，默认 2000）；
+// - 设置中的「额外参数」（JSON 对象）合并到请求体顶层，同名字段以额外参数为准；
+// - 带 stream_options.include_usage 获取用量；服务不认识这个参数时去掉重试一次并记住该地址，用量改为按字数估算；
+// - 每次调用记入用量统计（store/usage）。
+import { settings } from "./settings";
+import { estimateTokens, recordUsage, type AiPurpose } from "./store/usage";
+
+export interface ChatOptions {
+  system: string;
+  user: string;
+  purpose: AiPurpose;
+  temperature: number;
+  onDelta?: (delta: string) => void;
+  signal?: AbortSignal;
+}
+
+/** 明确拒绝 stream_options 的接口地址 */
+let usageOptionRejected = "";
+
+export function aiConfigured(): boolean {
+  return !!settings().ai.endpoint.trim();
+}
+
+/** 解析「额外参数」：空串为 {}；不是 JSON 对象时返回 null（设置页据此提示） */
+export function parseExtraParams(text: string): Record<string, unknown> | null {
+  if (!text.trim()) return {};
+  try {
+    const v = JSON.parse(text);
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function chat(opts: ChatOptions): Promise<string> {
+  const { endpoint, apiKey, model, maxTokens, extraParams } = settings().ai;
+  if (!endpoint.trim()) throw new Error("ai-not-configured");
+  const url = endpoint.trim().replace(/\/+$/, "") + "/chat/completions";
+  const extra = parseExtraParams(extraParams) ?? {};
+  const userSetsStreamOptions = "stream_options" in extra;
+
+  const buildBody = (withUsage: boolean) =>
+    JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: opts.system },
+        { role: "user", content: opts.user },
+      ],
+      stream: true,
+      temperature: opts.temperature,
+      max_tokens: maxTokens,
+      ...(withUsage ? { stream_options: { include_usage: true } } : {}),
+      ...extra,
+    });
+  const send = (withUsage: boolean) =>
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
+      body: buildBody(withUsage),
+      signal: opts.signal,
+    });
+
+  let withUsage = usageOptionRejected !== url && !userSetsStreamOptions;
+  let res = await send(withUsage);
+  if (!res.ok && withUsage) {
+    const detail = await res.text().catch(() => "");
+    if (/stream_options/i.test(detail)) {
+      usageOptionRejected = url;
+      withUsage = false;
+      res = await send(false);
+    } else {
+      throw new Error(`HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
+    }
+  }
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(`HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
+  }
+  if (!res.body) throw new Error("no-body");
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let full = "";
+  let streamError: string | undefined;
+  let usage: { prompt_tokens?: number; completion_tokens?: number } | undefined;
+  const handleLine = (raw: string) => {
+    const line = raw.trim();
+    if (!line.startsWith("data:")) return;
+    const payload = line.slice(5).trim();
+    if (payload === "[DONE]") return;
+    try {
+      const chunk = JSON.parse(payload);
+      if (chunk.error) {
+        streamError = chunk.error.message ?? String(chunk.error);
+        return;
+      }
+      if (chunk.usage) usage = chunk.usage;
+      // choices 可能为空数组（最后的 usage 块、心跳块）
+      const choice = chunk.choices?.[0];
+      if (choice?.usage) usage = choice.usage;
+      const delta = choice?.delta?.content;
+      if (typeof delta === "string" && delta) {
+        full += delta;
+        opts.onDelta?.(delta);
+      }
+    } catch {
+      // 不完整或非 JSON 行：忽略
+    }
+  };
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buffer.indexOf("\n")) >= 0) {
+        handleLine(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+      }
+    }
+    if (buffer) handleLine(buffer);
+  } finally {
+    // 用量：服务返回的为准，否则按字数估算
+    if (usage?.prompt_tokens != null || usage?.completion_tokens != null)
+      recordUsage(opts.purpose, usage.prompt_tokens ?? 0, usage.completion_tokens ?? 0, false);
+    else
+      recordUsage(
+        opts.purpose,
+        estimateTokens(opts.system) + estimateTokens(opts.user) + 8,
+        estimateTokens(full),
+        true
+      );
+  }
+  if (streamError) throw new Error(streamError);
+  return full;
+}

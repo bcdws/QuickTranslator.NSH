@@ -19,6 +19,10 @@ export interface AiSettings {
   model: string;
   /** 系统提示词，{context} {app} {title} 占位符（旧版 RenderPrompt 约定） */
   prompt: string;
+  /** 回答的长度上限（推理模型的思考也算在内），旧版 GptMaxTokens，默认 2000 */
+  maxTokens: number;
+  /** 额外参数（JSON 对象，原样合并到请求体），旧版 GptExtraParams */
+  extraParams: string;
 }
 
 export interface BaiduSettings {
@@ -77,6 +81,8 @@ export const DEFAULT_SETTINGS: Settings = {
     apiKey: "",
     model: "kimi-latest-8k", // 旧版 ConfigService.cs:112
     prompt: DEFAULT_AI_PROMPT,
+    maxTokens: 2000,
+    extraParams: "",
   },
   baidu: { appId: "", secretKey: "" },
 };
@@ -108,6 +114,8 @@ function coerce(value: unknown): Settings {
       apiKey: str(ai.apiKey, ""),
       model: str(ai.model, D.ai.model, false),
       prompt: str(ai.prompt, D.ai.prompt, false),
+      maxTokens: num(ai.maxTokens, 100, 64000, D.ai.maxTokens),
+      extraParams: str(ai.extraParams, ""),
     },
     baidu: { appId: str(baidu.appId, "").trim(), secretKey: str(baidu.secretKey, "").trim() },
   };
