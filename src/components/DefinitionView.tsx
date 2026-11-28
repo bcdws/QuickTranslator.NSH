@@ -2,8 +2,8 @@
 // 按原版顺序一节接一节：GPT → 释义 → 例句 → 有道翻译 → 百度翻译（额外的免费源排在后面）。
 // 每节标题左边 2px 强调色竖条、13px 半粗小标题；内容字号跟随「弹框字号」档位（12/13/15/17），
 // 来源之间不再各占一张玻璃卡，也没有每源复制按钮——复制统一在标题栏。
-import { Text, View, signal, type JSX } from "nsh";
-import { Button, Icon } from "../ui";
+import { Text, View, type JSX } from "nsh";
+import { Icon } from "../ui";
 import type { Slot } from "../lookup";
 import { providerLabel, type ProviderId } from "../providers";
 import { errorText, type TextScale } from "./ResultCard";
@@ -218,9 +218,8 @@ export function PrimarySections(props: {
       .split("；")
       .map((x) => x.trim())
       .filter(Boolean);
-  /** 默认最多展示 6 条义项，避免 record/deep 这类多义词刷屏；可展开看全部 */
-  const expanded = signal(false);
-  const MAX_MEANINGS = () => (expanded() ? 999 : 6);
+  /** 每个词性：普通源最多 4 条、AI 最多 3 条，合计最多 7 条，避免刷屏 */
+  const MAX_BASE_PER_GROUP = 4;
   const baseGroups = () => {
     const out: { pos: string; senses: string[] }[] = [];
     for (const l of allLines()) {
@@ -232,18 +231,12 @@ export function PrimarySections(props: {
       }
       g.senses.push(...senses(l.text));
     }
-    let left = MAX_MEANINGS();
-    for (const g of out) {
-      g.senses = g.senses.slice(0, Math.max(0, left));
-      left -= g.senses.length;
-    }
+    for (const g of out) g.senses = g.senses.slice(0, MAX_BASE_PER_GROUP);
     return out.filter((g) => g.senses.length);
   };
   const aiParsed = () => parseAiSenses(aiText());
-  /** 词典义项在前，AI 义项按词性并进同一组（同词性、去重、限量） */
-  const groups = () => mergeSenses(baseGroups(), aiParsed().groups);
-  const totalSenses = () => allLines().reduce((n, l) => n + senses(l.text).length, 0);
-  const truncated = () => !expanded() && totalSenses() > MAX_MEANINGS();
+  /** 词典义项在前，AI 义项按词性并进同一组（同词性、去重；每组普通 4 + AI 3，最多 7） */
+  const groups = () => mergeSenses(baseGroups(), aiParsed().groups, { maxPerGroup: 7, maxExtraPerGroup: 3 });
   const examples = () => (primary()?.status === "ok" ? (primary()!.value?.examples ?? []) : []);
   const dict = () => primary()?.id === "dictcn";
   const machineText = () =>
@@ -282,39 +275,26 @@ export function PrimarySections(props: {
             <View class="gap-2">
               <Each of={groups()} key={(g) => g.pos}>
                 {(g) => (
-                  <View class="gap-0.5">
-                    <If when={!!g().pos}>
-                      <Text class="text-xs font-medium text-muted-foreground">{g().pos}</Text>
-                    </If>
-                    <Text class="text-foreground" style={body()}>
-                      {g().senses.join("；")}
-                    </Text>
+                  <View class="gap-1">
+                    <View class="flex-row items-baseline gap-1.5">
+                      <If when={!!g().pos}>
+                        <Text class="text-xs font-medium text-muted-foreground">{g().pos}</Text>
+                      </If>
+                      <Text class="text-[10px] text-muted-foreground">{g().senses.length} 条</Text>
+                    </View>
+                    <View class="gap-0.5">
+                      <Each of={g().senses} key={(s) => s}>
+                        {(s) => (
+                          <Text class="text-foreground" style={body()}>
+                            {s()}
+                          </Text>
+                        )}
+                      </Each>
+                    </View>
                   </View>
                 )}
               </Each>
-              <View class="flex-row">
-                <If when={truncated()}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    testID="toggle-more-senses"
-                    class="self-start"
-                    label="展开全部释义"
-                    onPress={() => expanded.set(true)}
-                  />
-                </If>
-                <If when={expanded()}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    testID="collapse-senses"
-                    class="self-start"
-                    label="收起"
-                    onPress={() => expanded.set(false)}
-                  />
-                </If>
-              </View>
-            </View>
+             </View>
           </If>
           <If when={!!groups().length && aiParsed().notes.length}>
             <View class="mt-1">
