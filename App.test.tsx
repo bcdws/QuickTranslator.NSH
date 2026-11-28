@@ -65,6 +65,7 @@ test("填写百度 APP ID 与密钥后出现百度翻译结果", async () => {
   });
   await app.press("id:open-settings");
   await app.press("id:nav-providers");
+  await app.press("id:provider-config-baidu");
   await app.type("id:baidu-appid", "2015063000000001");
   await app.type("id:baidu-secret", "12345678");
   await app.type("id:query-input", "apple");
