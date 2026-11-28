@@ -3,7 +3,7 @@
 // 只用 ui 层控件；颜色、圆角、字号都来自令牌与刻度。
 // 动效：结果到达时上浮 8pt 淡入（slow, ease-out）；复制成功图标由「复制」切换为「对勾」（base）。
 import { createMotion, effect, signal, Text, View, Clipboard, type JSX } from "nsh";
-import { Icon, IconButton, Skeleton, Spinner, motion } from "../ui";
+import { Icon, IconButton, Skeleton, Spinner, motion, Button } from "../ui";
 import { providerLabel } from "../providers";
 import type { Slot } from "../lookup";
 
@@ -23,6 +23,46 @@ export function errorText(error?: string): string {
 /** 正文字号档位（弹框可调） */
 export type TextScale = "sm" | "md" | "lg" | "xl";
 const BODY: Record<TextScale, string> = { sm: "text-xs", md: "text-sm", lg: "text-base", xl: "text-lg" };
+
+/** 长释义默认只显示前两三个分句（dict.cn 的 check 一条能有一屏），需要时手动展开 */
+const CLAMP = 140;
+function clampText(text: string): { shown: string; clipped: boolean } {
+  if (text.length <= CLAMP) return { shown: text, clipped: false };
+  const boundary = Math.max(
+    text.lastIndexOf("；", CLAMP),
+    text.lastIndexOf(";", CLAMP),
+    text.lastIndexOf("，", CLAMP),
+    text.lastIndexOf(",", CLAMP),
+    text.lastIndexOf("、", CLAMP),
+    text.lastIndexOf(" ", CLAMP)
+  );
+  const end = boundary > CLAMP / 2 ? boundary : CLAMP;
+  return { shown: `${text.slice(0, end)}…`, clipped: true };
+}
+
+function MeaningLine(props: { pos?: string; text: string; body: string }) {
+  const expanded = signal(false);
+  const clamp = clampText(props.text);
+  return (
+    <View class="gap-0.5">
+      <Text class={`${props.body} text-foreground`}>
+        <If when={props.pos}>
+          <Text class="text-muted-foreground">{props.pos} </Text>
+        </If>
+        {expanded() ? props.text : clamp.shown}
+      </Text>
+      <If when={clamp.clipped}>
+        <Button
+          size="sm"
+          variant="ghost"
+          class="self-start -ml-1"
+          label={expanded() ? "收起" : "展开全文"}
+          onPress={() => expanded.set(!expanded())}
+        />
+      </If>
+    </View>
+  );
+}
 
 export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: string; /** 标题行最前的拖动手柄 */ handle?: JSX.Element }) {
   const copied = signal(false);
@@ -102,18 +142,12 @@ export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: stri
               <Text class="text-sm text-highlight">{props.slot.value?.phonetic}</Text>
             </If>
             <Each of={props.slot.value?.lines ?? []} key={(l) => `${l.pos ?? ""}|${l.text}`}>
-              {(line) => (
-                <Text class={`${body()} text-foreground`}>
-                  <If when={line().pos}>
-                    <Text class="text-muted-foreground">{line().pos} </Text>
-                  </If>
-                  {line().text}
-                </Text>
-              )}
+              {(line) => <MeaningLine pos={line().pos} text={line().text} body={body()} />}
             </Each>
             {/* 例句（dict.cn）：英文 + 中文翻译 */}
             <If when={props.slot.value?.examples?.length}>
               <View class="mt-1 gap-1.5">
+                <Text class="text-xs font-medium text-muted-foreground">例句</Text>
                 <Each of={props.slot.value?.examples?.slice(0, 3) ?? []} key={(ex) => ex.en}>
                   {(ex) => (
                     <View class="gap-0.5">
