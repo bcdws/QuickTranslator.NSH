@@ -125,3 +125,23 @@ test("收藏列表：出现收藏、删除后可撤销、标为已掌握", async
   await app.press("role:button[撤销]");
   await app.waitFor("id:star-row-apple");
 });
+
+test("收藏详情：从更多菜单打开，显示释义与查词历史", async () => {
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    network: {
+      "GET *://api.mymemory.translated.net/get*": { status: 200, body: JSON.stringify({ responseData: { translatedText: "苹果" } }) },
+    },
+  });
+  await app.type("id:query-input", "apple");
+  await app.press("id:query-button");
+  await app.waitFor("text:苹果");
+  await app.press("id:star-button");
+  await app.waitFor("role:button[取消收藏]");
+  await app.press("role:tab[收藏 1]");
+  await app.press("role:button[更多操作]");
+  await app.press("text:详情");
+  expect(app.windowIds()).toContain("star-detail");
+  await app.waitFor("text:查词历史（1 次）");
+  await app.waitFor("text:苹果");
+});
