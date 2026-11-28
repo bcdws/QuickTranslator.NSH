@@ -1,5 +1,6 @@
 {
   "name": "quick-translator",
+  "id": "com.dc.quicktranslator",
   "version": "2.0.0",
   "capabilities": {
     "application": true,
