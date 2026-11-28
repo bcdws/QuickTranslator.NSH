@@ -85,3 +85,9 @@ nsh package App.tsx --target windows
 
 - Windows 防火墙会弹一次授权（需要联网查词），点「允许」即可
 - 程序启动后在系统托盘中运行；双击托盘图标或再次启动程序打开主窗口
+
+## 许可与致谢
+
+本项目复刻自 [DC.Translator](https://github.com/Vict0r-Chen/DC.Translator)（Victor Chen，MIT 协议）：
+功能设计、翻译源与提示词、复习算法等逻辑移植自原项目，程序图标沿用原版。本项目同样以 MIT 协议发布，见 [LICENSE](LICENSE)。
+图标库为 [Lucide](https://lucide.dev)（ISC 协议）。
