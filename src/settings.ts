@@ -60,6 +60,8 @@ export type ProviderKey = (typeof PROVIDER_IDS)[number];
 export interface Settings {
   /** 界面主题（旧版 Dark / Light / Pink，新增跟随系统） */
   theme: ThemeName;
+  /** 自动下载新版本，退出时安装（不再询问） */
+  autoUpdate: boolean;
   /** 有待复习的单词时发系统通知（每天最多 2 次，旧版 EnableReviewReminder） */
   reviewReminder: boolean;
   /** 取词时记下所在句子与出处（程序、窗口），旧版 EnableContextCapture，默认关闭 */
@@ -114,6 +116,7 @@ export const DEFAULT_AI_PROMPT =
 export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
   reviewReminder: true,
+  autoUpdate: false,
   contextCapture: false,
   openLinks: true,
   excludedApps: [],
@@ -187,6 +190,7 @@ function coerce(value: unknown): Settings {
   return {
     theme: oneOf(raw.theme, ["system", "light", "dark", "pink"] as const, D.theme),
     reviewReminder: bool(raw.reviewReminder, D.reviewReminder),
+    autoUpdate: bool(raw.autoUpdate, D.autoUpdate),
     contextCapture: bool(raw.contextCapture, D.contextCapture),
     openLinks: bool(raw.openLinks, D.openLinks),
     excludedApps: Array.isArray(raw.excludedApps) ? normalizeAppList(raw.excludedApps) : [],
