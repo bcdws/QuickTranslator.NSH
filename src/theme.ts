@@ -41,6 +41,11 @@ const PINK_COLORS: Record<string, string> = {
   "stage-learning": "#8a3a5a",
   "stage-mastered": "#c78500",
   star: "#f2a516",
+  paper: "#fffafb",
+  ink: "#3b1d2a",
+  "ink-muted": "#8a5a6e",
+  rule: "#3b1d2a1a",
+  grid: "#3b1d2a0a",
 };
 
 const PINK: Theme = {

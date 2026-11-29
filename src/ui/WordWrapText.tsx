@@ -2,7 +2,13 @@
 // 不会把 longword 从中间截断（NSH 的 Text 默认按字符断行）。
 import { Text, View, type JSX, type TextStyle } from "nsh";
 
-const TOKEN = /([A-Za-z0-9][A-Za-z0-9'’._@#\-+$%&/=:]*)|(\s+)|([^\sA-Za-z0-9])/g;
+// 避头尾：左括号、左引号跟着后面的字走，句读与右括号跟着前面的字走（不留在行尾 / 不出现在行首）
+const OPEN = "（《「『“‘(\\[";
+const CLOSE = "）》」』”’)\\]，。；：！？、,.;:!?…";
+const TOKEN = new RegExp(
+  `([${OPEN}]*[A-Za-z0-9][A-Za-z0-9'’._@#\\-+$%&/=:]*[${CLOSE}]*)|(\\s+)|([${OPEN}]*[^\\sA-Za-z0-9][${CLOSE}]*)`,
+  "g"
+);
 
 export interface WordWrapTextProps {
   text: string;

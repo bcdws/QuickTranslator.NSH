@@ -1,7 +1,26 @@
-// 自绘窗口外框：可拖动的标题栏（DragBar）与八方向缩放热区（ResizeEdges），给无边框弹框用。
-import { View, type JSX } from "nsh";
+// 自绘窗口外框：
+// - WindowFrame：普通窗口隐藏系统标题栏后自绘的纸色标题栏（系统标题栏不跟随主题，亮色下是纯白）；
+//   最小化 / 最大化 / 关闭按钮仍是系统按钮，由 NSH 按平台样式绘制在右侧（macOS 是左侧红绿灯），TitleBar 自动给它们让位
+// - DragBar（可拖动的标题栏）与八方向缩放热区（ResizeEdges）：给无边框弹框用
+import { Text, View, type JSX } from "nsh";
 import { TitleBar } from "nsh/base";
 import type { ResizeEdge } from "nsh/types";
+
+/** 隐藏系统标题栏的窗口：用法 <Window titleBar={HIDDEN_TITLE_BAR}><WindowFrame title="设置">…</WindowFrame></Window> */
+export const HIDDEN_TITLE_BAR = { style: "hidden" as const, height: 32 };
+
+export function WindowFrame(props: { title: string; children?: JSX.Element }) {
+  return (
+    <View class="flex-1 bg-background">
+      <TitleBar class="h-8 flex-row items-center border-b border-border bg-background px-3">
+        <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {props.title}
+        </Text>
+      </TitleBar>
+      <View class="flex-1">{props.children}</View>
+    </View>
+  );
+}
 
 export function DragBar(props: { children?: JSX.Element }) {
   return (
@@ -20,12 +39,22 @@ const EDGES: { edge: ResizeEdge; class: string; cursor: "ns-resize" | "ew-resize
   { edge: "bottomLeft", class: "absolute left-0 bottom-0 size-3", cursor: "nesw-resize" },
 ];
 
-/** 叠在窗口内容最上层的缩放热区（光标只在热区内变化，描述真实的拖拽） */
-export function ResizeEdges() {
+/**
+ * 叠在窗口内容最上层的缩放热区（光标只在热区内变化，描述真实的拖拽）。
+ * onEdgeEnter / onEdgeLeave：指针进出热区，窗口跟随内容大小时用来在拖动前暂停跟随。
+ */
+export function ResizeEdges(props: { onEdgeEnter?: () => void; onEdgeLeave?: () => void }) {
   return (
     <>
       {EDGES.map((e) => (
-        <View desktop={{ windowResize: e.edge }} class={e.class} style={{ cursor: e.cursor }} />
+        <View
+          testID={`resize-${e.edge}`}
+          desktop={{ windowResize: e.edge }}
+          class={e.class}
+          style={{ cursor: e.cursor }}
+          onMouseEnter={() => props.onEdgeEnter?.()}
+          onMouseLeave={() => props.onEdgeLeave?.()}
+        />
       ))}
     </>
   );

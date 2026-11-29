@@ -184,13 +184,13 @@ function GeneralSection() {
             onChange={(v) => updateSettings((s) => ({ ...s, popupFontSize: v as typeof s.popupFontSize }))}
           />
         </Row>
-        <Row label="宽度">
+        <Row label="最大宽度" description="弹框随内容收放，这是它最宽能到多少；长段落的弹框比单词的宽一些">
           <Segmented
             testID="popup-width"
             accessibilityLabel="弹框宽度"
             options={WIDTH_OPTIONS}
             value={settings().popupWidth}
-            onChange={(v) => updateSettings((s) => ({ ...s, popupWidth: v as typeof s.popupWidth, popupSize: null }))}
+            onChange={(v) => updateSettings((s) => ({ ...s, popupWidth: v as typeof s.popupWidth }))}
           />
         </Row>
       </Group>

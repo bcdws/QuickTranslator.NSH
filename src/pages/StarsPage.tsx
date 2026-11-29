@@ -37,6 +37,7 @@ import { MASTERY_LABEL, type Mastery } from "../lemma";
 import { MasteryBadge, NextReview, nextReviewText } from "../components/Mastery";
 import { lookupInMain, openDetail } from "../store/nav";
 import { exportStars, revealInExplorer, type ExportFormat } from "../export";
+import { READING_SERIF } from "../ui/fonts";
 
 type MasteryFilter = "all" | Mastery | "frequent";
 type TypeFilter = "all" | "word" | "sentence";
@@ -324,7 +325,7 @@ export function StarsPage() {
                   >
                     <View class="flex-1 gap-0.5">
                       <View class="flex-row items-baseline gap-2">
-                        <Text class="text-sm font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                        <Text class="text-foreground" style={{ fontFamily: READING_SERIF, fontSize: 16, lineHeight: 22, numberOfLines: 1 }}>
                           {star().word}
                         </Text>
                         <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
@@ -379,7 +380,7 @@ export function StarsPage() {
           <List each={frequent()} keyExtractor={(f) => keyOf(f.word)} estimatedItemSize={44} class="flex-1" contentClass="px-2 py-2">
             {(item) => (
               <ListRow accessibilityLabel={item().word} onPress={() => lookupInMain(item().word)}>
-                <Text class="flex-1 text-sm font-medium text-foreground">{item().word}</Text>
+                <Text class="flex-1 text-foreground" style={{ fontFamily: READING_SERIF, fontSize: 15, lineHeight: 20 }}>{item().word}</Text>
                 <Badge tone="frequent" label={`查过 ${item().count} 次`} />
                 <IconButton size="sm" icon="star" tone="muted" label="打开查词，在查词中收藏" onPress={() => lookupInMain(item().word)} />
               </ListRow>

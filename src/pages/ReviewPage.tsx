@@ -12,6 +12,7 @@ import { dueCount, dueStars, reviewStats, submitReview, type ReviewGrade } from 
 import { lookupsOf, starOf, type Star } from "../store/library";
 import { formatTime } from "../export";
 import { playWord } from "./StarsPage";
+import { READING_SERIF } from "../ui/fonts";
 
 export const REVIEW_WINDOW_ID = "review";
 
@@ -132,7 +133,7 @@ export function ReviewPage() {
                 <View class="gap-5 p-6" style={card.style}>
                   <View class="items-center gap-1">
                     <View class="flex-row items-center gap-2">
-                      <Text testID="review-word" class="text-2xl font-semibold text-foreground">
+                      <Text testID="review-word" class="text-foreground" style={{ fontFamily: READING_SERIF, fontSize: 28, lineHeight: 36 }}>
                         {s().word}
                       </Text>
                       <IconButton size="sm" icon="volume" tone="muted" label="发音" onPress={() => playWord(s().word)} />

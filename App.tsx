@@ -1,7 +1,7 @@
 // Quick Translator —— NSH 版应用外壳：窗口、托盘、全局热键、取词 helper 接线。页面逻辑在 src/pages。
 // 旧版对应：DC.Translator（WPF）App + Bootstrapper。
 import { effect, mount, signal, Clipboard } from "nsh";
-import { Window, Application, Menu, Tray, GlobalShortcut, type WindowRef } from "nsh/desktop";
+import { Window, Application, Menu, Tray, GlobalShortcut } from "nsh/desktop";
 import { MainWindow } from "./src/pages/MainWindow";
 import {
   closeDetail,
@@ -16,9 +16,10 @@ import {
 import { ReviewPage, REVIEW_WINDOW_ID } from "./src/pages/ReviewPage";
 import { startReviewReminders } from "./src/reminder";
 import { StarDetailPage } from "./src/pages/StarDetailPage";
-import { PopupPage, POPUP_ID } from "./src/pages/PopupPage";
+import { HIDDEN_TITLE_BAR, WindowFrame } from "./src/ui";
+import { PopupPage, POPUP_ID, POPUP_MIN_SIZE, POPUP_OPEN_SIZE } from "./src/pages/PopupPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
-import { isFirstRun, flushSettings, loadSettings, settings, updateSettings } from "./src/settings";
+import { isFirstRun, flushSettings, loadSettings, settings } from "./src/settings";
 import { openIfLink } from "./src/links";
 import { launchAtLogin, setLaunchAtLogin } from "./src/launch";
 import { watchTheme } from "./src/theme";
@@ -26,7 +27,6 @@ import { flushLibrary, loadLibrary } from "./src/store/library";
 import { loadUsage } from "./src/store/usage";
 import { capturePaused, setCapturePaused, setHelperCallbacks, watchHelperSettings, type CapturedInfo } from "./src/helperProc";
 import { extractSentence, type CaptureContext } from "./src/context";
-import { termTypeOf } from "./src/lemma";
 import { placePopup } from "./src/popupPlacement";
 import trayIcon from "./assets/app-32.png";
 import { checkForUpdatesNow, startUpdateChecks } from "./src/update";
@@ -36,9 +36,6 @@ import { startAutoSync, syncConfigured, syncNow } from "./src/sync";
 // 启动时驻留托盘（旧版行为）；第一次运行时打开主窗口并提示用法
 const mainOpen = signal(false);
 
-// 弹框宽度档位（旧版 PopupWidth 360–640，默认 420）
-const POPUP_WIDTH = { narrow: 360, normal: 420, wide: 560 } as const;
-const POPUP_HEIGHT = 320;
 
 // ---------- 划词弹框 ----------
 
@@ -56,46 +53,30 @@ function openQuickLookupWith(info: CapturedInfo | null) {
       if (!trimmed) return;
       // 取到的是网址或文件路径：直接打开，不翻译（设置「打开网址和路径」）
       if (info && settings().openLinks && (await openIfLink(trimmed))) return;
-      // 用户拖动缩放过就用记住的大小，否则按「弹框宽度」档位
-      const size = settings().popupSize ?? { width: POPUP_WIDTH[settings().popupWidth], height: POPUP_HEIGHT };
-      // 句子/大段文本只看译文：隐藏输入框后按紧凑高度打开，不覆盖单词弹框记住的高度
-      const sentence = termTypeOf(trimmed) === "sentence";
-      const popupSize = sentence ? { width: size.width, height: Math.min(size.height, 220) } : size;
+      // 弹框随内容收放（PopupPage 里 sizeToContent）：先按最小尺寸打开、定位，内容排好后再按实际大小重新定位
+      const popupSize = POPUP_OPEN_SIZE;
       const context: CaptureContext | null = info
         ? { app: info.app, title: info.title, context: extractSentence(info.paragraph, trimmed), x: info.x, y: info.y }
         : null;
       Window.get(POPUP_ID)?.close();
-      const popup = Window.open(() => <PopupPage text={trimmed} context={context} />, {
+      Window.open(() => <PopupPage text={trimmed} context={context} />, {
         id: POPUP_ID,
         title: "划词翻译",
         kind: "popup", // 无边框、失焦关闭
         defaultSize: popupSize,
-        minSize: { width: 280, height: 160 },
+        minSize: POPUP_MIN_SIZE,
+        sizeToContent: true,
         resizable: true,
+        // 透明窗口：圆角由弹框自己画（比系统的 8pt 更大），系统阴影保留
+        transparent: true,
+        shadow: true,
         closeOnEscape: true,
         ...(context?.x !== undefined && context?.y !== undefined
           ? { defaultPosition: placePopup(context.x, context.y, popupSize.width, popupSize.height) }
           : { defaultPosition: "center" as const }),
       });
-      if (!sentence) rememberPopupSize(popup, size);
     })
     .catch(() => {});
-}
-
-// 手动缩放弹框后记住大小（移动不算；连续拖动只在停下后保存一次）
-function rememberPopupSize(popup: WindowRef, opened: { width: number; height: number }) {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  popup.on("boundsChange", (e) => {
-    const { width, height } = e.bounds.size;
-    if (Math.abs(width - opened.width) < 2 && Math.abs(height - opened.height) < 2) return;
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      const w = Math.round(width);
-      const h = Math.round(height);
-      const saved = settings().popupSize;
-      if (saved?.width !== w || saved?.height !== h) updateSettings((s) => ({ ...s, popupSize: { width: w, height: h } }));
-    }, 400);
-  });
 }
 
 // ---------- 桌面集成：托盘 + 全局热键 ----------
@@ -171,8 +152,11 @@ function AppRoot() {
         closeOnEscape={mainTab() === "lookup"}
         defaultSize={{ width: 460, height: 620 }}
         minSize={{ width: 360, height: 420 }}
+        titleBar={HIDDEN_TITLE_BAR}
       >
-        <MainWindow onOpenSettings={() => openSettings()} />
+        <WindowFrame title="Quick Translator">
+          <MainWindow onOpenSettings={() => openSettings()} />
+        </WindowFrame>
       </Window>
       <Window
         id="settings"
@@ -184,8 +168,11 @@ function AppRoot() {
         onOpenChange={(e) => setSettingsOpen(e.open)}
         defaultSize={{ width: 640, height: 560 }}
         minSize={{ width: 520, height: 420 }}
+        titleBar={HIDDEN_TITLE_BAR}
       >
-        <SettingsPage />
+        <WindowFrame title="设置">
+          <SettingsPage />
+        </WindowFrame>
       </Window>
       <Window
         id="star-detail"
@@ -200,8 +187,11 @@ function AppRoot() {
         closeOnEscape
         defaultSize={{ width: 480, height: 600 }}
         minSize={{ width: 380, height: 360 }}
+        titleBar={HIDDEN_TITLE_BAR}
       >
-        <StarDetailPage />
+        <WindowFrame title="收藏详情">
+          <StarDetailPage />
+        </WindowFrame>
       </Window>
       <Window
         id={REVIEW_WINDOW_ID}
@@ -214,8 +204,11 @@ function AppRoot() {
         closeOnEscape
         defaultSize={{ width: 520, height: 620 }}
         minSize={{ width: 420, height: 480 }}
+        titleBar={HIDDEN_TITLE_BAR}
       >
-        <ReviewPage />
+        <WindowFrame title="复习">
+          <ReviewPage />
+        </WindowFrame>
       </Window>
     </>
   );

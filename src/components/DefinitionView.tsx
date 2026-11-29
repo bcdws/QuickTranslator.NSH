@@ -1,24 +1,26 @@
-// 弹框正文（旧版 Views/Definition.xaml + Controls/Block.xaml）：
-// 按原版顺序一节接一节：GPT → 释义 → 例句 → 有道翻译 → 百度翻译（额外的免费源排在后面）。
-// 每节标题左边 2px 强调色竖条、13px 半粗小标题；内容字号跟随「弹框字号」档位（12/13/15/17），
-// 来源之间不再各占一张玻璃卡，也没有每源复制按钮——复制统一在标题栏。
+// 弹框正文：按纸质词典排版。
+// - 小节标题是浅墨色小字 + 一条细线（「释义」「例句」「译文」），不画卡片、竖条或底色
+// - 「本句：…」（AI 给出的当前语境含义）放最前
+// - 词性用衬线斜体缩写（n. v. adj.），释义悬挂在词性右边；英文例句用衬线体，中文译文用浅墨色
+// - 正文字号跟随「弹框字号」档位，行距 1.7，读起来松一些
+// 普通源先到先显示，AI 文本流式到达后并进同一块。
 import { Text, View, type JSX } from "nsh";
 import { Icon, WordWrapText } from "../ui";
+import { READING_SERIF } from "../ui/fonts";
 import type { Slot } from "../lookup";
-import { providerLabel, type ProviderId } from "../providers";
 import { errorText, type TextScale } from "./ResultCard";
 import { settings } from "../settings";
-import { mergeSenses, parseAiSenses, posLabel } from "../senses";
+import { mergeSenses, parseAiSenses, posKey } from "../senses";
 
-const FONT: Record<TextScale, number> = { sm: 12, md: 13, lg: 15, xl: 17 };
-const lineOf = (px: number) => Math.round(px * 1.5);
+const FONT: Record<TextScale, number> = { sm: 13, md: 14, lg: 16, xl: 18 };
+const lineOf = (px: number) => Math.round(px * 1.7);
 
-/** 一节：竖条 + 标题（加载时右侧省略号）+ 内容 */
-function Section(props: { title: string; loading?: boolean; testID?: string; source?: string; children?: JSX.Element | JSX.Element[] }) {
+/** 小节：浅墨色小标题 + 细线（加载中时标题后面跳动的省略号） */
+function Section(props: { title: string; loading?: boolean; testID?: string; children?: JSX.Element | JSX.Element[] }) {
   return (
-    <View testID={props.testID} class="pb-2.5">
-      <View class="flex-row items-center gap-1.5">
-        <Text class="font-semibold text-muted-foreground" style={{ fontSize: 13, lineHeight: 18, paddingTop: 2, paddingBottom: 2 }}>
+    <View testID={props.testID} class="pb-1">
+      <View class="mb-2 flex-row items-center gap-2">
+        <Text class="font-medium text-ink-muted" style={{ fontSize: 12, lineHeight: 16, letterSpacing: 1 }}>
           {props.title}
         </Text>
         <If when={props.loading}>
@@ -26,18 +28,9 @@ function Section(props: { title: string; loading?: boolean; testID?: string; sou
             <Icon name="ellipsis" size="sm" tone="muted" />
           </View>
         </If>
-        <If when={props.source}>
-          <View class="flex-1" />
-          <Text class="text-muted-foreground" style={{ fontSize: 11, lineHeight: 16 }}>
-            {props.source}
-          </Text>
-        </If>
+        <View class="h-px flex-1 bg-rule" />
       </View>
-      <If when={props.children}>
-        <View style={{ marginTop: 5 }} selectable>
-          {props.children}
-        </View>
-      </If>
+      {props.children}
     </View>
   );
 }
@@ -56,146 +49,16 @@ function textOf(slot?: Slot): string {
     .join("\n");
 }
 
-function hasContent(slot: Slot): boolean {
-  if (slot.status === "loading") return true;
-  if (slot.status !== "ok") return false;
-  return !!(slot.value?.lines?.length || slot.value?.examples?.length);
-}
-
-export function DefinitionView(props: { slots: Slot[]; scale?: TextScale }) {
-  const px = FONT[props.scale ?? "md"];
-  const body = () => ({ fontSize: px, lineHeight: lineOf(px) });
-  const byId = (id: ProviderId) => props.slots.find((s) => s.id === id);
-  /** 源存在、且不是「不是单词 / 未配置」这类不适用错误 */
-  const usable = (id: ProviderId) => {
-    const s = byId(id);
-    return s && !hiddenError(s) ? s : undefined;
-  };
-  const visible = (id: ProviderId) => {
-    const s = usable(id);
-    return !!s && hasContent(s);
-  };
-  const dictcn = usable("dictcn");
-  const meanings = dictcn?.status === "ok" ? (dictcn.value?.lines ?? []) : [];
-  const examples = dictcn?.status === "ok" ? (dictcn.value?.examples ?? []) : [];
-  const ai = usable("ai");
-  const aiText = () =>
-    ai?.status === "loading" ? (ai.partial ?? "") : ai?.status === "ok" ? textOf(ai) : "";
-
-  const anyShown = () =>
-    !!ai ||
-    meanings.length > 0 ||
-    examples.length > 0 ||
-    visible("youdao") ||
-    visible("baidu") ||
-    visible("mymemory");
-
-  return (
-    <View>
-      {/* GPT：始终显示（未配置时不占位） */}
-      <If when={ai}>
-        <Section title="GPT" testID="section-gpt" loading={ai?.status === "loading" && !aiText()}>
-          <If when={aiText()}>
-            <Text class="text-foreground" style={body()}>
-              {aiText()}
-            </Text>
-          </If>
-          <If when={ai?.status === "error" && !hiddenError(ai)}>
-            <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 18 }}>
-              {errorText(ai?.error)}
-            </Text>
-          </If>
-        </Section>
-      </If>
-
-      {/* 释义 / 例句：原版只在有内容时占位 */}
-      <If when={meanings.length}>
-        <Section title="释义" testID="section-meaning">
-          <View class="gap-0.5">
-            <Each of={meanings} key={(l) => `${l.pos ?? ""}|${l.text}`}>
-              {(line) => (
-                <Text class="text-foreground" style={body()}>
-                  <If when={line().pos}>
-                    <Text class="text-muted-foreground">{line().pos} </Text>
-                  </If>
-                  {line().text}
-                </Text>
-              )}
-            </Each>
-          </View>
-        </Section>
-      </If>
-
-      <If when={examples.length}>
-        <Section title="例句" testID="section-examples">
-          <View class="gap-1.5">
-            <Each of={examples.slice(0, settings().exampleCount)} key={(ex) => ex.en}>
-              {(ex) => (
-                <View class="mb-1.5">
-                  <Text class="text-foreground" style={body()}>
-                    {ex().en}
-                  </Text>
-                  <View class="mt-0.5">
-                    <Each of={ex().zh}>
-                      {(z) => (
-                        <Text class="text-muted-foreground" style={{ fontSize: px - 1, lineHeight: lineOf(px - 1) }}>
-                          {z()}
-                        </Text>
-                      )}
-                    </Each>
-                  </View>
-                </View>
-              )}
-            </Each>
-          </View>
-        </Section>
-      </If>
-
-      {/* 有道 / 百度 / 其余免费源：有内容或加载中时显示 */}
-      <If when={visible("youdao")}>
-        <Section title="有道翻译" testID="section-youdao" loading={byId("youdao")?.status === "loading" && !textOf(byId("youdao"))}>
-          <Text class="text-foreground" style={body()}>
-            {textOf(byId("youdao"))}
-          </Text>
-        </Section>
-      </If>
-
-      <If when={visible("baidu")}>
-        <Section title="百度翻译" testID="section-baidu" loading={byId("baidu")?.status === "loading" && !textOf(byId("baidu"))}>
-          <Text class="text-foreground" style={body()}>
-            {textOf(byId("baidu"))}
-          </Text>
-        </Section>
-      </If>
-
-      <If when={visible("mymemory")}>
-        <Section title="翻译" testID="section-mymemory" loading={byId("mymemory")?.status === "loading" && !textOf(byId("mymemory"))}>
-          <Text class="text-foreground" style={body()}>
-            {textOf(byId("mymemory"))}
-          </Text>
-        </Section>
-      </If>
-
-
-      <If when={!anyShown()}>
-        <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 20 }}>
-          没有查到结果
-        </Text>
-      </If>
-    </View>
-  );
-}
-
-/** 供测试/页面复用的字号映射（与弹框字号档位一致） */
-export function bodyFontSize(scale: TextScale): number {
-  return FONT[scale];
+/** 词性缩写：n. v. adj.；认不出的原样 */
+function posAbbr(label: string): string {
+  const key = posKey(label);
+  return /^[a-z]+$/.test(key) ? `${key}.` : label.trim();
 }
 
 export type ResultMode = "translation" | "sentence";
 
 /**
  * 弹框结果：普通源与 AI 合并成同一块。
- * 普通源先返回就立即显示；AI 文本流式到达后直接续在下面，不再单独分节。
  * props 是响应式 getter，组件体只执行一次，所以全部用函数在 JSX 里现取。
  */
 export function PrimarySections(props: {
@@ -205,12 +68,15 @@ export function PrimarySections(props: {
   slots: Slot[];
   scale?: TextScale;
 }) {
-  const px = FONT[props.scale ?? "md"];
-  const body = () => ({ fontSize: px, lineHeight: lineOf(px) });
+  const px = () => FONT[props.scale ?? "md"];
+  const body = () => ({ fontSize: px(), lineHeight: lineOf(px()) });
   const usable = (s: Slot | null) => (s && !hiddenError(s) ? s : null);
   const primary = () => usable(props.primary);
   const ai = () => usable(props.ai);
-  const allLines = () => valueLines(primary() ?? undefined);
+  const dict = () => primary()?.id === "dictcn";
+  // 只有词典（dict.cn）的义项按词性分组；机翻源的整句结果走 machineText，
+  // 否则同一段机翻会显示两遍，且它没有词性，会把 AI 的分词性义项全部挡掉
+  const allLines = () => (dict() ? valueLines(primary() ?? undefined) : []);
   /** dict.cn 返回的同一词性里多个义项用「；」连接，这里按词性分组后用「；」并回一行，省地方 */
   const senses = (text: string) =>
     text
@@ -233,19 +99,18 @@ export function PrimarySections(props: {
     for (const g of out) g.senses = g.senses.slice(0, MAX_BASE_PER_GROUP);
     return out.filter((g) => g.senses.length);
   };
-  const aiParsed = () => parseAiSenses(aiText());
-  /** 词典义项在前，AI 义项按词性并进同一组（同词性、去重；每组普通 4 + AI 3，最多 7） */
-  const groups = () => mergeSenses(baseGroups(), aiParsed().groups, { maxPerGroup: 7, maxExtraPerGroup: 3 });
-  const examples = () => (primary()?.status === "ok" ? (primary()!.value?.examples ?? []) : []);
-  const dict = () => primary()?.id === "dictcn";
-  const machineText = () =>
-    primary() && !dict() && primary()!.status === "ok" ? textOf(primary() ?? undefined) : "";
   const aiText = () => {
     const a = ai();
     if (!a) return "";
     if (a.status === "loading") return a.partial ?? "";
     return a.status === "ok" ? textOf(a) : "";
   };
+  const aiParsed = () => parseAiSenses(aiText());
+  /** 词典义项在前，AI 义项按词性并进同一组（同词性、去重；每组普通 4 + AI 3，最多 7） */
+  const groups = () => mergeSenses(baseGroups(), aiParsed().groups, { maxPerGroup: 7, maxExtraPerGroup: 3 });
+  const examples = () => (primary()?.status === "ok" ? (primary()!.value?.examples ?? []) : []);
+  const machineText = () =>
+    primary() && !dict() && primary()!.status === "ok" ? textOf(primary() ?? undefined) : "";
   const ordinary = () => props.slots.filter((s) => s.id !== "ai");
   /** 句子：模型译文优先，模型没配/失败时退回最先返回的机翻 */
   const machine = () => ordinary().find((s) => s.status === "ok" && !hiddenError(s)) ?? null;
@@ -256,97 +121,122 @@ export function PrimarySections(props: {
         (!aiText() && ordinary().some((s) => s.status === "loading"))
       : primary()?.status === "loading" || (ai()?.status === "loading" && !aiText());
   const settled = () => props.slots.length > 0 && props.slots.every((s) => s.status !== "loading");
+  const notes = () => aiParsed().notes;
   const hasBody = () =>
     props.mode === "sentence"
       ? !!sentenceText()
-      : !!(groups().length || machineText() || examples().length || aiText());
-  const title = () => (props.mode === "sentence" || !dict() ? "翻译" : "释义");
+      : !!(groups().length || notes().length || machineText() || aiText());
+  const title = () => (props.mode === "sentence" || !dict() ? "译文" : "释义");
 
   return (
     <View>
-      <Section
-        title={title()}
-        testID={props.mode === "sentence" ? "section-sentence" : "section-primary"}
-        loading={busy()}
-      >
+      <Section title={title()} testID={props.mode === "sentence" ? "section-sentence" : "section-primary"} loading={busy()}>
         <If when={props.mode === "translation"}>
-          <If when={groups().length}>
-            <View class="gap-2">
-              <Each of={groups()} key={(g) => g.pos}>
-                {(g) => (
-                  <View class="gap-1">
-                    <View class="flex-row items-baseline gap-1.5">
-                      <If when={!!g().pos}>
-                        <Text class="text-xs font-medium text-muted-foreground">{posLabel(g().pos)}</Text>
-                      </If>
-                      <Text class="text-[10px] text-muted-foreground">{g().senses.length} 条</Text>
+          <View class="gap-1.5">
+            {/* AI 的「本句：…」放最前（与原版一致）：它是这个词在当前语境里的意思 */}
+            <Each of={notes()}>
+              {(n) => (
+                <If
+                  when={n().startsWith("本句：")}
+                  else={<WordWrapText text={n()} class="text-ink" style={body()} />}
+                >
+                  <View class="flex-row items-baseline gap-2">
+                    <Text class="font-medium text-ink-muted" style={{ fontSize: px() - 2, lineHeight: lineOf(px()) }}>
+                      本句
+                    </Text>
+                    <View class="min-w-0 shrink">
+                      <WordWrapText text={n().slice(3)} class="text-ink" style={body()} />
                     </View>
-                    <WordWrapText text={g().senses.join("；")} class="text-foreground" style={body()} />
                   </View>
-                )}
-              </Each>
-             </View>
-          </If>
-          <If when={!!groups().length && aiParsed().notes.length}>
-            <View class="mt-1">
-              <Each of={aiParsed().notes}>
-                {(n) => (
-                  <WordWrapText
-                    text={n()}
-                    class="text-xs text-muted-foreground"
-                    style={{ lineHeight: 18 }}
-                  />
-                )}
-              </Each>
-            </View>
-          </If>
-          <If when={!!machineText()}>
-            <WordWrapText text={machineText()} class="text-foreground" style={body()} />
-          </If>
-          <If when={examples().length}>
-            <View class="mt-2 gap-1">
-              <Text class="text-muted-foreground" style={{ fontSize: 12, lineHeight: 16 }}>
-                例句
+                </If>
+              )}
+            </Each>
+
+            {/* 义项：词性缩写（衬线斜体）在左，释义悬挂在右 */}
+            <Each of={groups()} key={(g) => g.pos}>
+              {(g) => (
+                <View class="flex-row items-baseline gap-2">
+                  <If when={!!g().pos}>
+                    <Text
+                      class="text-ink-muted"
+                      style={{ fontFamily: READING_SERIF, fontStyle: "italic", fontSize: px(), lineHeight: lineOf(px()), minWidth: 24 }}
+                    >
+                      {posAbbr(g().pos)}
+                    </Text>
+                  </If>
+                  <View class="min-w-0 shrink">
+                    <WordWrapText text={g().senses.join("；")} class="text-ink" style={body()} />
+                  </View>
+                </View>
+              )}
+            </Each>
+
+            <If when={!!machineText()}>
+              <WordWrapText text={machineText()} class="text-ink" style={body()} />
+            </If>
+
+            {/* 模型没按格式回复（解析不出义项、也没有「本句」）时原样显示 */}
+            <If when={!groups().length && !notes().length && !!aiText()}>
+              <Text class="text-ink" style={body()}>
+                {aiText()}
               </Text>
-              <Each of={examples().slice(0, settings().exampleCount)} key={(ex) => ex.en}>
-                {(ex) => (
-                  <View class="mb-1.5">
-                    <WordWrapText text={ex().en} class="text-foreground" style={body()} />
-                    <View class="mt-0.5">
-                      <WordWrapText
-                        text={ex().zh.join(" ")}
-                        class="text-muted-foreground"
-                        style={{ fontSize: px - 1, lineHeight: lineOf(px - 1) }}
-                      />
-                    </View>
-                  </View>
-                )}
-              </Each>
-            </View>
-          </If>
+            </If>
+          </View>
         </If>
 
         {/* 流式输出中用一整段 Text（不按词拆成大量节点）；结束后再按词换行，避免长译文每次刷新都重建几百个节点 */}
         <If when={props.mode === "sentence" && !!sentenceText()}>
-          <If when={ai()?.status !== "loading"} else={<Text class="text-foreground" style={body()}>{sentenceText()}</Text>}>
-            <WordWrapText text={sentenceText()} class="text-foreground" style={body()} />
+          <If
+            when={ai()?.status !== "loading"}
+            else={
+              <Text class="text-ink" style={{ fontSize: px() + 1, lineHeight: lineOf(px() + 1) }}>
+                {sentenceText()}
+              </Text>
+            }
+          >
+            <WordWrapText text={sentenceText()} class="text-ink" style={{ fontSize: px() + 1, lineHeight: lineOf(px() + 1) }} />
           </If>
         </If>
 
-        <If when={props.mode === "translation" && !groups().length && !!aiText()}>
-          <View class="mt-2">
-            <Text class="text-foreground" style={body()}>
-              {aiText()}
-            </Text>
-          </View>
-        </If>
-
         <If when={!hasBody()}>
-          <Text class="text-muted-foreground" style={{ fontSize: 13, lineHeight: 20 }}>
+          <Text class="text-ink-muted" style={{ fontSize: 13, lineHeight: 20 }}>
             {settled() ? "没有查到结果" : "查询中…"}
           </Text>
         </If>
+
+        {/* AI 失败（额度用完、限流、断网等）要说出来，不能悄悄只剩机翻 */}
+        <If when={ai()?.status === "error"}>
+          <Text class="mt-1 text-ink-muted" style={{ fontSize: 12, lineHeight: 18 }}>
+            {`AI：${errorText(ai()?.error)}`}
+          </Text>
+        </If>
       </Section>
+
+      {/* 例句：英文衬线体，中文浅墨色 */}
+      <If when={props.mode === "translation" && examples().length > 0 && settings().exampleCount > 0}>
+        <View class="mt-3">
+          <Section title="例句" testID="section-examples">
+            <View class="gap-2.5">
+              <Each of={examples().slice(0, settings().exampleCount)} key={(ex) => ex.en}>
+                {(ex) => (
+                  <View class="gap-0.5">
+                    <WordWrapText
+                      text={ex().en}
+                      class="text-ink"
+                      style={{ fontFamily: READING_SERIF, fontSize: px(), lineHeight: lineOf(px()) }}
+                    />
+                    <WordWrapText
+                      text={ex().zh.join(" ")}
+                      class="text-ink-muted"
+                      style={{ fontSize: px() - 1, lineHeight: lineOf(px() - 1) }}
+                    />
+                  </View>
+                )}
+              </Each>
+            </View>
+          </Section>
+        </View>
+      </If>
     </View>
   );
 }
