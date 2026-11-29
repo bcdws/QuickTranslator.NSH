@@ -17,6 +17,8 @@ export function errorText(error?: string): string {
   if (!error) return "查询失败";
   if (/no-entry|no-translation/.test(error)) return "没有查到结果";
   if (/HTTP 401|HTTP 403/.test(error)) return "认证失败，请检查设置中的密钥";
+  if (/HTTP 429|rate.?limit|usage limit|quota|insufficient/i.test(error))
+    return "额度用完或请求太频繁，稍后再试，或在设置里换一个模型";
   if (/timeout|network|fetch/i.test(error)) return "网络不通，稍后再试";
   return `查询失败：${error}`;
 }

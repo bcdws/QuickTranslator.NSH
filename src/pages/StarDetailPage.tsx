@@ -8,6 +8,7 @@ import { closeDetail, detailWord, lookupInMain } from "../store/nav";
 import { formatTime } from "../export";
 import { playWord } from "./StarsPage";
 import { ExamplesSection } from "../components/Examples";
+import { READING_SERIF } from "../ui/fonts";
 
 function InfoRow(props: { label: string; value: string; link?: boolean }) {
   return (
@@ -47,7 +48,7 @@ export function StarDetailPage() {
               <View class="gap-5 p-5" style={enter.style} selectable>
                 <View class="gap-1">
                   <View class="flex-row items-center gap-2">
-                    <Text class="text-2xl font-semibold text-foreground">{s().word}</Text>
+                    <Text class="text-foreground" style={{ fontFamily: READING_SERIF, fontSize: 26, lineHeight: 34 }}>{s().word}</Text>
                     <IconButton size="sm" icon="volume" tone="muted" label="发音" onPress={() => playWord(s().word)} />
                     <View class="flex-1" />
                     <View class="items-end gap-1">

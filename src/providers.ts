@@ -50,6 +50,8 @@ const mymemory: Provider = {
     const data = await res.json();
     const translated = data?.responseData?.translatedText;
     if (!translated || /MYMEMORY WARNING/i.test(translated)) throw new Error("no-translation");
+    // 不认识的词会原样返回（wataa → wataa），这不是译文
+    if (String(translated).trim().toLowerCase() === text.trim().toLowerCase()) throw new Error("no-translation");
     return { lines: [{ text: String(translated) }] };
   },
 };

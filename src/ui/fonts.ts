@@ -4,3 +4,9 @@ import poppins from "../../assets/fonts/Poppins-SemiBold.ttf";
 
 /** 标签英文字体的字体族名（fontFamily） */
 export const TAG_FONT: string = poppins;
+
+/**
+ * 阅读用的衬线字体（弹框的词头、词性、英文例句），用系统自带的，不打包：
+ * Windows / macOS 都有 Georgia；中文字符由系统回退到雅黑 / 苹方。
+ */
+export const READING_SERIF = "Georgia";

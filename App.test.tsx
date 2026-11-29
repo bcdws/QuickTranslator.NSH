@@ -190,6 +190,56 @@ test("AI：流式回复第一行是原形，显示原形徽标；用量统计记
   await app.waitFor("text:150");
 });
 
+/** 弹框查一个词典查不到的词：机翻原样回显，AI 用给定的桩响应 */
+async function popupLookup(word: string, aiStub: object) {
+  const app = await launch({
+    platform: "windows",
+    clipboard: word,
+    network: {
+      "GET *://api.mymemory.translated.net/get*": {
+        status: 200,
+        body: JSON.stringify({ responseData: { translatedText: word } }),
+      },
+      "POST https://ai.example.com/v1/chat/completions": aiStub,
+    },
+  });
+  await app.press("id:open-settings");
+  await app.press("id:nav-ai");
+  await app.type("id:endpoint-input", "https://ai.example.com/v1");
+  await app.keyboard.press("alt+q");
+  await app.waitFor("id:popup-query");
+  return app;
+}
+
+test("弹框：AI 失败（额度用完）要提示出来，机翻结果不重复显示", async () => {
+  const app = await popupLookup("wataa", {
+    status: 429,
+    body: JSON.stringify({ error: { message: "Free usage limit reached", type: "rate_limit_error" } }),
+  });
+  await app.waitUntil(() => app.texts().join("").includes("AI：额度用完"));
+  // 只剩原文；机翻原样回显（wataa → wataa）不算译文，以前还会在「1 条」分组和整句里各显示一遍
+  expect(app.texts().filter((t) => t === "wataa").length).toBe(1);
+  expect(app.texts()).not.toContain("1 条");
+  expect(app.texts()).toContain("没有查到结果");
+});
+
+test("弹框：AI 的「本句」释义显示在最前，义项按词性分组", async () => {
+  const app = await popupLookup("wataa", {
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+    body: sse(
+      { choices: [{ delta: { content: "ctx|可能是印地语俚语\n" } }] },
+      { choices: [{ delta: { content: "n|水（water 的非标准拼写）" } }] }
+    ),
+  });
+  // 按词换行渲染：逐字成段，空格是不换行空格
+  const joined = () => app.texts().join("").replaceAll(" ", " ");
+  await app.waitUntil(() => joined().includes("水（water 的非标准拼写）"));
+  const all = joined();
+  expect(all).toContain("本句可能是印地语俚语");
+  expect(all.indexOf("本句")).toBeLessThan(all.indexOf("水（water"));
+});
+
 test("划词弹框：Alt+Q 翻译剪贴板，原文显示在只读区域", async () => {
   const app = await launch({ platform: "windows", clipboard: "hello" });
   await app.keyboard.press("alt+q");
@@ -211,7 +261,7 @@ test("句子弹框：隐藏输入框，只显示译文", async () => {
     },
   });
   await app.keyboard.press("alt+q");
-  await app.waitFor("text:翻译");
+  await app.waitFor("text:译文");
   expect(app.windowIds()).toContain("quick-lookup");
   expect(app.texts()).toContain("take into account the cost");
   expect(app.value("id:popup-source")).toBe(null);
