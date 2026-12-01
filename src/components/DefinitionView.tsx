@@ -203,6 +203,13 @@ export function PrimarySections(props: {
               <WordWrapText text={machineText()} class="text-ink" style={body()} />
             </If>
 
+            {/* 机翻先到了，模型的义项、谐音还在路上：说一声，免得以为查完了就关掉 */}
+            <If when={!!machineText() && ai()?.status === "loading"}>
+              <Text testID="more-pending" class="text-ink-muted" style={{ fontSize: 12, lineHeight: 18 }}>
+                {`更多释义 · ${waitingText()}`}
+              </Text>
+            </If>
+
             {/* 模型没按格式回复（解析不出义项、也没有「本句」）时原样显示 */}
             <If
               when={
