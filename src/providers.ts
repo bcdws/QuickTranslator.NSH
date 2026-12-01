@@ -15,6 +15,8 @@ import { renderPrompt } from "./context";
 export interface ProviderResult {
   /** 音标（有道词典给出，其他源没有） */
   phonetic?: string;
+  /** 音标其实是这个词（原形）的：查的是变形词、有道只给了原形的音标时 */
+  phoneticOf?: string;
   lines: { pos?: string; text: string }[];
   /** 双语例句（有道词典给出，只有英文单词有） */
   examples?: { en: string; zh: string }[];
@@ -38,14 +40,16 @@ export interface Provider {
   extras?(text: string): Promise<ProviderExtras>;
 }
 
-export type ProviderExtras = Pick<ProviderResult, "phonetic" | "examples">;
+export type ProviderExtras = Pick<ProviderResult, "phonetic" | "phoneticOf" | "examples">;
 
 /** 把附加信息并进翻译结果：源自己给的音标优先（有道官方接口），例句取附加信息里的 */
 export function mergeExtras(value: ProviderResult, extra: ProviderExtras | null): ProviderResult {
   if (!extra) return value;
+  const own = !!value.phonetic;
   return {
     ...value,
-    phonetic: value.phonetic || extra.phonetic,
+    phonetic: own ? value.phonetic : extra.phonetic,
+    phoneticOf: own ? value.phoneticOf : extra.phoneticOf,
     examples: extra.examples?.length ? extra.examples : value.examples,
   };
 }
@@ -110,37 +114,59 @@ async function officialYoudao(text: string): Promise<ProviderResult | null> {
 /** 弹框里显示的例句条数 */
 export const MAX_EXAMPLES = 2;
 
-type YoudaoPhones = { usphone?: string; ukphone?: string }[];
+type YoudaoPhones = { usphone?: string; ukphone?: string; trs?: { tr?: { l?: { i?: string[] } }[] }[] }[];
 export interface YoudaoDictJson {
   ec?: { word?: YoudaoPhones };
   simple?: { word?: YoudaoPhones };
+  /** 英英释义：return-phrase 是原形（environments → environment） */
+  ee?: { word?: { "return-phrase"?: { l?: { i?: string } } } };
   blng_sents_part?: { "sentence-pair"?: { sentence?: string; "sentence-translation"?: string }[] };
 }
 
 const plain = (s?: string) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
 
-/** 有道词典 jsonapi 的响应 → 音标（美式优先，没有时用英式）+ 双语例句（最多 MAX_EXAMPLES 条） */
-export function parseYoudaoDict(data: YoudaoDictJson): ProviderExtras {
+/**
+ * 有道词典 jsonapi 的响应 → 音标（美式优先，没有时用英式）+ 双语例句（最多 MAX_EXAMPLES 条），
+ * 以及原形（变形词有道不给音标，要拿原形再查一次）。
+ */
+export function parseYoudaoDict(data: YoudaoDictJson): ProviderExtras & { lemma?: string } {
   const w = data.ec?.word?.[0];
   const phonetic = w?.usphone || w?.ukphone || data.simple?.word?.[0]?.usphone || undefined;
   const examples = (data.blng_sents_part?.["sentence-pair"] ?? [])
     .map((p) => ({ en: plain(p.sentence), zh: plain(p["sentence-translation"]) }))
     .filter((e) => e.en && e.zh)
     .slice(0, MAX_EXAMPLES);
-  return { phonetic, examples };
+  // 原形：英英词典的词头；没有时从释义里的「（environment 的复数）」取
+  const fromEe = data.ee?.word?.["return-phrase"]?.l?.i;
+  const firstTr = w?.trs?.[0]?.tr?.[0]?.l?.i?.[0] ?? "";
+  const fromTr = firstTr.match(/[（(]\s*([A-Za-z][A-Za-z'-]*)\s*的[^）)]*[）)]/)?.[1];
+  const lemma = (fromEe || fromTr || "").trim() || undefined;
+  return { phonetic, examples, lemma };
 }
 
-/** 有道词典网页接口（免 key）：音标与双语例句；失败返回空，不影响翻译 */
+async function fetchYoudaoDict(word: string, signal: AbortSignal): Promise<YoudaoDictJson | null> {
+  const res = await fetch(`https://dict.youdao.com/jsonapi?q=${encodeURIComponent(word)}`, {
+    headers: { "User-Agent": YOUDAO_DICT_UA, Referer: "https://dict.youdao.com/" },
+    signal,
+  });
+  return res.ok ? ((await res.json()) as YoudaoDictJson) : null;
+}
+
+/**
+ * 有道词典网页接口（免 key）：音标与双语例句；失败返回空，不影响翻译。
+ * 变形词（environments、went）有道常常不给音标：用原形的音标，并标明是哪个词的（phoneticOf）。
+ */
 async function freeYoudaoDict(word: string): Promise<ProviderExtras> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 6000);
   try {
-    const res = await fetch(`https://dict.youdao.com/jsonapi?q=${encodeURIComponent(word)}`, {
-      headers: { "User-Agent": YOUDAO_DICT_UA, Referer: "https://dict.youdao.com/" },
-      signal: abort.signal,
-    });
-    if (!res.ok) return {};
-    return parseYoudaoDict((await res.json()) as YoudaoDictJson);
+    const data = await fetchYoudaoDict(word, abort.signal);
+    if (!data) return {};
+    const { lemma, ...extras } = parseYoudaoDict(data);
+    if (extras.phonetic || !lemma || lemma.toLowerCase() === word.toLowerCase()) return extras;
+    const base = await fetchYoudaoDict(lemma, abort.signal).catch(() => null);
+    const phonetic = base ? parseYoudaoDict(base).phonetic : undefined;
+    return phonetic ? { ...extras, phonetic, phoneticOf: lemma } : extras;
   } catch {
     return {};
   } finally {
