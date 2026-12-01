@@ -1,6 +1,18 @@
 // AI 词义合并：把模型输出的「词性. 释义」按词性并进词典结果，去重并限制数量。
 // 词性以词典为准：词典里没有的词性不追加，避免模型把词性标错时污染结果。
 export type SenseGroup = { pos: string; senses: string[] };
+/** 中文词语的一个英文译法：词性、英文、音标、标音（用读音相近的汉字记发音） */
+export type TermEntry = { pos: string; word: string; ipa: string; sound: string };
+export type AiParsed = {
+  groups: SenseGroup[];
+  notes: string[];
+  /** 中文词语的英文译法 */
+  entries: TermEntry[];
+  /** 英文单词的标音（apple → 艾破） */
+  sound: string;
+  /** 中文词语的拼音 */
+  pinyin: string;
+};
 
 const POS_ALIASES: Record<string, string> = {
   n: "n",
@@ -103,11 +115,16 @@ function similarSense(a: string, b: string): boolean {
  * - 结构化「n|上下文」→ 词性 n、一条释义；同一词性的多行并成一组
  * - 兼容旧格式「n. 上下文；语境」→ 词性 n、按「；」拆成两条
  * - 「ctx|…」（以及旧提示词的「本句|…」）是本句中的意思：放进 notes，显示为「本句：…」
+ * - 「sound|艾破」英文单词的标音、「py|huò bì」中文词语的拼音
+ * - 「n|currency|ˈkɜːrənsi|克伦西」中文词语的英文译法 → entries
  * - 其他行放进 notes，不当作义项
  */
-export function parseAiSenses(text: string): { groups: SenseGroup[]; notes: string[] } {
+export function parseAiSenses(text: string): AiParsed {
   const groups: SenseGroup[] = [];
   const notes: string[] = [];
+  const entries: TermEntry[] = [];
+  let sound = "";
+  let pinyin = "";
   for (const raw of text.split("\n")) {
     const line = raw.trim().replace(/^[-*•]\s*/, "");
     if (!line) continue;
@@ -116,7 +133,20 @@ export function parseAiSenses(text: string): { groups: SenseGroup[]; notes: stri
       notes.push(`本句：${ctx[1].trim()}`);
       continue;
     }
+    // 标音 / 拼音：先于词性规则匹配（sound、py 也是 1–6 个字母）
+    const tag = line.match(/^(sound|py)\s*[|｜]\s*(.+)$/i);
+    if (tag) {
+      if (tag[1].toLowerCase() === "py") pinyin = tag[2].trim();
+      else sound = tag[2].trim();
+      continue;
+    }
     const pipe = line.match(/^([A-Za-z]{1,6})\s*[|｜]\s*(.+)$/);
+    // 中文词语的英文译法：pos|英文|音标|标音（释义行只有一个「|」，不会走到这）
+    const fields = pipe ? pipe[2].split(/[|｜]/).map((s) => s.trim()) : [];
+    if (pipe && fields.length >= 3 && fields[0]) {
+      entries.push({ pos: pipe[1], word: fields[0], ipa: fields[1].replace(/^\/|\/$/g, ""), sound: fields[2] });
+      continue;
+    }
     const dotted = pipe ? null : line.match(/^([A-Za-z]{1,6})\.\s*(.+)$/);
     const m = pipe ?? dotted;
     if (!m) {
@@ -134,7 +164,7 @@ export function parseAiSenses(text: string): { groups: SenseGroup[]; notes: stri
     if (same) same.senses.push(...senses);
     else groups.push({ pos: m[1], senses });
   }
-  return { groups, notes };
+  return { groups, notes, entries, sound, pinyin };
 }
 
 /**

@@ -42,6 +42,13 @@ function valueLines(slot?: Slot): { pos?: string; text: string }[] {
   return slot?.status === "ok" ? (slot.value?.lines ?? []) : [];
 }
 
+/** AI 源当前要解析的文本：流式中用已到达的部分，完成后用全文 */
+export function aiTextOf(slot: Slot | null): string {
+  if (!slot || hiddenError(slot)) return "";
+  if (slot.status === "loading") return slot.partial ?? "";
+  return slot.status === "ok" ? textOf(slot) : "";
+}
+
 function textOf(slot?: Slot): string {
   return valueLines(slot)
     .map((l) => (l.pos ? `${l.pos} ${l.text}` : l.text))
@@ -72,20 +79,18 @@ export function PrimarySections(props: {
   const usable = (s: Slot | null) => (s && !hiddenError(s) ? s : null);
   const primary = () => usable(props.primary);
   const ai = () => usable(props.ai);
-  const aiText = () => {
-    const a = ai();
-    if (!a) return "";
-    if (a.status === "loading") return a.partial ?? "";
-    return a.status === "ok" ? textOf(a) : "";
-  };
+  const aiText = () => aiTextOf(ai());
   const aiParsed = () => parseAiSenses(aiText());
   const groups = () => aiParsed().groups;
+  const entries = () => aiParsed().entries;
   /**
    * 普通源（有道 / 百度）的机翻：AI 已按词性给出义项时不再单独显示（单独一行「货币」很突兀）；
    * AI 还没出义项、没配置或失败时照常显示，弹框不至于空着。
    */
   const machineText = () =>
-    !groups().length && primary() && primary()!.status === "ok" ? textOf(primary() ?? undefined) : "";
+    !groups().length && !entries().length && primary() && primary()!.status === "ok"
+      ? textOf(primary() ?? undefined)
+      : "";
   const ordinary = () => props.slots.filter((s) => s.id !== "ai");
   const examples = () => bestExamples(props.slots);
   /** 句子：模型译文优先，模型没配/失败时退回最先返回的机翻 */
@@ -101,7 +106,7 @@ export function PrimarySections(props: {
   const hasBody = () =>
     props.mode === "sentence"
       ? !!sentenceText()
-      : !!(groups().length || notes().length || machineText() || aiText());
+      : !!(groups().length || entries().length || notes().length || machineText() || aiText());
 
   return (
     <View>
@@ -146,12 +151,50 @@ export function PrimarySections(props: {
               )}
             </Each>
 
+            {/* 中文词语的英文译法：词性 + 英文（衬线）+ 音标 + 标音 */}
+            <Each of={entries()} key={(e) => `${e.pos}|${e.word}`}>
+              {(e) => (
+                <View class="flex-row items-baseline gap-2">
+                  <Text
+                    class="text-ink-muted"
+                    style={{ fontFamily: READING_SERIF, fontStyle: "italic", fontSize: px(), lineHeight: lineOf(px()), minWidth: 24 }}
+                  >
+                    {posAbbr(e().pos)}
+                  </Text>
+                  <View class="min-w-0 shrink flex-row flex-wrap items-baseline gap-x-2" selectable>
+                    <Text class="text-ink" style={{ fontFamily: READING_SERIF, fontSize: px() + 1, lineHeight: lineOf(px()) }}>
+                      {e().word}
+                    </Text>
+                    <If when={!!e().ipa}>
+                      <Text class="text-ink-muted" style={{ fontFamily: READING_SERIF, fontSize: px() - 1, lineHeight: lineOf(px()) }}>
+                        {e().ipa}
+                      </Text>
+                    </If>
+                    <If when={!!e().sound}>
+                      <Text
+                        accessibilityLabel={`标音 ${e().sound}`}
+                        class="text-ink-muted"
+                        style={{ fontSize: px() - 1, lineHeight: lineOf(px()) }}
+                      >
+                        {e().sound}
+                      </Text>
+                    </If>
+                  </View>
+                </View>
+              )}
+            </Each>
+
             <If when={!!machineText()}>
               <WordWrapText text={machineText()} class="text-ink" style={body()} />
             </If>
 
             {/* 模型没按格式回复（解析不出义项、也没有「本句」）时原样显示 */}
-            <If when={!groups().length && !notes().length && !!aiText()}>
+            <If
+              when={
+                !groups().length && !entries().length && !notes().length &&
+                !aiParsed().sound && !aiParsed().pinyin && !!aiText()
+              }
+            >
               <Text class="text-ink" style={body()}>
                 {aiText()}
               </Text>
