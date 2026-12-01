@@ -5,6 +5,7 @@ import { signal } from "nsh";
 import { activeProviders, mergeExtras, type ProviderExtras, type ProviderId, type ProviderResult } from "./providers";
 import type { CaptureContext } from "./context";
 import { isSingleWord, splitLemma } from "./lemma";
+import { maskLinks } from "./links";
 
 /** 流式输出刷新界面的最短间隔（毫秒） */
 const STREAM_FLUSH_MS = 120;
@@ -57,11 +58,17 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
     const providers = activeProviders(trimmed);
     slots.set(providers.map((p) => ({ id: p.id, status: "loading" as const })));
     let aiDone: Promise<void> = Promise.resolve();
+    // 句子里的网址 / 路径换成 {0}{1}… 再送翻译，结果回来换回原文：翻译源不会改动它们
+    const { masked, restore } = maskLinks(trimmed);
+    const restoreLines = (v: ProviderResult): ProviderResult => ({
+      ...v,
+      lines: v.lines.map((l) => ({ ...l, text: restore(l.text) })),
+    });
 
     for (const p of providers) {
       const done = (value: ProviderResult) => {
         if (gen === generation && options?.primaryOnly && p.id !== "ai" && primaryId() === null) primaryId.set(p.id);
-        patch(gen, p.id, (r) => ({ ...r, status: "ok", value }));
+        patch(gen, p.id, (r) => ({ ...r, status: "ok", value: restoreLines(value) }));
       };
       const fail = (e: unknown) =>
         patch(gen, p.id, (r) => ({ ...r, status: "error", error: String((e as Error)?.message ?? e) }));
@@ -73,7 +80,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
         let flushTimer: ReturnType<typeof setTimeout> | null = null;
         const flush = () => {
           flushTimer = null;
-          const body = shown(false);
+          const body = restore(shown(false));
           patch(gen, p.id, (r) => ({ ...r, partial: body }));
         };
         const stopFlush = () => {
@@ -89,7 +96,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
         };
         aiDone = p
           .stream(
-            trimmed,
+            masked,
             (delta) => {
               raw += delta;
               if (!flushTimer) flushTimer = setTimeout(flush, STREAM_FLUSH_MS);
@@ -111,7 +118,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
         // 翻译一到就显示（「谁快显示谁」只比翻译本身）；音标、例句晚到时再补进同一个结果
         let value: ProviderResult | null = null;
         let extra: ProviderExtras | null = null;
-        p.run(trimmed)
+        p.run(masked)
           .then((v) => {
             value = v;
             done(mergeExtras(v, extra));
@@ -121,7 +128,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
           .then((x) => {
             extra = x;
             const v = value;
-            if (v) patch(gen, p.id, (r) => (r.status === "ok" ? { ...r, value: mergeExtras(v, x) } : r));
+            if (v) patch(gen, p.id, (r) => (r.status === "ok" ? { ...r, value: restoreLines(mergeExtras(v, x)) } : r));
           })
           .catch(() => {});
       }
