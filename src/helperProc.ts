@@ -31,6 +31,19 @@ let current: ChildProcess | null = null;
 let startSeq = 0; // 防旧进程的迟到 stdout 误触发
 let startChain: Promise<void> = Promise.resolve(); // 启动串行化：同一时刻只有一次（停止→写盘→起进程）
 let crashTimes: number[] = []; // 最近的意外退出时间（自动重启限流）
+
+/**
+ * 调试日志本地服务的首选端口：被占用时 helper 往后试 9 个，再不行由系统分配，
+ * 实际地址写进数据目录 logs/log-server.txt。
+ *（44750–48500 一带在装了 VPN / 虚拟网卡的机器上可能整段被保留，避开它）
+ */
+export const LOG_SERVER_PORT = 27821;
+const logServerPort = signal<number | null>(null);
+/** 调试日志本地服务的地址；没开（开关关闭、helper 没在跑、端口都被占）时为 null */
+export function logServerUrl(): string | null {
+  const port = logServerPort();
+  return port ? `http://127.0.0.1:${port}` : null;
+}
 let onCaptured:((info: CapturedInfo) => void) | null = null;
 
 // helper captured 事件携带的上下文（见 helper/Helper.cs 协议注释）
@@ -73,6 +86,10 @@ function logHelperEvent(evt: Record<string, unknown>) {
     case "focus":
       log("helper", "focus", { ok: evt.ok === true, found: evt.found === true, ms: num(evt.ms) });
       break;
+    case "log-server":
+      if (evt.ok === true && typeof evt.port === "number") logServerPort.set(evt.port);
+      log("helper", "log-server", { ok: evt.ok === true, port: num(evt.port), message: str(evt.message) });
+      break;
     case "error":
       log("helper", "error", { message: str(evt.message), stack: str(evt.stack) });
       break;
@@ -82,6 +99,7 @@ function logHelperEvent(evt: Record<string, unknown>) {
 }
 
 function stopHelper() {
+  logServerPort.set(null);
   if (current) {
     const child = current;
     current = null;
@@ -158,6 +176,9 @@ function startHelper() {
       if (seq !== startSeq) return; // 期间设置又变了：让最新的一次接管
       // 始终记录上下文（所在句子、窗口）：AI 用它选对词义，弹框与复习显示原句
       const args = ["/c", "helper.exe", "--button", button, "--delay", delay, "--context", "1"];
+      // 记录调试日志时 helper 顺带开本地只读 HTTP 服务，排查时直接请求日志
+      logServerPort.set(null);
+      if (s.debugLog) args.push("--log-port", String(LOG_SERVER_PORT));
       const child = spawn("cmd.exe", args, {
         lines: true,
         stdin: "pipe",
@@ -191,6 +212,7 @@ function startHelper() {
           return; // 我们自己停的（重启 / 暂停）
         }
         current = null;
+        logServerPort.set(null);
         // 意外退出（崩溃）：钩子跟着没了，中键再也取不到词。自动重启，1 分钟内最多 5 次，防崩溃循环
         const now = Date.now();
         crashTimes = crashTimes.filter((t) => now - t < 60_000);
@@ -240,7 +262,7 @@ export function watchHelperSettings() {
   // 只依赖取词相关字段：computed 的值不变时不通知，主题等其他设置变化不会重启 helper
   const key = computed(() => {
     const s = settings();
-    return [s.mouseButton, s.longPressDelay, paused()].join("|");
+    return [s.mouseButton, s.longPressDelay, s.debugLog, paused()].join("|");
   });
   effect(() => {
     void key();

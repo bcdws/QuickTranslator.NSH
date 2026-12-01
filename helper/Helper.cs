@@ -20,7 +20,9 @@
 // 交互：stdin 保持打开；stdin EOF 或收到 "quit" 行时退出（NSH spawn kill 兜底）；
 //      "focus <URL 编码的窗口标题>" 把主程序刚打开的窗口切到前台，回 {"event":"focus","ok":..}。
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -36,6 +38,8 @@ namespace QuickTranslator.Helper
         private static int _delayMs = 250;     // 长按判定毫秒
         // 记录上下文（--context 0 关闭：不读程序 / 标题 / 段落，对应旧版 EnableContextCapture）
         private static bool _captureContext = true;
+        // 调试日志的本地 HTTP 服务端口（--log-port，设置「记录调试日志」打开时才给；0 = 不开）
+        private static int _logPort;
         // 按住期间光标移动超过这个距离（拖动、游戏瞄准、鼠标手势）不取词
         private const int MoveTolerance = 10;
         private static POINT _downPt;
@@ -540,7 +544,7 @@ namespace QuickTranslator.Helper
         private static readonly object OutLock = new object();
 
         // 最小 JSON 字符串转义：引号/反斜杠/控制字符（含 BOM、换行等），足够行协议使用
-        private static string JsonEscape(string s)
+        internal static string JsonEscape(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
             var sb = new StringBuilder(s.Length + 8);
@@ -553,7 +557,7 @@ namespace QuickTranslator.Helper
             return sb.ToString();
         }
 
-        private static void Emit(string line)
+        internal static void Emit(string line)
         {
             try
             {
@@ -726,6 +730,11 @@ namespace QuickTranslator.Helper
                 {
                     _captureContext = args[i + 1] != "0";
                 }
+                else if (args[i] == "--log-port")
+                {
+                    int p;
+                    if (int.TryParse(args[i + 1], out p) && p > 0 && p < 65536) _logPort = p;
+                }
             }
 
             // 直接写字节流（Utf8NoBom），不依赖 Console.OutputEncoding；winexe 下无控制台句柄时
@@ -742,6 +751,7 @@ namespace QuickTranslator.Helper
                 return 1;
             }
             Emit("{\"event\":\"ready\"}");
+            if (_logPort > 0) LogServer.Start(_logPort);
 
             // 消息循环：低级钩子回调在安装线程的消息循环里执行
             var idleDeadline = DateTime.UtcNow.AddSeconds(5);
@@ -766,5 +776,203 @@ namespace QuickTranslator.Helper
 
         [DllImport("user32.dll")]
         private static extern IntPtr DispatchMessage(ref NativeMessage lpMsg);
+    }
+
+    /// <summary>
+    /// 调试日志的本地只读 HTTP 服务（设置「记录调试日志」打开时由主程序用 --log-port 开启）。
+    /// 主程序把日志写在数据目录 logs/debug-日期.log（本进程的工作目录就是数据目录），这里只负责读出来，
+    /// 排查问题时直接请求，不用手动找文件、发文件。
+    ///   GET /                 说明
+    ///   GET /log              当天的日志；?day=2026-12-01 指定日期，?tail=200 最后几行，?grep=cancel 只看含这个词的行
+    ///   GET /files            所有日志文件
+    /// 安全：只监听 127.0.0.1；Host 头必须是 127.0.0.1 / localhost（防 DNS 重绑定让网页借道读取）；
+    /// 只允许 GET；不发跨域头；只读 logs 目录下 debug-YYYY-MM-DD.log 这种文件名。日志本身不含原文和密钥。
+    /// 端口被占用时往后试 9 个，再不行由系统分配；实际地址写进 logs/log-server.txt。
+    /// </summary>
+    internal static class LogServer
+    {
+        private const int PortTries = 10;
+        private const int MaxRequestHeaderBytes = 16 * 1024;
+
+        public static void Start(int preferredPort)
+        {
+            var thread = new Thread(() => Run(preferredPort)) { IsBackground = true, Name = "log-server" };
+            thread.Start();
+        }
+
+        private static void Run(int preferredPort)
+        {
+            System.Net.Sockets.TcpListener listener = null;
+            int port = 0;
+            string lastError = "";
+            // 首选端口往后试 PortTries 个；都不行（被占用，或者落在 VPN / 虚拟网卡整段保留的端口里，
+            // netsh 都看不到）就让系统分配一个空闲端口：一定开得起来，实际地址写进 logs/log-server.txt
+            for (int i = 0; i <= PortTries; i++)
+            {
+                int p = i < PortTries ? preferredPort + i : 0;
+                if (p >= 65536) continue;
+                try
+                {
+                    var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, p);
+                    l.Start();
+                    listener = l;
+                    port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+                    break;
+                }
+                catch (Exception e) { lastError = e.GetType().Name + ": " + e.Message; }
+            }
+            if (listener == null)
+            {
+                Program.Emit("{\"event\":\"log-server\",\"ok\":false,\"message\":\"" + Program.JsonEscape(
+                    "no port (" + lastError + ")") + "\"}");
+                return;
+            }
+            try
+            {
+                var dir = System.IO.Path.Combine(Environment.CurrentDirectory, "logs");
+                System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "log-server.txt"),
+                    "http://127.0.0.1:" + port + "/log\n");
+            }
+            catch (Exception) { }
+            Program.Emit("{\"event\":\"log-server\",\"ok\":true,\"port\":" + port + "}");
+            for (;;)
+            {
+                System.Net.Sockets.TcpClient client;
+                try { client = listener.AcceptTcpClient(); }
+                catch (Exception) { return; }
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try { Handle(client, port); }
+                    catch (Exception) { }
+                    finally { client.Close(); }
+                });
+            }
+        }
+
+        private static void Handle(System.Net.Sockets.TcpClient client, int port)
+        {
+            client.ReceiveTimeout = 5000;
+            client.SendTimeout = 5000;
+            var stream = client.GetStream();
+            // 读请求头（到空行为止）
+            var head = new StringBuilder();
+            var buf = new byte[1];
+            while (head.Length < MaxRequestHeaderBytes)
+            {
+                int n = stream.Read(buf, 0, 1);
+                if (n <= 0) break;
+                head.Append((char)buf[0]);
+                if (head.Length >= 4 && head.ToString(head.Length - 4, 4) == "\r\n\r\n") break;
+            }
+            var lines = head.ToString().Split(new[] { "\r\n" }, StringSplitOptions.None);
+            var first = lines[0].Split(' ');
+            if (first.Length < 2) { Send(stream, 400, "bad request\n"); return; }
+            string host = "";
+            foreach (var l in lines)
+                if (l.StartsWith("Host:", StringComparison.OrdinalIgnoreCase)) host = l.Substring(5).Trim().ToLowerInvariant();
+            if (host != "127.0.0.1:" + port && host != "localhost:" + port)
+            {
+                Send(stream, 403, "forbidden host\n");
+                return;
+            }
+            if (first[0] != "GET") { Send(stream, 405, "only GET\n"); return; }
+
+            var target = first[1];
+            var q = target.IndexOf('?');
+            var path = q >= 0 ? target.Substring(0, q) : target;
+            var query = ParseQuery(q >= 0 ? target.Substring(q + 1) : "");
+            var dir = System.IO.Path.Combine(Environment.CurrentDirectory, "logs");
+
+            if (path == "/")
+            {
+                Send(stream, 200,
+                    "Quick Translator debug log\n\n" +
+                    "GET /log                 today's log\n" +
+                    "GET /log?day=YYYY-MM-DD  another day\n" +
+                    "GET /log?tail=200        last N lines\n" +
+                    "GET /log?grep=cancel     only lines containing the text\n" +
+                    "GET /files               all log files\n");
+                return;
+            }
+            if (path == "/files")
+            {
+                var sb = new StringBuilder();
+                if (System.IO.Directory.Exists(dir))
+                    foreach (var f in System.IO.Directory.GetFiles(dir, "debug-*.log"))
+                    {
+                        var fi = new System.IO.FileInfo(f);
+                        sb.Append(fi.Name).Append('\t').Append(fi.Length).Append('\t')
+                          .Append(fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")).Append('\n');
+                    }
+                Send(stream, 200, sb.Length > 0 ? sb.ToString() : "(no log files)\n");
+                return;
+            }
+            if (path == "/log")
+            {
+                string day;
+                if (!query.TryGetValue("day", out day)) day = DateTime.Now.ToString("yyyy-MM-dd");
+                if (!System.Text.RegularExpressions.Regex.IsMatch(day, @"^\d{4}-\d{2}-\d{2}$"))
+                {
+                    Send(stream, 400, "day must be YYYY-MM-DD\n");
+                    return;
+                }
+                var file = System.IO.Path.Combine(dir, "debug-" + day + ".log");
+                if (!System.IO.File.Exists(file)) { Send(stream, 404, "no log for " + day + "\n"); return; }
+                string text;
+                // 主程序随时可能在整文件重写：共享读写打开
+                using (var fs = new System.IO.FileStream(file, System.IO.FileMode.Open, System.IO.FileAccess.Read,
+                    System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
+                using (var reader = new System.IO.StreamReader(fs, Encoding.UTF8))
+                    text = reader.ReadToEnd();
+                var all = text.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                IEnumerable<string> picked = all;
+                string grep;
+                if (query.TryGetValue("grep", out grep) && grep.Length > 0)
+                    picked = all.Where(l => l.IndexOf(grep, StringComparison.OrdinalIgnoreCase) >= 0);
+                string tailText;
+                int tail;
+                if (query.TryGetValue("tail", out tailText) && int.TryParse(tailText, out tail) && tail > 0)
+                {
+                    var arr = picked.ToArray();
+                    picked = arr.Skip(Math.Max(0, arr.Length - tail));
+                }
+                var body = string.Join("\n", picked);
+                Send(stream, 200, body.Length > 0 ? body + "\n" : "");
+                return;
+            }
+            Send(stream, 404, "not found\n");
+        }
+
+        private static Dictionary<string, string> ParseQuery(string qs)
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var part in qs.Split('&'))
+            {
+                if (part.Length == 0) continue;
+                var eq = part.IndexOf('=');
+                var k = Uri.UnescapeDataString((eq >= 0 ? part.Substring(0, eq) : part).Replace('+', ' '));
+                var v = eq >= 0 ? Uri.UnescapeDataString(part.Substring(eq + 1).Replace('+', ' ')) : "";
+                d[k] = v;
+            }
+            return d;
+        }
+
+        private static void Send(System.IO.Stream stream, int status, string body)
+        {
+            var reason = status == 200 ? "OK" : status == 400 ? "Bad Request" : status == 403 ? "Forbidden"
+                : status == 404 ? "Not Found" : status == 405 ? "Method Not Allowed" : "Error";
+            var bytes = Encoding.UTF8.GetBytes(body);
+            var header = "HTTP/1.1 " + status + " " + reason + "\r\n" +
+                "Content-Type: text/plain; charset=utf-8\r\n" +
+                "Content-Length: " + bytes.Length + "\r\n" +
+                "Cache-Control: no-store\r\n" +
+                "X-Content-Type-Options: nosniff\r\n" +
+                "Connection: close\r\n\r\n";
+            var hb = Encoding.ASCII.GetBytes(header);
+            stream.Write(hb, 0, hb.Length);
+            stream.Write(bytes, 0, bytes.Length);
+            stream.Flush();
+        }
     }
 }
