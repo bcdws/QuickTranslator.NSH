@@ -10,6 +10,17 @@ import {
   targetLanguage,
   youdaoTruncate,
 } from "./providers";
+import { waitingLabel } from "./components/DefinitionView";
+
+test("等待状态：查询中 → 等待中（已连上）→ 思考中；3 秒起带秒数；不出现「AI」", () => {
+  const t0 = 1_000_000;
+  const slot = (extra: object) => ({ id: "ai" as const, status: "loading" as const, startedAt: t0, ...extra });
+  expect(waitingLabel(slot({}), t0 + 1000)).toBe("查询中…");
+  expect(waitingLabel(slot({ connected: true }), t0 + 2000)).toBe("等待中…");
+  expect(waitingLabel(slot({ connected: true }), t0 + 15_400)).toBe("等待中… 15 秒");
+  expect(waitingLabel(slot({ connected: true, thinking: true }), t0 + 46_000)).toBe("思考中… 46 秒");
+  expect(waitingLabel(null, t0)).toBe("查询中…");
+});
 
 test("AI 提示词：单词（含中文词语）用单词提示词，短语、句子、段落用翻译提示词", () => {
   const ai = { prompt: "WORD", sentencePrompt: "SENTENCE" };
