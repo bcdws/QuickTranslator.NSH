@@ -4,19 +4,15 @@ import { mergeSenses, parseAiSenses, posKey, posLabel } from "./senses";
 test("AI 义项解析：词性行分组，其他行作为备注", () => {
   const r = parseAiSenses("n. 上下文；语境\nn. 背景；环境\n本句：这里指语言环境\n- v. 记录（动词用法）");
   expect(r.groups).toEqual([
-    { pos: "n", senses: ["上下文", "语境"] },
-    { pos: "n", senses: ["背景", "环境"] },
+    { pos: "n", senses: ["上下文", "语境", "背景", "环境"] },
     { pos: "v", senses: ["记录（动词用法）"] },
   ]);
   expect(r.notes).toEqual(["本句：这里指语言环境"]);
 });
 
-test("结构化管道行：按行分组，行内分号拆多条，本句行进备注", () => {
+test("结构化管道行：同一词性并成一组，行内分号拆多条，本句行进备注", () => {
   const r = parseAiSenses("n|上下文\nn|语境\n本句|这里指语言环境");
-  expect(r.groups).toEqual([
-    { pos: "n", senses: ["上下文"] },
-    { pos: "n", senses: ["语境"] },
-  ]);
+  expect(r.groups).toEqual([{ pos: "n", senses: ["上下文", "语境"] }]);
   expect(r.notes).toEqual(["本句：这里指语言环境"]);
   const multi = parseAiSenses("adj|深的；纵深的；深奥的");
   expect(multi.groups).toEqual([{ pos: "adj", senses: ["深的", "纵深的", "深奥的"] }]);
@@ -25,9 +21,14 @@ test("结构化管道行：按行分组，行内分号拆多条，本句行进�
 test("新提示词的 ctx 行：显示为「本句：…」，不当作义项（ctx 也是 1–6 个字母，不能被词性规则吞掉）", () => {
   const r = parseAiSenses("ctx|这里指计算机的内存\nn|记忆；记忆力\nn|存储器");
   expect(r.notes).toEqual(["本句：这里指计算机的内存"]);
+  expect(r.groups).toEqual([{ pos: "n", senses: ["记忆", "记忆力", "存储器"] }]);
+});
+
+test("同一词性不相邻、写法不同（n / noun）也并成一组，按第一次出现的顺序", () => {
+  const r = parseAiSenses("n|货币\nadj|通用的\nnoun|流通期");
   expect(r.groups).toEqual([
-    { pos: "n", senses: ["记忆", "记忆力"] },
-    { pos: "n", senses: ["存储器"] },
+    { pos: "n", senses: ["货币", "流通期"] },
+    { pos: "adj", senses: ["通用的"] },
   ]);
 });
 
