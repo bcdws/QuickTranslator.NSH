@@ -218,7 +218,7 @@ export function PrimarySections(props: {
 
         <If when={!hasBody()}>
           <Text class="text-ink-muted" style={{ fontSize: 13, lineHeight: 20 }}>
-            {settled() ? "没有查到结果" : "查询中…"}
+            {settled() ? "没有查到结果" : props.ai?.thinking ? "AI 思考中…" : "查询中…"}
           </Text>
         </If>
 

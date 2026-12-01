@@ -17,6 +17,8 @@ export interface Slot {
   error?: string;
   /** 流式源（AI）：已到达、要显示的增量文本 */
   partial?: string;
+  /** 流式源（AI）：推理模型在思考，正文还没开始 */
+  thinking?: boolean;
 }
 
 export interface Lookup {
@@ -75,6 +77,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
 
       if (p.stream) {
         let raw = "";
+        let thinking = false;
         // 流式增量节流：最多每 STREAM_FLUSH_MS 刷新一次界面（模型一秒能推几十个小块，
         // 每块都整段重渲染会让长译文反复重建大量文字节点，内存持续上涨）
         let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -102,7 +105,12 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
               if (!flushTimer) flushTimer = setTimeout(flush, STREAM_FLUSH_MS);
             },
             context,
-            controller.signal
+            controller.signal,
+            () => {
+              if (thinking) return;
+              thinking = true;
+              patch(gen, p.id, (r) => ({ ...r, thinking: true }));
+            }
           )
           .then(() => {
             stopFlush();
