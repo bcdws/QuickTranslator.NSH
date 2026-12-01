@@ -8,6 +8,7 @@ export type ProviderId = "youdao" | "baidu" | "ai";
 import { createHash } from "crypto";
 import { settings as settingsSignal } from "./settings";
 import { isLongText, isSingleWord, termTypeOf } from "./lemma";
+import { posKey, type SenseGroup } from "./senses";
 
 import type { CaptureContext } from "./context";
 import { renderPrompt } from "./context";
@@ -20,6 +21,8 @@ export interface ProviderResult {
   lines: { pos?: string; text: string }[];
   /** 双语例句（有道词典给出，只有英文单词有） */
   examples?: { en: string; zh: string }[];
+  /** 词典按词性给出的义项（有道词典，只有英文单词有）：弹框先显示它，模型的义项到了再并进来 */
+  senses?: SenseGroup[];
 }
 
 export interface Provider {
@@ -49,7 +52,7 @@ export interface StreamProgress {
   onThinking?: () => void;
 }
 
-export type ProviderExtras =Pick<ProviderResult, "phonetic" | "phoneticOf" | "examples">;
+export type ProviderExtras = Pick<ProviderResult, "phonetic" | "phoneticOf" | "examples" | "senses">;
 
 /** 把附加信息并进翻译结果：源自己给的音标优先（有道官方接口），例句取附加信息里的 */
 export function mergeExtras(value: ProviderResult, extra: ProviderExtras | null): ProviderResult {
@@ -60,6 +63,7 @@ export function mergeExtras(value: ProviderResult, extra: ProviderExtras | null)
     phonetic: own ? value.phonetic : extra.phonetic,
     phoneticOf: own ? value.phoneticOf : extra.phoneticOf,
     examples: extra.examples?.length ? extra.examples : value.examples,
+    senses: extra.senses?.length ? extra.senses : value.senses,
   };
 }
 
@@ -150,7 +154,36 @@ export function parseYoudaoDict(data: YoudaoDictJson): ProviderExtras & { lemma?
   const firstTr = w?.trs?.[0]?.tr?.[0]?.l?.i?.[0] ?? "";
   const fromTr = firstTr.match(/[（(]\s*([A-Za-z][A-Za-z'-]*)\s*的[^）)]*[）)]/)?.[1];
   const lemma = (fromEe || fromTr || "").trim() || undefined;
-  return { phonetic, examples, lemma };
+  const senses = parseYoudaoSenses((w?.trs ?? []).map((t) => t.tr?.[0]?.l?.i?.[0] ?? ""));
+  return { phonetic, examples, lemma, senses: senses.length ? senses : undefined };
+}
+
+/** 词典释义每个词性最多几条（run 这种词有几十条）；模型的义项再按词性并进来 */
+export const MAX_DICT_SENSES = 4;
+
+/**
+ * 有道词典的释义行 → 按词性分组的义项：
+ * 「n. 总结；摘要；概要（summary 的复数）」→ { pos: "n", senses: ["总结", "摘要", "概要"] }。
+ * 去掉末尾「（x 的复数）」这类变形说明；「【名】」开头的人名音译不要；同词性合并，每组最多 MAX_DICT_SENSES 条。
+ */
+export function parseYoudaoSenses(lines: string[]): SenseGroup[] {
+  const groups: SenseGroup[] = [];
+  for (const raw of lines) {
+    const line = plain(raw);
+    if (!line || line.startsWith("【名】")) continue;
+    const m = line.match(/^([a-z]+)\.\s*(.+)$/i);
+    const pos = m ? m[1].toLowerCase() : "";
+    const body = (m ? m[2] : line).replace(/[（(]\s*[A-Za-z][A-Za-z' -]*\s*的[^）)]*[）)]\s*$/, "");
+    const senses = body
+      .split(/[；;]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!senses.length) continue;
+    const same = groups.find((g) => posKey(g.pos) === posKey(pos));
+    if (same) same.senses.push(...senses);
+    else groups.push({ pos, senses });
+  }
+  return groups.map((g) => ({ pos: g.pos, senses: g.senses.slice(0, MAX_DICT_SENSES) }));
 }
 
 async function fetchYoudaoDict(word: string, signal: AbortSignal): Promise<YoudaoDictJson | null> {

@@ -7,10 +7,31 @@ import {
   countEnglish,
   mergeExtras,
   parseYoudaoDict,
+  parseYoudaoSenses,
   targetLanguage,
   youdaoTruncate,
 } from "./providers";
 import { waitingLabel } from "./components/DefinitionView";
+
+test("有道词典释义：按词性分组、去掉变形说明、跳过人名音译、每组最多 4 条", () => {
+  expect(parseYoudaoSenses(["n. 总结；摘要；概要（summary 的复数）"])).toEqual([
+    { pos: "n", senses: ["总结", "摘要", "概要"] },
+  ]);
+  expect(
+    parseYoudaoSenses([
+      "v. 跑，奔跑；参加（赛跑），举行（比赛）；跑垒；奔忙，赶快去；管理，经营",
+      "n. 跑步，赛跑；旅程",
+      "【名】 （Run）（塞）鲁恩（人名）",
+    ])
+  ).toEqual([
+    { pos: "v", senses: ["跑，奔跑", "参加（赛跑），举行（比赛）", "跑垒", "奔忙，赶快去"] },
+    { pos: "n", senses: ["跑步，赛跑", "旅程"] },
+  ]);
+  expect(parseYoudaoSenses([""])).toEqual([]);
+  // 整个 jsonapi 响应里带出来
+  const r = parseYoudaoDict({ ec: { word: [{ usphone: "ˈsʌməriz", trs: [{ tr: [{ l: { i: ["n. 总结；摘要"] } }] }] }] } });
+  expect(r.senses).toEqual([{ pos: "n", senses: ["总结", "摘要"] }]);
+});
 
 test("等待状态：查询中 → 等待中（已连上）→ 思考中；3 秒起带秒数；不出现「AI」", () => {
   const t0 = 1_000_000;
