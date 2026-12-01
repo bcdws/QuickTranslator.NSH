@@ -24,6 +24,7 @@ import {
 import { parseExtraParams } from "../ai";
 import { clearUsage, usageFilePath, usageSummary, PURPOSE_LABEL, type AiPurpose, type TokenUsage } from "../store/usage";
 import { formatTime, openFolder } from "../export";
+import { logServerUrl } from "../helperProc";
 import { THEME_OPTIONS } from "../theme";
 import {
   PROVIDER_IDS,
@@ -692,6 +693,23 @@ function AboutSection() {
               disabled={!dataDir()}
               onPress={() => openFolder(`${dataDir()}/logs`)}
             />
+          </Row>
+          <Row
+            stacked
+            label="本机日志服务"
+            description={
+              logServerUrl()
+                ? "排查时直接请求这个地址读日志（只有本机能访问）：/log 当天日志，?tail=200 最后几行，?grep=cancel 筛选。"
+                : "取词助手没在运行（暂停取词时会停）或端口都被占用，暂时不能通过本机地址读日志。"
+            }
+          >
+            <If when={!!logServerUrl()}>
+              <View selectable>
+                <Text testID="log-server-url" class="text-xs text-foreground font-mono">
+                  {`${logServerUrl()}/log`}
+                </Text>
+              </View>
+            </If>
           </Row>
         </If>
       </Group>
