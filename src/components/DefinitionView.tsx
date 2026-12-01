@@ -80,8 +80,12 @@ export function PrimarySections(props: {
   };
   const aiParsed = () => parseAiSenses(aiText());
   const groups = () => aiParsed().groups;
+  /**
+   * 普通源（有道 / 百度）的机翻：AI 已按词性给出义项时不再单独显示（单独一行「货币」很突兀）；
+   * AI 还没出义项、没配置或失败时照常显示，弹框不至于空着。
+   */
   const machineText = () =>
-    primary() && primary()!.status === "ok" ? textOf(primary() ?? undefined) : "";
+    !groups().length && primary() && primary()!.status === "ok" ? textOf(primary() ?? undefined) : "";
   const ordinary = () => props.slots.filter((s) => s.id !== "ai");
   const examples = () => bestExamples(props.slots);
   /** 句子：模型译文优先，模型没配/失败时退回最先返回的机翻 */
