@@ -45,11 +45,14 @@ function openQuickLookup() {
 
 // 取词路径：helper 带出 title/段落 + 鼠标物理像素坐标，主程序提取句子后随查询传给 AI 源
 function openQuickLookupWith(info: CapturedInfo | null) {
-  Clipboard.readText()
+  // helper 用 UI Automation 直接读到选中文本时不经剪贴板；否则文本是它刚 Ctrl+C 复制进剪贴板的
+  const read = info?.text !== undefined ? Promise.resolve(info.text) : Clipboard.readText();
+  read
     .then(async (text) => {
       const trimmed = text.trim();
       // 取词复制的内容读到后，把用户原来的剪贴板文本放回去
-      if (info?.previous !== undefined && info.previous !== text) Clipboard.writeText(info.previous).catch(() => {});
+      if (info?.text === undefined && info?.previous !== undefined && info.previous !== text)
+        Clipboard.writeText(info.previous).catch(() => {});
       if (!trimmed) return;
       // 取到的是网址或文件路径：直接打开，不翻译（设置「打开网址和路径」）
       if (info && settings().openLinks && (await openIfLink(trimmed))) return;
