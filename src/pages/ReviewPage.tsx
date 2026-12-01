@@ -17,10 +17,10 @@ import { READING_SERIF } from "../ui/fonts";
 export const REVIEW_WINDOW_ID = "review";
 
 /** 卡片上的原句与出处：最近一次带上下文的查词记录，没有时用收藏时保存的上下文 */
-function sourceOf(star: Star): { context: string; app: string; title: string } {
+function sourceOf(star: Star): { context: string; title: string } {
   const withContext = lookupsOf(star.word).filter((l) => l.context).at(-1);
-  if (withContext) return { context: withContext.context, app: withContext.app, title: withContext.title };
-  return { context: star.context, app: star.app, title: star.title };
+  if (withContext) return { context: withContext.context, title: withContext.title };
+  return { context: star.context, title: star.title };
 }
 
 // 评分按钮：忘了 / 模糊 是灰色填充，记得是实心主按钮（本页唯一的主操作）
@@ -147,9 +147,9 @@ export function ReviewPage() {
                     <Surface variant="inset" padding="md">
                       <View class="gap-1.5">
                         <HighlightText text={sourceOf(s()).context} word={s().word} />
-                        <If when={sourceOf(s()).app || sourceOf(s()).title}>
+                        <If when={sourceOf(s()).title}>
                           <Text class="text-xs text-muted-foreground">
-                            来自 {[sourceOf(s()).app, sourceOf(s()).title].filter(Boolean).join(" · ")}
+                            来自 {sourceOf(s()).title}
                           </Text>
                         </If>
                       </View>

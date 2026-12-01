@@ -34,7 +34,6 @@ let onStatus: ((line: string) => void) | null = null;
 
 // helper captured 事件携带的上下文（见 helper/Helper.cs 协议注释）
 export interface CapturedInfo {
-  app: string;
   title: string;
   /** 选中内容所在段落的原文（UIA 读不到/超时为空串）；句子提取在 src/context.ts 做 */
   paragraph: string;
@@ -130,7 +129,7 @@ function startHelper() {
     .then(async () => {
       await ensureHelperBinary();
       if (seq !== startSeq) return; // 期间设置又变了：让最新的一次接管
-      // 始终记录上下文（所在句子、程序、窗口）：AI 用它选对词义，弹框与复习显示原句
+      // 始终记录上下文（所在句子、窗口）：AI 用它选对词义，弹框与复习显示原句
       const args = ["/c", "helper.exe", "--button", button, "--delay", delay, "--context", "1"];
       if (exclude) args.push("--exclude", exclude);
       const child = spawn("cmd.exe", args, {
@@ -146,7 +145,6 @@ function startHelper() {
           const evt = JSON.parse(text) as { event?: string; message?: string } & Partial<CapturedInfo>;
           if (evt.event === "captured")
             onCaptured?.({
-              app: evt.app ?? "",
               title: evt.title ?? "",
               paragraph: evt.paragraph ?? "",
               previous: typeof evt.previous === "string" ? evt.previous : undefined,

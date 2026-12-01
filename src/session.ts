@@ -45,7 +45,6 @@ export async function starInBackground(text: string, ctx: CaptureContext | null)
     word,
     explain: bestExplain(lookup.slots()),
     context: ctx?.context ?? "",
-    app: ctx?.app ?? "",
     title: ctx?.title ?? "",
   });
   return word;
@@ -83,7 +82,7 @@ export function createLookupSession(options?: { primaryOnly?: boolean }): Lookup
     // AI 结束后才知道原形：按原形记录查词（旧版：收藏、记录用原形，AI 未配置或失败时按原文）
     void mine.then(() => {
       if (query() !== t) return;
-      count.set(recordLookup(word(), { context: ctx?.context, app: ctx?.app, title: ctx?.title }));
+      count.set(recordLookup(word(), { context: ctx?.context, title: ctx?.title }));
     });
   }
 
@@ -104,7 +103,6 @@ export function createLookupSession(options?: { primaryOnly?: boolean }): Lookup
       word: word(),
       explain: bestExplain(lookup.slots()),
       context: ctx?.context ?? "",
-      app: ctx?.app ?? "",
       title: ctx?.title ?? "",
     });
   }

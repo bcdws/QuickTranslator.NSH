@@ -73,7 +73,7 @@ export function StarDetailPage() {
 
                 <ExamplesSection word={s().word} revealAll />
 
-                <If when={s().context || s().app || s().title || s().url}>
+                <If when={s().context || s().title || s().url}>
                   <View class="gap-2">
                     <SectionTitle title="上下文" />
                     <If when={s().context}>
@@ -81,7 +81,6 @@ export function StarDetailPage() {
                         <Text class="text-sm text-foreground">{s().context}</Text>
                       </Surface>
                     </If>
-                    <InfoRow label="程序" value={s().app} />
                     <InfoRow label="窗口" value={s().title} />
                     <InfoRow label="网址" value={s().url} link />
                   </View>
@@ -96,7 +95,6 @@ export function StarDetailPage() {
                           <View class="gap-0.5">
                             <Text class="text-xs text-muted-foreground">
                               {formatTime(l().createdAt)}
-                              {l().app ? ` · ${l().app}` : ""}
                             </Text>
                             <Text class="text-xs text-foreground">{l().context || "（没有记录原句）"}</Text>
                           </View>

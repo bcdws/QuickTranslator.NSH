@@ -9,7 +9,6 @@ const star = (word: string, updatedAt: number, patch: Partial<Star> = {}): Star 
   explain: "",
   termType: "word",
   context: "",
-  app: "",
   title: "",
   url: "",
   examples: "",
@@ -20,7 +19,7 @@ const star = (word: string, updatedAt: number, patch: Partial<Star> = {}): Star 
   ...patch,
 });
 const lib = (p: Partial<LibraryData>): LibraryData => ({ version: 1, stars: [], lookups: [], reviewDays: {}, deleted: {}, ...p });
-const lookup = (word: string, createdAt: number) => ({ id: 0, word, context: "", app: "", title: "", createdAt });
+const lookup = (word: string, createdAt: number) => ({ id: 0, word, context: "", title: "", createdAt });
 
 test("同一个词取修改时间晚的；两边各自的新词都保留", () => {
   const a = lib({ stars: [star("apple", 10, { explain: "旧" }), star("pear", 5)] });

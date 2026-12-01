@@ -9,7 +9,6 @@ const star = (word: string, explain: string): Star => ({
   explain,
   termType: "word",
   context: 'He said "hi", then left.',
-  app: "chrome",
   title: "",
   url: "",
   examples: "",
@@ -21,8 +20,8 @@ const star = (word: string, explain: string): Star => ({
 
 test("CSV 带 BOM、表头，含逗号/引号/换行的字段加引号", () => {
   const csv = toCsv([star("hi", "int. 你好\nn. 招呼")]);
-  expect(csv.startsWith("﻿单词,发音,释义,分类,掌握程度,上下文,程序,窗口,收藏时间\r\n")).toBe(true);
-  expect(csv).toContain('hi,/x/,"int. 你好\nn. 招呼",单词,新词,"He said ""hi"", then left.",chrome,,2026-01-02 03:04');
+  expect(csv.startsWith("﻿单词,发音,释义,分类,掌握程度,上下文,窗口,收藏时间\r\n")).toBe(true);
+  expect(csv).toContain('hi,/x/,"int. 你好\nn. 招呼",单词,新词,"He said ""hi"", then left.",,2026-01-02 03:04');
 });
 
 test("TXT 每个词条一段", () => {

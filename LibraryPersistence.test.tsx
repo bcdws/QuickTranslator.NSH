@@ -65,7 +65,6 @@ const apple = {
   explain: "苹果",
   termType: "word",
   context: "",
-  app: "",
   title: "",
   url: "",
   examples: "",

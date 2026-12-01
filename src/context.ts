@@ -1,5 +1,5 @@
 // 取词上下文（对应旧版 DC.Translator.Core/Utils/ContextCapture.cs 的后半部分）。
-// helper 在发 Ctrl+C 之前记录了来源程序/标题/鼠标坐标，并启动 UIA 读取选中内容所在段落；
+// helper 在发 Ctrl+C 之前记录了窗口标题/鼠标坐标，并启动 UIA 读取选中内容所在段落；
 // 主程序拿到段落原文 + 复制出的选中文本后，在这里提取“所在句子”，并填充 AI 提示词占位符
 //（对应旧版 ChatGptService.RenderPrompt）。
 //
@@ -7,8 +7,6 @@
 // NSH 的 Clipboard API 只有纯文本，故保留占位符替换但恒为空字符串。
 
 export interface CaptureContext {
-  /** 前台进程名（如 chrome）；读取失败为空串 */
-  app: string;
   /** 前台窗口标题 */
   title: string;
   /** 所在句子（ExtractSentence 结果；段落读取失败/超时为空串） */
@@ -66,7 +64,7 @@ export function extractSentence(paragraph: string, selectedText: string): string
 // ---------- 提示词占位符（旧版 ChatGptService.RenderPrompt:338） ----------
 
 /**
- * 替换提示词中的变量：{word} 查询内容，{context} 所在句子，{app} 程序，{title} 窗口标题，{url} 网址。
+ * 替换提示词中的变量：{word} 查询内容，{context} 所在句子，{title} 窗口标题，{url} 网址。
  * 读取不到时替换为空；提示词中不含变量时原样返回。
  */
 export function renderPrompt(
@@ -74,11 +72,10 @@ export function renderPrompt(
   word: string,
   context: CaptureContext | null
 ): string {
-  const c = context ?? { app: "", title: "", context: "" };
+  const c = context ?? { title: "", context: "" };
   return prompt
     .replaceAll("{word}", word ?? "")
     .replaceAll("{context}", c.context ?? "")
-    .replaceAll("{app}", c.app ?? "")
     .replaceAll("{title}", c.title ?? "")
     .replaceAll("{url}", ""); // NSH 剪贴板无 HTML 格式，读不到来源网址
 }
