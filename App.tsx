@@ -43,7 +43,7 @@ function openQuickLookup() {
   openQuickLookupWith(null);
 }
 
-// 取词路径：helper 带出 app/title/段落 + 鼠标物理像素坐标，主程序提取句子后随查询传给 AI 源
+// 取词路径：helper 带出 title/段落 + 鼠标物理像素坐标，主程序提取句子后随查询传给 AI 源
 function openQuickLookupWith(info: CapturedInfo | null) {
   Clipboard.readText()
     .then(async (text) => {
@@ -56,7 +56,7 @@ function openQuickLookupWith(info: CapturedInfo | null) {
       // 弹框随内容收放（PopupPage 里 sizeToContent）：先按最小尺寸打开、定位，内容排好后再按实际大小重新定位
       const popupSize = POPUP_OPEN_SIZE;
       const context: CaptureContext | null = info
-        ? { app: info.app, title: info.title, context: extractSentence(info.paragraph, trimmed), x: info.x, y: info.y }
+        ? { title: info.title, context: extractSentence(info.paragraph, trimmed), x: info.x, y: info.y }
         : null;
       Window.get(POPUP_ID)?.close();
       Window.open(() => <PopupPage text={trimmed} context={context} />, {

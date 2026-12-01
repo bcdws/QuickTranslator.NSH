@@ -3,7 +3,7 @@
 //   1. WH_MOUSE_LL 监听配置键（中键/侧键等，由命令行参数指定）；
 //   2. 按住超过 longPressDelay 判定为「取词」长按 → 发送 Ctrl+C 复制选中文本；
 //   3. 长按已触发时吞掉松开事件（防误点，对齐旧版 isLongPressHandled）；
-//   4. 取词时捕获上下文（对应旧版 ContextCapture.cs）：前台程序/窗口标题/鼠标坐标，
+//   4. 取词时捕获上下文（对应旧版 ContextCapture.cs）：前台窗口标题/鼠标坐标，
 //      并用 UI Automation 读取选中内容所在段落（与复制并发，总预算 300ms）；
 //      段落原文带给主程序，句子提取（ExtractSentence）在 TS 侧做。
 //   5. 通过 stdout 行协议通知 NSH 主程序：每行一个 JSON 事件。
@@ -12,7 +12,7 @@
 //     /r:"C:\Windows\Microsoft.NET\assembly\GAC_MSIL\UIAutomationClient\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationClient.dll" \
 //     /r:"C:\Windows\Microsoft.NET\assembly\GAC_MSIL\UIAutomationTypes\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationTypes.dll"
 // 用法：helper.exe --button middle --delay 250 --pipe <stdout 继承>
-// 协议：事件行 JSON：{"event":"captured","app":..,"title":..,"paragraph":..,"x":..,"y":..}
+// 协议：事件行 JSON：{"event":"captured","title":..,"paragraph":..,"x":..,"y":..}
 //      （已发 Ctrl+C，剪贴板稍后变化）/ {"event":"error","message":..} 安装钩子失败。
 // 交互：stdin 保持打开；stdin EOF 或收到 "quit" 行时退出（NSH spawn kill 兜底）。
 using System;
@@ -315,14 +315,13 @@ namespace QuickTranslator.Helper
         private class ContextInfo
         {
             public readonly ManualResetEvent Done = new ManualResetEvent(false);
-            public string App = string.Empty;
             public string Title = string.Empty;
             public string Paragraph = string.Empty;
             public int X, Y; // 鼠标屏幕坐标（物理像素，对应旧版 Winform.Control.MousePosition）
         }
 
         /// <summary>
-        /// 发送 Ctrl+C 之前调用（此时前台仍是目标程序、选区尚在）：记录程序/标题/鼠标位置，
+        /// 发送 Ctrl+C 之前调用（此时前台仍是目标程序、选区尚在）：记录标题/鼠标位置，
         /// 后台启动段落读取（与复制并发，对齐旧版 Begin）
         /// </summary>
         private static ContextInfo BeginCaptureContext(POINT pt)
@@ -338,7 +337,6 @@ namespace QuickTranslator.Helper
                 var hwnd = GetForegroundWindow();
                 if (hwnd != IntPtr.Zero)
                 {
-                    info.App = GetProcessName(hwnd);
                     var title = new StringBuilder(512);
                     GetWindowText(hwnd, title, title.Capacity);
                     info.Title = title.ToString();
@@ -471,7 +469,7 @@ namespace QuickTranslator.Helper
                                 ? info.Paragraph : "";
                             Emit("{\"event\":\"captured\""
                                 + (previous != null ? ",\"previous\":\"" + JsonEscape(previous) + "\"" : "")
-                                + ",\"app\":\"" + JsonEscape(info.App) + "\",\"title\":\""
+                                + ",\"title\":\""
                                 + JsonEscape(info.Title) + "\",\"paragraph\":\"" + JsonEscape(paragraph)
                                 + "\",\"x\":" + info.X + ",\"y\":" + info.Y + "}");
                         }, null, Math.Max(100, _delayMs), Timeout.Infinite);

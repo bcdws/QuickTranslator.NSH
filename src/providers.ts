@@ -81,7 +81,7 @@ const ai: Provider = {
     const { settings } = await import("./settings");
     const { chat } = await import("./ai");
     const full = await chat({
-      // 占位符在此填充（旧版 ChatGptService.RenderPrompt）：{word}{context}{app}{title}{url}
+      // 占位符在此填充（旧版 ChatGptService.RenderPrompt）：{word}{context}{title}{url}
       system: renderPrompt(settings().ai.prompt, text, context ?? null),
       user: text,
       purpose: "lookup",

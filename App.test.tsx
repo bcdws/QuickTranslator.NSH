@@ -306,7 +306,7 @@ test("翻译源：设置中关闭的源不查询、不显示", async () => {
 test("收藏同步：私有仓库里别的电脑的收藏合并进来，本机收藏上传", async () => {
   const remote = {
     version: 1,
-    stars: [{ word: "remote", pronounce: "", explain: "来自另一台电脑", termType: "word", context: "", app: "", title: "", url: "", examples: "", createdAt: 1, updatedAt: 1, mastered: false, review: null }],
+    stars: [{ word: "remote", pronounce: "", explain: "来自另一台电脑", termType: "word", context: "", title: "", url: "", examples: "", createdAt: 1, updatedAt: 1, mastered: false, review: null }],
     lookups: [],
     reviewDays: {},
     deleted: {},

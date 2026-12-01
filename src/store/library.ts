@@ -25,9 +25,8 @@ export interface Star {
   pronounce: string;
   explain: string;
   termType: TermType;
-  /** 收藏时的上下文（所在句子，或长文中选词时的整段原文）与来源 */
+  /** 收藏时的上下文（所在句子，或长文中选词时的整段原文）与窗口标题 */
   context: string;
-  app: string;
   title: string;
   url: string;
   /** AI 生成的例句（英文一行 + 中文一行，例句之间空行） */
@@ -44,7 +43,6 @@ export interface LookupRecord {
   id: number;
   word: string;
   context: string;
-  app: string;
   title: string;
   createdAt: number;
 }
@@ -229,7 +227,6 @@ export interface StarInput {
   pronounce?: string;
   explain?: string;
   context?: string;
-  app?: string;
   title?: string;
   url?: string;
 }
@@ -251,7 +248,6 @@ export function addStar(input: StarInput): Star {
     explain: input.explain || existing?.explain || "",
     termType: termTypeOf(input.word),
     context: input.context || existing?.context || "",
-    app: input.context ? input.app ?? "" : existing?.app ?? input.app ?? "",
     title: input.context ? input.title ?? "" : existing?.title ?? input.title ?? "",
     url: input.url || existing?.url || "",
     examples: existing?.examples ?? "",
@@ -309,7 +305,7 @@ export function patchStar(word: string, patch: Partial<Omit<Star, "word">>): voi
 }
 
 /** 记录一次查词，返回这个词累计的查询次数 */
-export function recordLookup(word: string, ctx?: { context?: string; app?: string; title?: string }): number {
+export function recordLookup(word: string, ctx?: { context?: string; title?: string }): number {
   const w = word.trim();
   if (!w) return 0;
   const last = data().lookups.at(-1);
@@ -317,7 +313,6 @@ export function recordLookup(word: string, ctx?: { context?: string; app?: strin
     id: (last?.id ?? 0) + 1,
     word: w,
     context: ctx?.context ?? "",
-    app: ctx?.app ?? "",
     title: ctx?.title ?? "",
     createdAt: Date.now(),
   };

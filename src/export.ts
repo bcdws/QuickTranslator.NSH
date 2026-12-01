@@ -1,4 +1,4 @@
-// 导出收藏（旧版 StarsViewModel.Export）：CSV（单词、发音、释义、分类、上下文、来源、收藏时间）或易读的 TXT。
+// 导出收藏（旧版 StarsViewModel.Export）：CSV（单词、发音、释义、分类、上下文、窗口、收藏时间）或易读的 TXT。
 // NSH 没有「另存为」对话框：写到 ${dataDir}/exports/，再在资源管理器中选中该文件。
 import process from "process";
 import { run } from "process";
@@ -20,7 +20,7 @@ function csvCell(v: string): string {
 }
 
 export function toCsv(stars: Star[]): string {
-  const header = ["单词", "发音", "释义", "分类", "掌握程度", "上下文", "程序", "窗口", "收藏时间"];
+  const header = ["单词", "发音", "释义", "分类", "掌握程度", "上下文", "窗口", "收藏时间"];
   const rows = stars.map((s) =>
     [
       s.word,
@@ -29,7 +29,6 @@ export function toCsv(stars: Star[]): string {
       s.termType === "word" ? "单词" : "句子",
       MASTERY_LABEL[masteryOfStar(s)],
       s.context,
-      s.app,
       s.title,
       formatTime(s.createdAt),
     ]
@@ -45,7 +44,7 @@ export function toTxt(stars: Star[]): string {
     const lines = [`${s.word}${s.pronounce ? `  ${s.pronounce}` : ""}`];
     if (s.explain) lines.push(s.explain);
     if (s.context) lines.push(`上下文：${s.context}`);
-    if (s.app || s.title) lines.push(`来源：${[s.app, s.title].filter(Boolean).join(" · ")}`);
+    if (s.title) lines.push(`来源：${s.title}`);
     lines.push(`收藏时间：${formatTime(s.createdAt)}`);
     return lines.join("\r\n");
   });

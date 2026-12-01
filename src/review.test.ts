@@ -32,7 +32,6 @@ const star = (word: string, patch: Partial<Star> = {}): Star => ({
   explain: "",
   termType: "word",
   context: "",
-  app: "",
   title: "",
   url: "",
   examples: "",
@@ -55,7 +54,7 @@ test("待复习排序：到期旧词在前，新词按查询次数，已掌握�
       star("not-due", { review: review(now + 60_000) }),
       star("mastered", { mastered: true }),
     ],
-    lookups: [1, 2, 3].map((id) => ({ id, word: "new-frequent", context: "", app: "", title: "", createdAt: 0 })),
+    lookups: [1, 2, 3].map((id) => ({ id, word: "new-frequent", context: "", title: "", createdAt: 0 })),
   });
   expect(dueStars(20, now).map((s) => s.word)).toEqual(["due-early", "due-late", "new-frequent", "new-rare"]);
 });
