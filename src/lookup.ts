@@ -145,3 +145,8 @@ export function bestExplain(slots: Slot[]): string {
   }
   return "";
 }
+
+/** 音标：取第一个给出音标的源（有道词典） */
+export function bestPhonetic(slots: Slot[]): string {
+  return slots.find((s) => s.status === "ok" && s.value?.phonetic)?.value?.phonetic ?? "";
+}

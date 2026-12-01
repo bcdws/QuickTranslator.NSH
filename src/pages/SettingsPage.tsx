@@ -404,7 +404,7 @@ function AiSection(props: { toast: (text: string) => void }) {
 }
 
 const PROVIDER_INFO: Record<ProviderKey, string> = {
-  youdao: "有道翻译",
+  youdao: "有道翻译；音标来自有道词典，可展开填写智云 appKey/secret 使用官方接口",
   baidu: "百度翻译开放平台，需要填写 APP ID 和密钥",
   ai: "OpenAI 兼容的大模型，句子翻译与整句解释；始终开启，接口在「模型配置」里填写",
 };
@@ -417,8 +417,8 @@ function providerNote(id: ProviderKey): string {
 
 function ProvidersSection() {
   const enabled = (id: ProviderKey) => !settings().disabledProviders.includes(id);
-  // 只有需要配置的源才显示抽屉（目前是百度）；一次只展开一个
-  const configurable = (id: ProviderKey) => id === "baidu";
+  // 只有需要配置的源才显示抽屉（百度和有道）；一次只展开一个
+  const configurable = (id: ProviderKey) => id === "baidu" || id === "youdao";
   const drawer = signal<ProviderKey | null>(null);
   const toggleDrawer = (id: ProviderKey) => drawer.set(drawer() === id ? null : id);
   return (
@@ -473,7 +473,9 @@ function ProvidersSection() {
                 />
               </View>
               <If when={configurable(id()) && drawer() === id()}>
-                <BaiduFields />
+                <If when={id() === "baidu"} else={<YoudaoFields />}>
+                  <BaiduFields />
+                </If>
               </If>
             </View>
           )}
@@ -497,6 +499,25 @@ function BaiduFields() {
       </Field>
       <Field label="密钥">
         <TextField testID="baidu-secret" mono secret value={baidu().secretKey} onChange={(v) => setBaidu({ secretKey: v })} />
+      </Field>
+    </View>
+  );
+}
+
+function YoudaoFields() {
+  const youdao = () => settings().youdao;
+  const setYoudao = (patch: Partial<ReturnType<typeof youdao>>) =>
+    updateSettings((s) => ({ ...s, youdao: { ...s.youdao, ...patch } }));
+  return (
+    <View testID="youdao-fields" class="gap-3 pe-3 pb-3">
+      <Text class="text-xs text-muted-foreground">
+        可选：在「有道智云」（ai.youdao.com）创建应用后填写，走官方文本翻译接口并返回音标。不填也能用免 key 的有道翻译和免费词典音标。
+      </Text>
+      <Field label="appKey">
+        <TextField testID="youdao-appkey" mono value={youdao().appKey} onChange={(v) => setYoudao({ appKey: v })} />
+      </Field>
+      <Field label="appSecret">
+        <TextField testID="youdao-appsecret" mono secret value={youdao().appSecret} onChange={(v) => setYoudao({ appSecret: v })} />
       </Field>
     </View>
   );
