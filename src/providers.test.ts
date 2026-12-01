@@ -1,6 +1,24 @@
 // 翻译源的纯函数：百度签名（MD5）、有道 v3 签名截断与中英方向判断。
 import { expect, test } from "nsh/test";
-import { baiduSign, countChinese, countEnglish, mergeExtras, parseYoudaoDict, targetLanguage, youdaoTruncate } from "./providers";
+import {
+  aiPromptFor,
+  baiduSign,
+  countChinese,
+  countEnglish,
+  mergeExtras,
+  parseYoudaoDict,
+  targetLanguage,
+  youdaoTruncate,
+} from "./providers";
+
+test("AI 提示词：单词（含中文词语）用单词提示词，短语、句子、段落用翻译提示词", () => {
+  const ai = { prompt: "WORD", sentencePrompt: "SENTENCE" };
+  expect(aiPromptFor("response", ai)).toBe("WORD");
+  expect(aiPromptFor("货币", ai)).toBe("WORD");
+  expect(aiPromptFor("give up", ai)).toBe("SENTENCE");
+  expect(aiPromptFor("- If changing scraping behavior, include the sample.", ai)).toBe("SENTENCE");
+  expect(aiPromptFor("用 Native Shell 复刻的查词工具", ai)).toBe("SENTENCE");
+});
 
 test("附加信息并进翻译结果：源自带音标优先，例句取附加信息；还没到时原样", () => {
   const value = { lines: [{ text: "货币" }] };
