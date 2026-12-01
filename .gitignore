@@ -12,3 +12,7 @@ helper/*.exe
 keys/*.secret
 
 dist-test/
+.agents/
+.aider-desk/
+.commandcode/
+skills-lock.json
