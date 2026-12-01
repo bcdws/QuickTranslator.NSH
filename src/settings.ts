@@ -49,6 +49,12 @@ export interface BaiduSettings {
   secretKey: string;
 }
 
+export interface YoudaoSettings {
+  /** 有道智云应用 appKey（ai.youdao.com）；可选，填了走官方接口取音标 */
+  appKey: string;
+  appSecret: string;
+}
+
 export type ThemeName = "system" | "light" | "dark" | "pink";
 export type PopupFontSize = "sm" | "md" | "lg" | "xl";
 export type PopupWidth = "narrow" | "normal" | "wide";
@@ -81,6 +87,7 @@ export interface Settings {
   longPressDelay: number;
   ai: AiSettings;
   baidu: BaiduSettings;
+  youdao: YoudaoSettings;
   sync: SyncSettings;
 }
 
@@ -193,6 +200,7 @@ export const DEFAULT_SETTINGS: Settings = {
     extraParams: "",
   },
   baidu: { appId: "", secretKey: "" },
+  youdao: { appKey: "", appSecret: "" },
   sync: { repo: "", token: "", branch: "", auto: true },
 };
 
@@ -234,6 +242,7 @@ function coerce(value: unknown): Settings {
   const raw = (typeof value === "object" && value !== null ? value : {}) as Record<string, any>;
   const ai = (typeof raw.ai === "object" && raw.ai ? raw.ai : {}) as Record<string, any>;
   const baidu = (typeof raw.baidu === "object" && raw.baidu ? raw.baidu : {}) as Record<string, any>;
+  const youdao = (typeof raw.youdao === "object" && raw.youdao ? raw.youdao : {}) as Record<string, any>;
   const sync = (typeof raw.sync === "object" && raw.sync ? raw.sync : {}) as Record<string, any>;
   const D = DEFAULT_SETTINGS;
   return {
@@ -266,6 +275,7 @@ function coerce(value: unknown): Settings {
       extraParams: str(ai.extraParams, ""),
     },
     baidu: { appId: str(baidu.appId, "").trim(), secretKey: str(baidu.secretKey, "").trim() },
+    youdao: { appKey: str(youdao.appKey, "").trim(), appSecret: str(youdao.appSecret, "").trim() },
     sync: {
       repo: str(sync.repo, "").trim(),
       token: str(sync.token, "").trim(),

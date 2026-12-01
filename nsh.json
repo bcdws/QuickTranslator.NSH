@@ -24,6 +24,7 @@
       "hosts": [
         "*",
         "dict.youdao.com",
+        "openapi.youdao.com",
         "m.youdao.com"
       ]
     },

@@ -2,7 +2,7 @@
 // 旧版对应：DefinitionViewModel（第 N 次查询、已查 N 次收藏？、收藏时等 AI 输出完再保存）。
 import { computed, signal } from "nsh";
 import { speak } from "./audio";
-import { bestExplain, createLookup } from "./lookup";
+import { bestExplain, bestPhonetic, createLookup } from "./lookup";
 import type { CaptureContext } from "./context";
 import { normalizeWord, termTypeOf, FREQUENT_LOOKUP_COUNT } from "./lemma";
 import { addStar, isStarred, recordLookup, removeStars } from "./store/library";
@@ -25,10 +25,12 @@ export interface LookupSession {
   run: (text: string, context?: CaptureContext | null) => void;
   /** 取消进行中的查询（弹框/主窗口关闭时），迟到的流式增量不再写回 */
   cancel: () => void;
+  /** 音标（有道词典给出） */
+  phonetic: () => string;
   /** 播放发音：有道音源 */
   pronounce: () => Promise<boolean>;
   toggleStar: () => Promise<void>;
-  /** 原文和释义，复制用 */
+  /** 原文、音标和释义，复制用 */
   copyText: () => string;
 }
 
@@ -121,8 +123,12 @@ export function createLookupSession(options?: { primaryOnly?: boolean }): Lookup
     starring: () => starring(),
     run,
     cancel: () => lookup.cancel(),
+    phonetic: () => bestPhonetic(lookup.slots()),
     pronounce: () => speak(query() || word()),
     toggleStar,
-    copyText: () => [query(), bestExplain(sources())].filter(Boolean).join("\n\n"),
+    copyText: () => {
+      const phonetic = bestPhonetic(lookup.slots());
+      return [`${query()}${phonetic ? ` [${phonetic}]` : ""}`, bestExplain(sources())].filter(Boolean).join("\n\n");
+    },
   };
 }

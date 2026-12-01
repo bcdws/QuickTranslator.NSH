@@ -139,6 +139,9 @@ export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: stri
 
         <If when={props.slot.status === "ok" && props.slot.value}>
           <View class="gap-1" style={content.style} selectable>
+            <If when={props.slot.value?.phonetic}>
+              <Text class="text-sm text-highlight">{props.slot.value?.phonetic}</Text>
+            </If>
             <Each of={props.slot.value?.lines ?? []} key={(l) => `${l.pos ?? ""}|${l.text}`}>
               {(line) => <MeaningLine pos={line().pos} text={line().text} body={body()} />}
             </Each>

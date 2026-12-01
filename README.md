@@ -15,7 +15,7 @@ DC.Translator（.NET Framework 4.8）。界面全部由应用自己的 `src/ui` 
 | 记录上下文（所在句子、窗口） | ✅ | UI Automation 读段落；始终开启 |
 | 取到网址 / 文件路径直接打开 | ✅ | 文件只在资源管理器中选中，不运行 |
 | 全局热键翻译剪贴板 | ✅ | Alt+Q（旧版 Ctrl+Win+NumPad3） |
-| 多翻译源：有道、百度（APP ID + 密钥）、AI（OpenAI 兼容） | ✅ | 超过 10 个词的文本只调用 AI |
+| 多翻译源：有道、百度（APP ID + 密钥）、AI（OpenAI 兼容） | ✅ | 超过 10 个词的文本只调用 AI；有道可填智云 appKey/secret 用官方接口，音标来自有道词典 |
 | AI 流式输出、提示词变量、最大 Token、额外参数 | ✅ | `{word}{context}{title}`；额外参数为 JSON |
 | 单词原形（AI 第一行）、按原形收藏与记录 | ✅ | 标题栏显示「原形 run」 |
 | 查词弹框：定位到鼠标、拖动、缩放、固定、复制、收藏、字号、宽度 | ✅ | |
@@ -71,7 +71,7 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /
   /r:"C:\Windows\Microsoft.NET\assembly\GAC_MSIL\UIAutomationTypes\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationTypes.dll"
 
 nsh check      # 类型检查
-nsh test       # 无头测试（69 个：翻译源、原形、收藏、导出、复习调度、AI 流式与用量、链接识别…）
+nsh test       # 无头测试（70 个：翻译源、原形、收藏、导出、复习调度、AI 流式与用量、链接识别…）
 nsh run        # 开发运行（启动后在托盘；第一次运行会打开主窗口）
 
 # 打包 Windows（目录 + zip + Inno Setup 安装器）

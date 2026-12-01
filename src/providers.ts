@@ -7,12 +7,14 @@ export type ProviderId = "youdao" | "baidu" | "ai";
 
 import { createHash } from "crypto";
 import { settings as settingsSignal } from "./settings";
-import { isLongText } from "./lemma";
+import { isLongText, isSingleWord } from "./lemma";
 
 import type { CaptureContext } from "./context";
 import { renderPrompt } from "./context";
 
 export interface ProviderResult {
+  /** 音标（有道词典给出，其他源没有） */
+  phonetic?: string;
   lines: { pos?: string; text: string }[];
 }
 
@@ -29,43 +31,128 @@ export interface Provider {
   ): Promise<ProviderResult>;
 }
 
-// 1) 有道翻译（移动版免 key 接口）：POST https://m.youdao.com/translate 表单 inputtext/AUTO，
-//    响应是整页 HTML，从 id="translateResult" 的 <li> 里取译文。
-//    移植自旧版 DC.Translator.Core/TransApi/YoudaoApi.cs：同样带移动端 UA/Referer/Origin
-//    头伪装浏览器（旧版还带了一串登录 Cookie，实测无 Cookie 也返回结果，故不携带）。
+// 1) 有道：
+//    - 配置了有道智云 appKey/secret（设置「翻译源」）时走官方文本翻译接口，返回词典释义与音标；
+//    - 否则走移动版免 key 接口翻译，另用有道词典网页接口补音标；
+//    - 未配置官方接口或调用失败时自动退回免 key 接口。
+const YOUDAO_DICT_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36";
+
+/** 有道智云 v3 签名规则：q 超过 20 个字符时取前 10 + 长度 + 后 10 */
+export function youdaoTruncate(q: string): string {
+  return q.length <= 20 ? q : `${q.slice(0, 10)}${q.length}${q.slice(-10)}`;
+}
+
+export function youdaoSha256(input: string): string {
+  return createHash("sha256").update(input).digest("hex");
+}
+
+interface YoudaoBasic {
+  phonetic?: string;
+  "us-phonetic"?: string;
+  "uk-phonetic"?: string;
+  explains?: string[];
+}
+
+/** 有道智云文本翻译（官方接口）：单词返回 basic 里的释义与音标；失败返回 null 交给免 key 接口 */
+async function officialYoudao(text: string): Promise<ProviderResult | null> {
+  const { appKey, appSecret } = settingsSignal().youdao;
+  if (!appKey || !appSecret) return null;
+  const q = text.trim();
+  const zhTarget = targetLanguage(q) === "zh";
+  const salt = String(Date.now());
+  const curtime = String(Math.floor(Date.now() / 1000));
+  const sign = youdaoSha256(appKey + youdaoTruncate(q) + salt + curtime + appSecret);
+  const query =
+    `q=${encodeURIComponent(q)}&from=${zhTarget ? "en" : "zh-CHS"}&to=${zhTarget ? "zh-CHS" : "en"}` +
+    `&appKey=${encodeURIComponent(appKey)}&salt=${salt}&sign=${sign}&signType=v3&curtime=${curtime}`;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 6000);
+  try {
+    const res = await fetch(`https://openapi.youdao.com/api?${query}`, { signal: abort.signal });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { errorCode?: string; translation?: string[]; basic?: YoudaoBasic };
+    if (data.errorCode !== "0") return null;
+    const explains = (data.basic?.explains ?? []).map((t) => t.trim()).filter(Boolean);
+    const lines = (explains.length ? explains : data.translation ?? [])
+      .map((t) => ({ text: String(t).trim() }))
+      .filter((l) => l.text);
+    if (!lines.length) return null;
+    const b = data.basic;
+    const phonetic = zhTarget ? b?.["us-phonetic"] || b?.phonetic || b?.["uk-phonetic"] : undefined;
+    return { phonetic, lines };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 有道词典网页接口（免 key）：取美式音标，没有时用英式；失败返回 undefined，不影响翻译 */
+async function freeYoudaoPhonetic(word: string): Promise<string | undefined> {
+  try {
+    const res = await fetch(`https://dict.youdao.com/jsonapi?q=${encodeURIComponent(word)}`, {
+      headers: { "User-Agent": YOUDAO_DICT_UA, Referer: "https://dict.youdao.com/" },
+    });
+    if (!res.ok) return undefined;
+    const data = (await res.json()) as {
+      ec?: { word?: { usphone?: string; ukphone?: string }[] };
+      simple?: { word?: { usphone?: string; ukphone?: string }[] };
+    };
+    const w = data.ec?.word?.[0];
+    return w?.usphone || w?.ukphone || data.simple?.word?.[0]?.usphone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 有道免 key 翻译：POST https://m.youdao.com/translate 表单 inputtext/AUTO，
+ *  响应是整页 HTML，从 id="translateResult" 的 <li> 里取译文。
+ *  移植自旧版 DC.Translator.Core/TransApi/YoudaoApi.cs：同样带移动端 UA/Referer/Origin
+ *  头伪装浏览器（旧版还带了一串登录 Cookie，实测无 Cookie 也返回结果，故不携带）。 */
+async function freeYoudao(text: string): Promise<ProviderResult> {
+  const q = text.trim();
+  // 音标与翻译并行：查得到就带上，取不到不影响翻译
+  const wantPhonetic = isSingleWord(q) && targetLanguage(q) === "zh";
+  const phoneticPromise: Promise<string | undefined> = wantPhonetic
+    ? freeYoudaoPhonetic(q)
+    : Promise.resolve(undefined);
+  const res = await fetch("https://m.youdao.com/translate", {
+    method: "POST",
+    headers: {
+      // 旧版 YoudaoApi.cs 的请求头集（移动端 Safari）：缺少时可能被风控拦截
+      Accept:
+        "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+      "User-Agent":
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1",
+      "Content-Type": "application/x-www-form-urlencoded",
+      Dnt: "1",
+      Origin: "https://m.youdao.com",
+      Referer: "https://m.youdao.com/translate",
+      "Sec-Fetch-Dest": "document",
+      "Sec-Fetch-Mode": "navigate",
+      "Sec-Fetch-Site": "same-origin",
+      "Sec-Fetch-User": "?1",
+      "Upgrade-Insecure-Requests": "1",
+    },
+    body: `inputtext=${encodeURIComponent(q)}&type=AUTO`,
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const html = await res.text();
+  // 旧版正则：id="translateResult">\s*<li>([\s\S]*?)</li>，未命中按无结果处理
+  const m = html.match(/id="translateResult">\s*<li>([\s\S]*?)<\/li>/);
+  if (!m) throw new Error("no-translation");
+  // 旧版 dst 原样保留内嵌 HTML（如 <br> 换行）；纯文本化更稳妥，多余空白合并
+  const dst = m[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").trim();
+  if (!dst) throw new Error("no-translation");
+  return { phonetic: await phoneticPromise, lines: [{ text: dst }] };
+}
+
 const youdao: Provider = {
   id: "youdao",
   label: "有道",
   async run(text) {
-    const res = await fetch("https://m.youdao.com/translate", {
-      method: "POST",
-      headers: {
-        // 旧版 YoudaoApi.cs 的请求头集（移动端 Safari）：缺少时可能被风控拦截
-        Accept:
-          "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
-        "User-Agent":
-          "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1",
-        "Content-Type": "application/x-www-form-urlencoded",
-        Dnt: "1",
-        Origin: "https://m.youdao.com",
-        Referer: "https://m.youdao.com/translate",
-        "Sec-Fetch-Dest": "document",
-        "Sec-Fetch-Mode": "navigate",
-        "Sec-Fetch-Site": "same-origin",
-        "Sec-Fetch-User": "?1",
-        "Upgrade-Insecure-Requests": "1",
-      },
-      body: `inputtext=${encodeURIComponent(text.trim())}&type=AUTO`,
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const html = await res.text();
-    // 旧版正则：id="translateResult">\s*<li>([\s\S]*?)</li>，未命中按无结果处理
-    const m = html.match(/id="translateResult">\s*<li>([\s\S]*?)<\/li>/);
-    if (!m) throw new Error("no-translation");
-    // 旧版 dst 原样保留内嵌 HTML（如 <br> 换行）；纯文本化更稳妥，多余空白合并
-    const dst = m[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").trim();
-    if (!dst) throw new Error("no-translation");
-    return { lines: [{ text: dst }] };
+    return (await officialYoudao(text)) ?? freeYoudao(text);
   },
 };
 
