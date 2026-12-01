@@ -185,6 +185,19 @@ function startHelper() {
     });
 }
 
+/**
+ * 让 helper 把刚打开的窗口切到前台。主程序在后台时 Windows 的前台锁常常不让它激活新窗口，
+ * 划词弹框没拿到焦点，「点击外面关闭」和 Esc 就时灵时不灵；helper 能绕开前台锁。
+ * helper 没在跑（暂停取词等）时什么也不做。
+ */
+export function focusAppWindow(title: string) {
+  try {
+    current?.write(`focus ${encodeURIComponent(title)}\n`);
+  } catch {
+    /* helper 已退出 */
+  }
+}
+
 // ---------- 暂停取词（托盘菜单，本次运行有效，旧版 Tray.Pause） ----------
 const paused = signal(false);
 export const capturePaused = () => paused();

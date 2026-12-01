@@ -17,7 +17,8 @@
 //   {"event":"captured","source":"uia","text":..,"title":..,"paragraph":..,"x":..,"y":..}  直接读到选中文本
 //   {"event":"captured","source":"clipboard","previous":..,"title":..,...}  已复制，文本在剪贴板
 //   {"event":"skipped","reason":..} / {"event":"error","message":..} 安装钩子失败或回调异常。
-// 交互：stdin 保持打开；stdin EOF 或收到 "quit" 行时退出（NSH spawn kill 兜底）。
+// 交互：stdin 保持打开；stdin EOF 或收到 "quit" 行时退出（NSH spawn kill 兜底）；
+//      "focus <URL 编码的窗口标题>" 把主程序刚打开的窗口切到前台，回 {"event":"focus","ok":..}。
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -605,7 +606,93 @@ namespace QuickTranslator.Helper
                 + "\",\"stack\":\"" + JsonEscape(e.StackTrace ?? "") + "\"}");
         }
 
-        // ---------- stdin 监听：EOF/quit 行 → 退出 ----------
+        // ---------- 把主程序的窗口切到前台（划词弹框） ----------
+        // 主程序在后台，Windows 的前台锁常常不让它激活新开的弹框：弹框没拿到焦点，
+        // 「点击外面关闭」（失焦关闭）和 Esc 就时灵时不灵。本进程借道前台线程的输入状态
+        //（AttachThreadInput）再 SetForegroundWindow，绕开前台锁。
+        private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool BringWindowToTop(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        private static extern bool PeekMessage(out NativeMessage msg, IntPtr hwnd, uint min, uint max, uint remove);
+
+        private const int FocusWaitMs = 1500;
+
+        private static IntPtr FindVisibleWindow(string title)
+        {
+            IntPtr found = IntPtr.Zero;
+            var sb = new StringBuilder(256);
+            EnumWindows((h, l) =>
+            {
+                if (!IsWindowVisible(h)) return true;
+                sb.Length = 0;
+                GetWindowText(h, sb, sb.Capacity);
+                if (sb.ToString() != title) return true;
+                found = h;
+                return false;
+            }, IntPtr.Zero);
+            return found;
+        }
+
+        private static bool ForceForeground(IntPtr hwnd)
+        {
+            var fg = GetForegroundWindow();
+            if (fg == hwnd) return true;
+            NativeMessage m;
+            PeekMessage(out m, IntPtr.Zero, 0, 0, 0); // 线程池线程没有消息队列，AttachThreadInput 需要先建一个
+            uint dummy;
+            uint fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out dummy) : 0;
+            uint me = GetCurrentThreadId();
+            bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+            try
+            {
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+            }
+            finally
+            {
+                if (attached) AttachThreadInput(me, fgThread, false);
+            }
+            return GetForegroundWindow() == hwnd;
+        }
+
+        /// <summary>等标题为 title 的窗口出现（主程序刚调用打开），再切到前台</summary>
+        private static void FocusWindow(string title)
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    var waited = Stopwatch.StartNew();
+                    IntPtr hwnd;
+                    while ((hwnd = FindVisibleWindow(title)) == IntPtr.Zero && waited.ElapsedMilliseconds < FocusWaitMs)
+                        Thread.Sleep(20);
+                    bool ok = hwnd != IntPtr.Zero && ForceForeground(hwnd);
+                    Emit("{\"event\":\"focus\",\"ok\":" + (ok ? "true" : "false")
+                        + ",\"found\":" + (hwnd != IntPtr.Zero ? "true" : "false") + ",\"ms\":" + waited.ElapsedMilliseconds + "}");
+                }
+                catch (Exception e) { EmitError("focus", e); }
+            });
+        }
+
+        // ---------- stdin 监听：EOF/quit 行 → 退出；focus <URL 编码的标题> → 窗口切到前台 ----------
         private static void WatchStdin()
         {
             ThreadPool.QueueUserWorkItem(_ =>
@@ -615,7 +702,9 @@ namespace QuickTranslator.Helper
                     string line;
                     while ((line = Console.ReadLine()) != null)
                     {
-                        if (line.Trim() == "quit") break;
+                        var cmd = line.Trim();
+                        if (cmd == "quit") break;
+                        if (cmd.StartsWith("focus ")) FocusWindow(Uri.UnescapeDataString(cmd.Substring(6)));
                     }
                 }
                 catch { }

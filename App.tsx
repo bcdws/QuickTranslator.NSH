@@ -25,7 +25,17 @@ import { launchAtLogin, setLaunchAtLogin } from "./src/launch";
 import { watchTheme } from "./src/theme";
 import { flushLibrary, loadLibrary } from "./src/store/library";
 import { loadUsage } from "./src/store/usage";
-import { capturePaused, setCapturePaused, setHelperCallbacks, watchHelperSettings, type CapturedInfo } from "./src/helperProc";
+import {
+  capturePaused,
+  focusAppWindow,
+  setCapturePaused,
+  setHelperCallbacks,
+  watchHelperSettings,
+  type CapturedInfo,
+} from "./src/helperProc";
+
+/** 划词弹框的窗口标题：helper 按它找到窗口切到前台 */
+const POPUP_TITLE = "划词翻译";
 import { extractSentence, type CaptureContext } from "./src/context";
 import { placePopup } from "./src/popupPlacement";
 import trayIcon from "./assets/app-32.png";
@@ -64,7 +74,7 @@ function openQuickLookupWith(info: CapturedInfo | null) {
       Window.get(POPUP_ID)?.close();
       Window.open(() => <PopupPage text={trimmed} context={context} />, {
         id: POPUP_ID,
-        title: "划词翻译",
+        title: POPUP_TITLE,
         kind: "popup", // 无边框、失焦关闭
         defaultSize: popupSize,
         minSize: POPUP_MIN_SIZE,
@@ -78,6 +88,8 @@ function openQuickLookupWith(info: CapturedInfo | null) {
           ? { defaultPosition: placePopup(context.x, context.y, popupSize.width, popupSize.height) }
           : { defaultPosition: "center" as const }),
       });
+      // 主程序在后台时系统常常不让弹框拿焦点（失焦关闭、Esc 就不灵）：请 helper 把它切到前台
+      focusAppWindow(POPUP_TITLE);
     })
     .catch(() => {});
 }
