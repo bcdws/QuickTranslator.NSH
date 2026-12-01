@@ -4,7 +4,7 @@
 // - 词性用衬线斜体缩写（n. v. adj.），释义悬挂在词性右边；英文例句用衬线体，中文译文用浅墨色
 // - 正文字号跟随「弹框字号」档位，行距 1.7，读起来松一些
 // 普通源先到先显示，AI 文本流式到达后并进同一块。
-import { Text, View, type JSX } from "nsh";
+import { effect, signal, Text, View, type JSX } from "nsh";
 import { Icon, WordWrapText } from "../ui";
 import { READING_SERIF } from "../ui/fonts";
 import { bestExamples, type Slot } from "../lookup";
@@ -64,6 +64,16 @@ function posAbbr(label: string): string {
 export type ResultMode = "translation" | "sentence";
 
 /**
+ * 还没有结果时的状态文字：查询中（还没连上）→ 等待中（服务已响应、在等模型）→ 思考中；
+ * 超过 3 秒带上已等的秒数。不出现「AI」字样。
+ */
+export function waitingLabel(ai: Slot | null | undefined, now: number): string {
+  const label = ai?.status === "loading" ? (ai.thinking ? "思考中…" : ai.connected ? "等待中…" : "查询中…") : "查询中…";
+  const secs = ai?.startedAt ? Math.floor((now - ai.startedAt) / 1000) : 0;
+  return secs >= 3 ? `${label} ${secs} 秒` : label;
+}
+
+/**
  * 弹框结果：普通源与 AI 合并成同一块。
  * props 是响应式 getter，组件体只执行一次，所以全部用函数在 JSX 里现取。
  */
@@ -92,6 +102,11 @@ export function PrimarySections(props: {
       ? textOf(primary() ?? undefined)
       : "";
   const ordinary = () => props.slots.filter((s) => s.id !== "ai");
+  // 等待中的状态与已等秒数（每秒刷新）：网关排队时可能要等几十秒，要让人看出没卡死
+  const now = signal(Date.now());
+  const ticker = setInterval(() => now.set(Date.now()), 1000);
+  effect(() => () => clearInterval(ticker));
+  const waitingText = () => waitingLabel(props.ai, now());
   const examples = () => bestExamples(props.slots);
   /** 句子：模型译文优先，模型没配/失败时退回最先返回的机翻 */
   const machine = () => ordinary().find((s) => s.status === "ok" && !hiddenError(s)) ?? null;
@@ -217,15 +232,15 @@ export function PrimarySections(props: {
         </If>
 
         <If when={!hasBody()}>
-          <Text class="text-ink-muted" style={{ fontSize: 13, lineHeight: 20 }}>
-            {settled() ? "没有查到结果" : props.ai?.thinking ? "AI 思考中…" : "查询中…"}
+          <Text testID="lookup-status" class="text-ink-muted" style={{ fontSize: 13, lineHeight: 20 }}>
+            {settled() ? "没有查到结果" : waitingText()}
           </Text>
         </If>
 
-        {/* AI 失败（额度用完、限流、断网等）要说出来，不能悄悄只剩机翻 */}
+        {/* 模型失败（额度用完、限流、断网、超时等）要说出来，不能悄悄只剩机翻；界面上不出现「AI」字样 */}
         <If when={ai()?.status === "error"}>
           <Text class="mt-1 text-ink-muted" style={{ fontSize: 12, lineHeight: 18 }}>
-            {`AI：${errorText(ai()?.error)}`}
+            {errorText(ai()?.error)}
           </Text>
         </If>
       </Section>

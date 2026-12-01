@@ -18,6 +18,8 @@ export interface ChatOptions {
   onDelta?: (delta: string) => void;
   /** 推理模型在输出思考内容（reasoning_content），正文还没开始 */
   onThinking?: () => void;
+  /** 服务已响应（收到响应头），在等模型开始输出：网关排队时这段可能很长 */
+  onConnected?: () => void;
   signal?: AbortSignal;
   /** 空闲超时，默认 AI_IDLE_TIMEOUT_MS */
   idleTimeoutMs?: number;
@@ -137,6 +139,7 @@ export async function chat(opts: ChatOptions): Promise<string> {
     }
     if (!res.body) throw new Error("no-body");
     log("ai", "headers", { rid, ms: ms(), status: res.status });
+    opts.onConnected?.();
     let sawThinking = false;
 
     const reader = res.body.getReader();

@@ -203,7 +203,11 @@ test("弹框：AI 失败（额度用完）要提示出来", async () => {
     status: 429,
     body: JSON.stringify({ error: { message: "Free usage limit reached", type: "rate_limit_error" } }),
   });
-  await app.waitUntil(() => app.texts().join("").includes("AI：额度用完"));
+  await app.waitUntil(() => app.texts().join("").includes("额度用完"));
+  // 弹框里不出现「AI」字样（texts() 按顺序含所有窗口，弹框从原文 wataa 开始；前面是设置窗口）
+  const texts = app.texts();
+  const popupTexts = texts.slice(texts.lastIndexOf("wataa"));
+  expect(popupTexts.join("").includes("AI")).toBe(false);
   // 原文只显示一次，普通源没有结果时也不重复显示
   expect(app.texts().filter((t) => t === "wataa").length).toBe(1);
   expect(app.texts()).toContain("没有查到结果");

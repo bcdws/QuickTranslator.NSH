@@ -32,8 +32,8 @@ export interface Provider {
     onDelta: (delta: string) => void,
     context?: CaptureContext | null,
     signal?: AbortSignal,
-    /** 推理模型在思考、正文还没开始（界面显示「AI 思考中」） */
-    onThinking?: () => void
+    /** 进度：服务已响应在等模型（onConnected）、模型在思考正文还没开始（onThinking） */
+    progress?: StreamProgress
   ): Promise<ProviderResult>;
   /**
    * 附加信息（音标、例句）：与 run 并行，不拖慢翻译结果；晚到时由 lookup 补进已显示的结果。
@@ -42,7 +42,14 @@ export interface Provider {
   extras?(text: string): Promise<ProviderExtras>;
 }
 
-export type ProviderExtras = Pick<ProviderResult, "phonetic" | "phoneticOf" | "examples">;
+/** 流式源的进度回调：界面据此显示「等待中」「思考中」 */
+export interface StreamProgress {
+  /** 服务已响应，在等模型开始输出 */
+  onConnected?: () => void;
+  onThinking?: () => void;
+}
+
+export type ProviderExtras =Pick<ProviderResult, "phonetic" | "phoneticOf" | "examples">;
 
 /** 把附加信息并进翻译结果：源自己给的音标优先（有道官方接口），例句取附加信息里的 */
 export function mergeExtras(value: ProviderResult, extra: ProviderExtras | null): ProviderResult {
@@ -242,7 +249,7 @@ const ai: Provider = {
   async run(text) {
     return this.stream!(text, () => {});
   },
-  async stream(text, onDelta, context, signal, onThinking) {
+  async stream(text, onDelta, context, signal, progress) {
     const { settings } = await import("./settings");
     const { chat } = await import("./ai");
     const full = await chat({
@@ -252,7 +259,8 @@ const ai: Provider = {
       purpose: "lookup",
       temperature: 0.3, // 旧版：查词固定 0.3
       onDelta,
-      onThinking,
+      onThinking: progress?.onThinking,
+      onConnected: progress?.onConnected,
       signal,
     });
     if (!full.trim()) throw new Error("no-entry");

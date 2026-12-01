@@ -23,6 +23,10 @@ export interface Slot {
   partial?: string;
   /** 流式源（AI）：推理模型在思考，正文还没开始 */
   thinking?: boolean;
+  /** 流式源（AI）：服务已响应，在等模型开始输出（网关排队时可能很久） */
+  connected?: boolean;
+  /** 这次查询开始的时间：界面显示已等了几秒 */
+  startedAt?: number;
 }
 
 export interface Lookup {
@@ -70,11 +74,11 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
     lemma.set(null);
     primaryId.set(null);
     const providers = activeProviders(trimmed);
-    slots.set(providers.map((p) => ({ id: p.id, status: "loading" as const })));
+    const started = Date.now();
+    slots.set(providers.map((p) => ({ id: p.id, status: "loading" as const, startedAt: started })));
     let aiDone: Promise<void> = Promise.resolve();
     // 句子里的网址 / 路径换成 {0}{1}… 再送翻译，结果回来换回原文：翻译源不会改动它们
     const { masked, restore, links } = maskLinks(trimmed);
-    const started = Date.now();
     log("lookup", "run", { lk, gen, text: textInfo(trimmed), providers: providers.map((p) => p.id).join(","), links: links.length || undefined });
     const restoreLines = (v: ProviderResult): ProviderResult => ({
       ...v,
@@ -126,11 +130,14 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
             },
             context,
             controller.signal,
-            () => {
-              if (thinking) return;
-              thinking = true;
-              log("lookup", "thinking", { lk, gen, provider: p.id, ms: Date.now() - started });
-              patch(gen, p.id, (r) => ({ ...r, thinking: true }));
+            {
+              onConnected: () => patch(gen, p.id, (r) => ({ ...r, connected: true })),
+              onThinking: () => {
+                if (thinking) return;
+                thinking = true;
+                log("lookup", "thinking", { lk, gen, provider: p.id, ms: Date.now() - started });
+                patch(gen, p.id, (r) => ({ ...r, thinking: true }));
+              },
             }
           )
           .then(() => {
