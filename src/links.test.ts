@@ -1,7 +1,6 @@
-// 网址 / 路径识别（旧版 LinkDetector）与程序名列表整理。
+// 网址 / 路径识别（旧版 LinkDetector）。
 import { expect, test } from "nsh/test";
-import { getPathCandidate, getUrl } from "./links";
-import { normalizeAppList } from "./settings";
+import { getPathCandidate, getUrl, isLinkOrPath } from "./links";
 
 test("整段是网址时识别；句子中含网址、不完整主机名不算", () => {
   expect(getUrl("https://example.com/a?b=1")).toBe("https://example.com/a?b=1");
@@ -20,6 +19,9 @@ test("盘符开头的路径与环境变量路径", () => {
   expect(getPathCandidate("hello")).toBe(null);
 });
 
-test("程序名：去 .exe、去空行、不区分大小写去重", () => {
-  expect(normalizeAppList(["Photoshop.exe", " ", "photoshop", "game"])).toEqual(["Photoshop", "game"]);
+test("网址或路径整段才算，句子不算（取词时不翻译）", () => {
+  expect(isLinkOrPath("https://example.com")).toBe(true);
+  expect(isLinkOrPath("C:\\Windows\\notepad.exe")).toBe(true);
+  expect(isLinkOrPath("see https://example.com")).toBe(false);
+  expect(isLinkOrPath("currency")).toBe(false);
 });

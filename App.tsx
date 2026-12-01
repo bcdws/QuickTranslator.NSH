@@ -20,7 +20,7 @@ import { HIDDEN_TITLE_BAR, WindowFrame } from "./src/ui";
 import { PopupPage, POPUP_ID, POPUP_MIN_SIZE, POPUP_OPEN_SIZE } from "./src/pages/PopupPage";
 import { SettingsPage } from "./src/pages/SettingsPage";
 import { isFirstRun, flushSettings, loadSettings, settings } from "./src/settings";
-import { openIfLink } from "./src/links";
+import { isLinkOrPath } from "./src/links";
 import { launchAtLogin, setLaunchAtLogin } from "./src/launch";
 import { watchTheme } from "./src/theme";
 import { flushLibrary, loadLibrary } from "./src/store/library";
@@ -64,8 +64,8 @@ function openQuickLookupWith(info: CapturedInfo | null) {
       if (info?.text === undefined && info?.previous !== undefined && info.previous !== text)
         Clipboard.writeText(info.previous).catch(() => {});
       if (!trimmed) return;
-      // 取到的是网址或文件路径：直接打开，不翻译（设置「打开网址和路径」）
-      if (info && settings().openLinks && (await openIfLink(trimmed))) return;
+      // 取到的是网址或文件路径：不翻译，也不打开
+      if (info && isLinkOrPath(trimmed)) return;
       // 弹框随内容收放（PopupPage 里 sizeToContent）：先按最小尺寸打开、定位，内容排好后再按实际大小重新定位
       const popupSize = POPUP_OPEN_SIZE;
       const context: CaptureContext | null = info
