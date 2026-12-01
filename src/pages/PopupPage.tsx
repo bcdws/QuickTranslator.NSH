@@ -180,7 +180,7 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
       {/* 正文区（词头 + 释义）：铺格子纸纹理 */}
       <View class={fitted() ? "overflow-hidden" : "flex-1 overflow-hidden"}>
         <PaperGrid />
-        {/* 词头：收藏 + 原文（衬线大字）+ 发音，查询次数靠右；下面一行音标、一行所在句子 */}
+        {/* 词头：收藏 + 原文（衬线大字）+ 发音，查询次数靠右；下面一行所在句子 */}
         <View onLayout={(e) => headHeight.set(e.bounds.size.height)}>
         <If when={!longText()}>
           <View class="px-4 pb-1 pt-2">
@@ -201,11 +201,6 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
               <View class="min-w-3 flex-1" />
               <SessionInfo session={session} showLemma={false} />
             </View>
-            <If when={!!session.phonetic()}>
-              <Text class="text-ink-muted" style={{ fontFamily: READING_SERIF, fontSize: 13, lineHeight: 18 }}>
-                {session.phonetic()}
-              </Text>
-            </If>
             <If when={!!(props.context?.context || props.context?.app)}>
               <Text class="mt-1 text-xs text-ink-muted" style={{ numberOfLines: 1 }}>
                 {[props.context?.context, props.context?.app].filter(Boolean).join(" · ")}

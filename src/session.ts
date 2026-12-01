@@ -2,7 +2,7 @@
 // 旧版对应：DefinitionViewModel（第 N 次查询、已查 N 次收藏？、收藏时等 AI 输出完再保存）。
 import { computed, signal } from "nsh";
 import { speak } from "./audio";
-import { bestExplain, bestPhonetic, createLookup } from "./lookup";
+import { bestExplain, createLookup } from "./lookup";
 import type { CaptureContext } from "./context";
 import { normalizeWord, termTypeOf, FREQUENT_LOOKUP_COUNT } from "./lemma";
 import { addStar, isStarred, recordLookup, removeStars } from "./store/library";
@@ -25,12 +25,10 @@ export interface LookupSession {
   run: (text: string, context?: CaptureContext | null) => void;
   /** 取消进行中的查询（弹框/主窗口关闭时），迟到的流式增量不再写回 */
   cancel: () => void;
-  /** 音标（结果源给的，通常是 dict.cn） */
-  phonetic: () => string | null;
-  /** 播放发音：有道音源，失败时退回结果源给的音频地址 */
+  /** 播放发音：有道音源 */
   pronounce: () => Promise<boolean>;
   toggleStar: () => Promise<void>;
-  /** 原文、音标和释义，复制用 */
+  /** 原文和释义，复制用 */
   copyText: () => string;
 }
 
@@ -45,7 +43,6 @@ export async function starInBackground(text: string, ctx: CaptureContext | null)
   const word = lemma ?? (termTypeOf(text) === "word" ? normalizeWord(text) : text.trim());
   addStar({
     word,
-    pronounce: bestPhonetic(lookup.slots()),
     explain: bestExplain(lookup.slots()),
     context: ctx?.context ?? "",
     app: ctx?.app ?? "",
@@ -105,7 +102,6 @@ export function createLookupSession(options?: { primaryOnly?: boolean }): Lookup
     const ctx = context();
     addStar({
       word: word(),
-      pronounce: bestPhonetic(lookup.slots()),
       explain: bestExplain(lookup.slots()),
       context: ctx?.context ?? "",
       app: ctx?.app ?? "",
@@ -122,21 +118,13 @@ export function createLookupSession(options?: { primaryOnly?: boolean }): Lookup
       return l && l !== query() ? l : null;
     },
     count: () => count(),
-    phonetic: () => bestPhonetic(sources()),
     starred: () => isStarred(word()),
     suggestStar: () => count() >= FREQUENT_LOOKUP_COUNT && !isStarred(word()),
     starring: () => starring(),
     run,
     cancel: () => lookup.cancel(),
-    pronounce: () => {
-      const fallback = sources().find((s) => s.status === "ok" && s.value?.audioUrl)?.value?.audioUrl;
-      return speak(query() || word(), fallback);
-    },
+    pronounce: () => speak(query() || word()),
     toggleStar,
-    copyText: () => {
-      const phonetic = bestPhonetic(sources());
-      // 旧版：第一行「原文 [音标]」，空行后接释义
-      return [`${query()}${phonetic ? ` [${phonetic}]` : ""}`, bestExplain(sources())].filter(Boolean).join("\n\n");
-    },
+    copyText: () => [query(), bestExplain(sources())].filter(Boolean).join("\n\n"),
   };
 }

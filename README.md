@@ -15,7 +15,7 @@ DC.Translator（.NET Framework 4.8）。界面全部由应用自己的 `src/ui` 
 | 记录上下文（所在句子、程序、窗口） | ✅ | UI Automation 读段落；始终开启 |
 | 取到网址 / 文件路径直接打开 | ✅ | 文件只在资源管理器中选中，不运行 |
 | 全局热键翻译剪贴板 | ✅ | Alt+Q（旧版 Ctrl+Win+NumPad3） |
-| 多翻译源：词典（dict.cn）、有道、百度（APP ID + 密钥）、AI（OpenAI 兼容） | ✅ | 另有 dictionaryapi.dev、MyMemory 两个免费源 |
+| 多翻译源：有道、百度（APP ID + 密钥）、AI（OpenAI 兼容） | ✅ | |
 | AI 流式输出、提示词变量、最大 Token、额外参数 | ✅ | `{word}{context}{app}{title}`；额外参数为 JSON |
 | 单词原形（AI 第一行）、按原形收藏与记录 | ✅ | 标题栏显示「原形 run」 |
 | 查词弹框：定位到鼠标、拖动、缩放、固定、复制、收藏、字号、宽度 | ✅ | |
@@ -48,7 +48,7 @@ src/ui/                      应用的组件层：Icon、Button、TextField、Sw
 src/pages/                   主窗口（查词 / 收藏）、划词弹框、收藏详情、复习、设置
 src/components/              结果卡、收藏 / 复制按钮、例句区、高亮句子
 src/store/                   词库（收藏、查词记录、复习进度）、AI 用量、窗口导航
-src/providers.ts             翻译源（dict.cn、词典、机翻、有道、百度、AI）
+src/providers.ts             翻译源（有道、百度、AI）
 src/ai.ts                    OpenAI 兼容流式调用（用量、额外参数、stream_options 回退）
 src/lookup.ts / session.ts   并发查询编排、原形、查询次数、收藏
 src/review.ts / reminder.ts  间隔重复调度、连续天数、复习提醒
@@ -71,7 +71,7 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /
   /r:"C:\Windows\Microsoft.NET\assembly\GAC_MSIL\UIAutomationTypes\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationTypes.dll"
 
 nsh check      # 类型检查
-nsh test       # 无头测试（31 个：翻译源、原形、收藏、导出、复习调度、AI 流式与用量、链接识别…）
+nsh test       # 无头测试（68 个：翻译源、原形、收藏、导出、复习调度、AI 流式与用量、链接识别…）
 nsh run        # 开发运行（启动后在托盘；第一次运行会打开主窗口）
 
 # 打包 Windows（目录 + zip + Inno Setup 安装器）

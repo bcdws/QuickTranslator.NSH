@@ -1,9 +1,9 @@
 // 翻译源适配层。
-// 旧版对应：DC.Translator.Core/TransApi/DictApi.cs、BaiduTransApi.cs、YoudaoApi.cs、WorkerApi.cs
-// 每个 Provider 把查询文本转成统一的展示模型（音标 + 释义行 + 可选发音 URL + 例句/近义词）。
+// 旧版对应：DC.Translator.Core/TransApi/BaiduTransApi.cs、YoudaoApi.cs、WorkerApi.cs
+// 每个 Provider 把查询文本转成统一的展示模型（释义行）。
 // TODO 需要百度的 appKey/appSecret 时走自建 Worker（Backend/translator，直接复用不改）。
 
-export type ProviderId = "mymemory" | "dictcn" | "youdao" | "baidu" | "ai";
+export type ProviderId = "youdao" | "baidu" | "ai";
 
 import { createHash } from "crypto";
 import { settings as settingsSignal } from "./settings";
@@ -12,11 +12,7 @@ import type { CaptureContext } from "./context";
 import { renderPrompt } from "./context";
 
 export interface ProviderResult {
-  phonetic?: string;
-  audioUrl?: string;
   lines: { pos?: string; text: string }[];
-  examples?: { en: string; zh: string[] }[];
-  related?: { word: string; note: string }[];
 }
 
 export interface Provider {
@@ -32,34 +28,10 @@ export interface Provider {
   ): Promise<ProviderResult>;
 }
 
-// 单词/短语（允许字母、空格、连字符、撇号）；长句走机器翻译源
-function isWordLike(text: string): boolean {
-  return /^[\p{L}\p{M}\s'-]+$/u.test(text) && text.length <= 60;
-}
-
-// 1) MyMemory：免费机器翻译 en→zh-CN，无需 key
-const mymemory: Provider = {
-  id: "mymemory",
-  label: "翻译",
-  async run(text) {
-    const pair = targetLanguage(text) === "zh" ? "en|zh-CN" : "zh-CN|en";
-    const res = await fetch(
-      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text.trim())}&langpair=${pair}`
-    );
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const translated = data?.responseData?.translatedText;
-    if (!translated || /MYMEMORY WARNING/i.test(translated)) throw new Error("no-translation");
-    // 不认识的词会原样返回（wataa → wataa），这不是译文
-    if (String(translated).trim().toLowerCase() === text.trim().toLowerCase()) throw new Error("no-translation");
-    return { lines: [{ text: String(translated) }] };
-  },
-};
-
-// 2b) 有道翻译（移动版免 key 接口）：POST https://m.youdao.com/translate 表单 inputtext/AUTO，
-//     响应是整页 HTML，从 id="translateResult" 的 <li> 里取译文。
-//     移植自旧版 DC.Translator.Core/TransApi/YoudaoApi.cs：同样带移动端 UA/Referer/Origin
-//     头伪装浏览器（旧版还带了一串登录 Cookie，实测无 Cookie 也返回结果，故不携带）。
+// 1) 有道翻译（移动版免 key 接口）：POST https://m.youdao.com/translate 表单 inputtext/AUTO，
+//    响应是整页 HTML，从 id="translateResult" 的 <li> 里取译文。
+//    移植自旧版 DC.Translator.Core/TransApi/YoudaoApi.cs：同样带移动端 UA/Referer/Origin
+//    头伪装浏览器（旧版还带了一串登录 Cookie，实测无 Cookie 也返回结果，故不携带）。
 const youdao: Provider = {
   id: "youdao",
   label: "有道",
@@ -96,111 +68,7 @@ const youdao: Provider = {
   },
 };
 
-// 3) dict.cn 刮削源：没有官方 API，下载 https://dict.cn/search?q=<word> 的整页 HTML，
-//    用正则抠出音标/发音/中文释义/例句/近义词。移植自旧版
-//    DC.Translator.Core/TransApi/DictApi.cs + WordDefinition.cs（正则逐条对应）。
-//    旧版只展示中文释义（DetailMeanings）与例句，不展示英英释义（EnMeanings）——
-//    check 这类词的英英一屏几十条，弹框里显得「数据太多」，这里保持一致。
-//    隐患（旧版一直存在）：依赖 dict.cn 页面 HTML 结构，网站改版会失效，需跟着修。
-const DICT_CN_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36";
-
-// 旧版 DictApi.Trans 对整页返回做了 Regex.Unescape：页面内嵌数据里有 \uXXXX 转义，
-// 这里做等价还原（只处理 \uXXXX，不动正常 HTML；代理对相邻出现时拼接仍正确）。
-function unescapeUnicode(s: string): string {
-  return s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-}
-
-// 等价旧版 WordDefinition.Match(content, pattern).Groups[1]：取第一个捕获组，未命中返回 ""
-function match1(s: string, re: RegExp): string {
-  return s.match(re)?.[1] ?? "";
-}
-
-// 等价旧版 GetPureText：去掉连续空白（2 个以上）与所有 HTML 标签
-function pureText(s: string): string {
-  return s.replace(/(\s{2,})|(<\/?.*?>)/g, "").trim();
-}
-
-// 解析词性分组："<span>词性</span> … <ol slider="n">…<li>释义</li>…</ol>"
-function parseGroupedMeanings(block: string, liRe: RegExp): { pos?: string; text: string }[] {
-  const lines: { pos?: string; text: string }[] = [];
-  for (const part of block.matchAll(/<span>([\s\S]*?)<\/span>[\s\S]*?<ol slider="\d">([\s\S]*?)<\/ol>/g)) {
-    const pos = pureText(part[1]);
-    const meanings = [...part[2].matchAll(liRe)].map((m) => pureText(m[1]));
-    if (meanings.length) lines.push({ pos, text: meanings.join("；") });
-  }
-  return lines;
-}
-
-const dictcn: Provider = {
-  id: "dictcn",
-  label: "词典·dict.cn",
-  async run(text) {
-    const word = text.trim();
-    if (!isWordLike(word) || targetLanguage(word) !== "zh") throw new Error("not-a-word");
-    // 旧版：3s 超时、非 200 按无结果处理；NSH fetch 为运行时实现，超时暂不单设
-    const res = await fetch(`https://dict.cn/search?q=${encodeURIComponent(word)}`, {
-      headers: { "User-Agent": DICT_CN_UA },
-    });
-    if (!res.ok) throw new Error(res.status === 404 ? "no-entry" : `HTTP ${res.status}`);
-    const html = unescapeUnicode(await res.text());
-
-    // —— 音标与发音（对应 ParsePhonetic）——
-    const phoneticBlock = match1(html, /"phonetic">[\s\S]*?<span>美([\s\S]*?)<\/span>/);
-    const phonetic = match1(phoneticBlock, />\[([\s\S]*?)\]<\/bdo>/) || undefined;
-    const audioPath = match1(html, /fsound" naudio="([\s\S]*?)" title="女生版发音">/);
-    // 发音优先 dict.cn 女声；缺失时退回有道 dictvoice（旧版对所有词都用有道兜底）
-    const audioUrl = audioPath
-      ? `https://audio.dict.cn/${audioPath}`
-      : `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word)}`;
-
-    // —— 中文释义（对应 ParseDetailMeaning）——
-    const lines: { pos?: string; text: string }[] = [];
-    let detail = match1(html, /<div class="layout detail">([\s\S]*?)<\/div>/);
-    if (detail) {
-      // 中文释义 li 里是纯文本（\S*）；英英/例句的 li 可能含标签，用 [\s\S]* 再清标签
-      lines.push(...parseGroupedMeanings(detail, /<li>([\s\S]*?)<\/li>/g));
-    } else {
-      // 短语页没有 layout detail，退回 basic 块：<span>词性</span>…<strong>释义</strong>
-      detail = match1(html, /<div class="basic clearfix">([\s\S]*?)<\/div>/);
-      for (const part of detail.matchAll(
-        /<span>([\s\S]*?)<\/span>[\s\S]*?<strong>([\s\S]*?)<\/strong>/g
-      )) {
-        lines.push({ pos: pureText(part[1]), text: pureText(part[2]) });
-      }
-    }
-
-    // —— 英英释义（ParseEnMeaning）不再展示：旧版解析了但界面从不显示，
-    //    且长词的英英一屏几十条，是弹框「数据太多」的主要来源。
-
-    // —— 例句（对应 ParseExamples）：<ol><li>English<br/>中文</li>…</ol> ——
-    // 真实结构里 <b> 是「用作名词 (n.)」分组标题，英文与中文在同一个 <li> 里用 <br/> 分隔，
-    // 所以按 <li> 逐条拆 <br/>，不要把整条 li 拼成一段。
-    const examples: { en: string; zh: string[] }[] = [];
-    const sortBlock = match1(html, /<div class="layout sort">([\s\S]*?)<h3>/);
-    const exampleList = sortBlock.match(/<ol[^>]*>([\s\S]*?)<\/ol>/);
-    for (const li of exampleList?.[1].matchAll(/<li>([\s\S]*?)<\/li>/g) ?? []) {
-      const parts = li[1].split(/<br\s*\/?>/i);
-      const enSentence = pureText(parts[0] ?? "");
-      const zh = parts.slice(1).map(pureText).filter(Boolean);
-      if (enSentence && zh.length) examples.push({ en: enSentence, zh });
-    }
-
-    // —— 近义词/变形（对应 ParseWordMatch）——
-    const related: { word: string; note: string }[] = [];
-    const annoBlock = match1(html, /<div class="layout anno">([\s\S]*?)<h3>/);
-    for (const part of annoBlock.matchAll(/<li>\s*?<a[^>]*?>([\s\S]*?)<\/a>([\s\S]*?)<\/li>/g)) {
-      const w = pureText(part[1]);
-      if (w) related.push({ word: w, note: pureText(part[2]) });
-    }
-
-    if (!lines.length) throw new Error("no-entry");
-    return { phonetic, audioUrl, lines, examples, related };
-  },
-};
-
-
-// 4) AI：OpenAI 兼容 chat/completions 流式（设置里配地址/key/模型，对应旧版 ChatGptService.cs），见 src/ai.ts
+// 2) AI：OpenAI 兼容 chat/completions 流式（设置里配地址/key/模型，对应旧版 ChatGptService.cs），见 src/ai.ts
 // network.hosts 需放行 "*"：端点由用户运行时配置，打包前无法枚举
 const ai: Provider = {
   id: "ai",
@@ -225,7 +93,7 @@ const ai: Provider = {
   },
 };
 
-// 5) 百度翻译开放平台（旧版 BaiduTransApi.cs）：需要在设置里填 APP ID 与密钥。
+// 3) 百度翻译开放平台（旧版 BaiduTransApi.cs）：需要在设置里填 APP ID 与密钥。
 //    签名 sign = MD5(appid + q + salt + 密钥)；中文多于英文时 zh→en，否则 en→zh。
 //    出错时 HTTP 仍是 200，错误在 error_code / error_msg（52003 未授权、54003 频率受限等）。
 const BAIDU_ERRORS: Record<string, string> = {
@@ -288,10 +156,9 @@ const baidu: Provider = {
   },
 };
 
-// 当前启用的翻译源（dict.cn 放最前：单词查询内容最全；长句时它快速抛 not-a-word 落到机翻）
-// nsh.json 的 network.hosts 已放行：dict.cn、audio.dict.cn、dict.youdao.com（发音兜底）、
-// m.youdao.com（有道免 key 翻译）等本文件用到的域。AI 放最后（流式，未配置时报 ai-not-configured）
-export const providers: Provider[] = [dictcn, mymemory, youdao, baidu, ai];
+// 当前启用的翻译源：有道 + 百度（普通源），AI 始终开启（流式，未配置时报 ai-not-configured）
+// nsh.json 的 network.hosts 已放行：m.youdao.com（免 key 翻译）、dict.youdao.com（发音）等域。
+export const providers: Provider[] = [youdao, baidu, ai];
 
 /** 按设置的顺序、去掉关闭的源（每次查询时读取，设置改动对下一次查询生效） */
 export function activeProviders(): Provider[] {

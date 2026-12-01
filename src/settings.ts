@@ -54,7 +54,7 @@ export type PopupFontSize = "sm" | "md" | "lg" | "xl";
 export type PopupWidth = "narrow" | "normal" | "wide";
 
 /** 全部翻译源（顺序即默认显示顺序）；与 providers.ts 的 ProviderId 一致 */
-export const PROVIDER_IDS = ["dictcn", "mymemory", "youdao", "baidu", "ai"] as const;
+export const PROVIDER_IDS = ["youdao", "baidu", "ai"] as const;
 export type ProviderKey = (typeof PROVIDER_IDS)[number];
 
 export interface Settings {
@@ -71,8 +71,6 @@ export interface Settings {
   /** 查词弹框的字号与最大宽度（弹框按内容收放，宽度档位是上限） */
   popupFontSize: PopupFontSize;
   popupWidth: PopupWidth;
-  /** 弹框/主窗口每个词条显示几条例句（0 = 不显示） */
-  exampleCount: number;
   /** 翻译源显示顺序（弹框里拖动排序或在设置中调整） */
   providerOrder: ProviderKey[];
   /** 关闭的翻译源：不查询、不显示 */
@@ -153,7 +151,6 @@ export const DEFAULT_SETTINGS: Settings = {
   excludedApps: [],
   popupFontSize: "md",
   popupWidth: "normal",
-  exampleCount: 2,
   providerOrder: [...PROVIDER_IDS],
   disabledProviders: [],
   mouseButton: "middle",
@@ -217,7 +214,6 @@ function coerce(value: unknown): Settings {
     openLinks: bool(raw.openLinks, D.openLinks),
     excludedApps: Array.isArray(raw.excludedApps) ? normalizeAppList(raw.excludedApps) : [],
     popupFontSize: oneOf(raw.popupFontSize, ["sm", "md", "lg", "xl"] as const, D.popupFontSize),
-    exampleCount: Math.round(num(raw.exampleCount, 0, 5, D.exampleCount)),
     popupWidth: oneOf(raw.popupWidth, ["narrow", "normal", "wide"] as const, D.popupWidth),
     providerOrder: coerceOrder(raw.providerOrder),
     // AI 始终开启，旧配置里关掉的 AI 直接忽略
