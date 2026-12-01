@@ -7,6 +7,7 @@ export type ProviderId = "youdao" | "baidu" | "ai";
 
 import { createHash } from "crypto";
 import { settings as settingsSignal } from "./settings";
+import { isLongText } from "./lemma";
 
 import type { CaptureContext } from "./context";
 import { renderPrompt } from "./context";
@@ -160,13 +161,17 @@ const baidu: Provider = {
 // nsh.json 的 network.hosts 已放行：m.youdao.com（免 key 翻译）、dict.youdao.com（发音）等域。
 export const providers: Provider[] = [youdao, baidu, ai];
 
-/** 按设置的顺序、去掉关闭的源（每次查询时读取，设置改动对下一次查询生效） */
-export function activeProviders(): Provider[] {
+/**
+ * 按设置的顺序、去掉关闭的源（每次查询时读取，设置改动对下一次查询生效）。
+ * 超过 10 个词按长文本 / 长句处理：只调用 AI；普通词查有道、百度与 AI。
+ */
+export function activeProviders(text: string): Provider[] {
   const s = settingsSignal();
   const disabled = new Set<string>(s.disabledProviders);
-  return s.providerOrder
+  const enabled = s.providerOrder
     .map((id) => providers.find((p) => p.id === id))
     .filter((p): p is Provider => !!p && !disabled.has(p.id));
+  return isLongText(text) ? enabled.filter((p) => p.id === "ai") : enabled;
 }
 
 /** 显示排序用：源在设置顺序中的位置 */

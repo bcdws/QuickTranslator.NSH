@@ -250,23 +250,34 @@ test("句子弹框：隐藏输入框，只显示译文", async () => {
   expect(app.value("id:popup-source")).toBe(null);
 });
 
-test("长文本弹框：不显示原文，只显示译文，收藏在标题栏", async () => {
+test("长文本弹框：超过 10 个词只调用 AI，不显示原文", async () => {
   const long = "The quick brown fox jumps over the lazy dog, and then it runs away.";
   const app = await launch({
     platform: "windows",
     clipboard: long,
     network: {
-      "POST *://m.youdao.com/translate": youdaoStub("敏捷的棕色狐狸跳过了懒狗，然后跑开了。"),
+      "POST *://m.youdao.com/translate": youdaoStub("不该出现的机翻"),
+      "POST https://ai.example.com/v1/chat/completions": {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: sse({ choices: [{ delta: { content: "敏捷的棕色狐狸跳过了懒狗，然后跑开了。" } }] }),
+      },
     },
   });
+  await app.press("id:open-settings");
+  await app.press("id:nav-ai");
+  await app.type("id:endpoint-input", "https://ai.example.com/v1");
   await app.keyboard.press("alt+q");
   await app.waitFor("id:section-sentence");
   // 译文按字换行渲染成多段文字：拼起来比较
   await app.waitUntil(() => app.texts().join("").includes("敏捷的棕色狐狸跳过了懒狗"));
   expect(app.windowIds()).toContain("quick-lookup");
   expect(app.texts().join("")).not.toContain("quick brown fox");
+  expect(app.texts().join("")).not.toContain("不该出现的机翻");
   expect(app.value("id:popup-query")).toBe(null);
   await app.waitFor("id:star-button");
+  // 超过 10 个词：有道不参与查询
+  expect(app.requests().some((r) => r.url.includes("m.youdao.com"))).toBe(false);
 });
 
 test("翻译源：设置中关闭的源不查询、不显示", async () => {
