@@ -30,6 +30,7 @@ import {
   setProviderEnabled,
   type ProviderKey,
   DEFAULT_AI_PROMPT,
+  DEFAULT_SENTENCE_PROMPT,
   MOUSE_BUTTON_LABEL, dataDir, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
 import { launchAtLogin, setLaunchAtLogin } from "../launch";
 import { checkForUpdatesNow, download, installLater, installNow, skipVersion, updateProgress, updateState } from "../update";
@@ -202,8 +203,8 @@ function AiConfig() {
         </Row>
       </Group>
       <Group
-        title="提示词"
-        footer="查询的文字作为用户消息发送。提示词里可插入：{word} 查询的内容，{context} 所在句子，{title} 窗口标题。"
+        title="单词提示词"
+        footer="查单个单词（含中文词语）时用。查询的文字作为用户消息发送；提示词里可插入：{word} 查询的内容，{context} 所在句子，{title} 窗口标题。"
         trailing={
           <Button
             size="sm"
@@ -217,6 +218,30 @@ function AiConfig() {
       >
         <Row stacked>
           <TextArea testID="prompt-input" value={ai().prompt} onChange={(v) => setAi({ prompt: v })} minLines={6} maxLines={18} />
+        </Row>
+      </Group>
+      <Group
+        title="句子提示词"
+        footer="翻译短语、句子和段落时用，可插入的内容同上。"
+        trailing={
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="rotateCcw"
+            label="恢复默认"
+            disabled={ai().sentencePrompt === DEFAULT_SENTENCE_PROMPT}
+            onPress={() => setAi({ sentencePrompt: DEFAULT_SENTENCE_PROMPT })}
+          />
+        }
+      >
+        <Row stacked>
+          <TextArea
+            testID="sentence-prompt-input"
+            value={ai().sentencePrompt}
+            onChange={(v) => setAi({ sentencePrompt: v })}
+            minLines={6}
+            maxLines={18}
+          />
         </Row>
       </Group>
       <Group title="额外参数" footer="高级选项，一般不用填。JSON 对象，原样合并到请求中；灰色示例可以关闭模型思考，让回答更快。">

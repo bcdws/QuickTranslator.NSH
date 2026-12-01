@@ -7,7 +7,7 @@ export type ProviderId = "youdao" | "baidu" | "ai";
 
 import { createHash } from "crypto";
 import { settings as settingsSignal } from "./settings";
-import { isLongText, isSingleWord } from "./lemma";
+import { isLongText, isSingleWord, termTypeOf } from "./lemma";
 
 import type { CaptureContext } from "./context";
 import { renderPrompt } from "./context";
@@ -226,6 +226,14 @@ const youdao: Provider = {
   },
 };
 
+/**
+ * 这次查询用哪套提示词：单词（含中文词语）用单词提示词，短语、句子、段落用翻译提示词。
+ * 和弹框的单词 / 句子排版用同一个判断（termTypeOf），模型的输出格式正好对得上。
+ */
+export function aiPromptFor(text: string, ai: { prompt: string; sentencePrompt: string }): string {
+  return termTypeOf(text) === "word" ? ai.prompt : ai.sentencePrompt;
+}
+
 // 2) AI：OpenAI 兼容 chat/completions 流式（设置里配地址/key/模型，对应旧版 ChatGptService.cs），见 src/ai.ts
 // network.hosts 需放行 "*"：端点由用户运行时配置，打包前无法枚举
 const ai: Provider = {
@@ -239,7 +247,7 @@ const ai: Provider = {
     const { chat } = await import("./ai");
     const full = await chat({
       // 占位符在此填充（旧版 ChatGptService.RenderPrompt）：{word}{context}{title}{url}
-      system: renderPrompt(settings().ai.prompt, text, context ?? null),
+      system: renderPrompt(aiPromptFor(text, settings().ai), text, context ?? null),
       user: text,
       purpose: "lookup",
       temperature: 0.3, // 旧版：查词固定 0.3
