@@ -1,5 +1,5 @@
 // 划词弹框：像一页纸——暖白纸色、墨色正文、衬线词头，没有卡片和多余的框。
-// 单词 / 短语：词头（收藏 + 原文 + 发音）、音标 + 标音（中文词语为拼音）、所在句子；长文本 / 段落：不显示原文，只显示译文（收藏、发音挪到标题栏）。
+// 单词 / 短语：词头（收藏 + 原文 + 发音）、音标 + 标音（中文词语为拼音）；所在句子不显示，只作为上下文发给 AI；长文本 / 段落：不显示原文，只显示译文（收藏、发音挪到标题栏）。
 //
 // 尺寸：窗口跟随内容（sizeToContent），在 [最小, 最大] 之间尽量包住内容、不留空白；
 // 内容只比最大高度多出 SLACK 以内时直接把弹框放高这么一点，不出纵向滚动条；更长才滚动。
@@ -197,7 +197,7 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
       {/* 正文区（词头 + 释义）：铺格子纸纹理 */}
       <View class={fitted() ? "overflow-hidden" : "flex-1 overflow-hidden"}>
         <PaperGrid />
-        {/* 词头：收藏 + 原文（衬线大字）+ 发音，查询次数靠右；下面一行所在句子 */}
+        {/* 词头：收藏 + 原文（衬线大字）+ 发音，查询次数靠右；下面一行音标 + 标音 */}
         <View onLayout={(e) => headHeight.set(e.bounds.size.height)}>
         <If when={!longText()}>
           <View class="px-4 pb-1 pt-2">
@@ -243,11 +243,6 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
                   </Text>
                 </If>
               </View>
-            </If>
-            <If when={!!props.context?.context}>
-              <Text class="mt-1 text-xs text-ink-muted" style={{ numberOfLines: 1 }}>
-                {props.context?.context}
-              </Text>
             </If>
           </View>
         </If>
