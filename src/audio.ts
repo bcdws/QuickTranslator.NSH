@@ -1,7 +1,7 @@
-// 发音（弹框标题栏、收藏 / 复习列表共用）：与原版一致用有道美式音频；
-// 失败再退回结果源自带的音源，并记日志。旧版是 `catch(() => {})`，用户只听到「没声音」。
+// 发音（弹框标题栏、收藏 / 复习列表共用）：与原版一致用有道美式音频。
+// 旧版是 `catch(() => {})`，用户只听到「没声音」。
 // 有道接口对「非词条」文本会返回 HTTP 500（实测 "check/test" 500、"check" 200），
-// 而划词经常带斜杠、标点或整句，所以按「整段 → 第一段文字 → 结果源音源」依次尝试。
+// 而划词经常带斜杠、标点或整句，所以按「整段 → 第一段文字」依次尝试。
 import { Sound } from "nsh";
 
 /** 有道美式发音地址（旧版定义页播放的 YoudaoAudio 是同一个） */
@@ -41,7 +41,7 @@ function retain(url: string, sound: Sound) {
 }
 
 /** 播放 `word` 的发音；返回是否成功。 */
-export async function speak(word: string, fallbackUrl?: string): Promise<boolean> {
+export async function speak(word: string): Promise<boolean> {
   const text = word.trim();
   if (!text) return false;
   const available = await Sound.available().catch(() => false);
@@ -50,7 +50,6 @@ export async function speak(word: string, fallbackUrl?: string): Promise<boolean
     return false;
   }
   const urls = pronounceCandidates(text).map(youdaoAudioUrl);
-  if (fallbackUrl && !urls.includes(fallbackUrl)) urls.push(fallbackUrl);
   for (const url of urls) {
     try {
       const sound = await Sound.load(url);

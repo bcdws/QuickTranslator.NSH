@@ -5,12 +5,11 @@
 import { createMotion, effect, signal, Text, View, Clipboard, type JSX } from "nsh";
 import { Icon, IconButton, Skeleton, Spinner, motion, Button } from "../ui";
 import { providerLabel } from "../providers";
-import { settings } from "../settings";
 import type { Slot } from "../lookup";
 
-/** 不适用的源（不是单词、未配置）不显示卡片 */
+/** 未配置的源不显示卡片 */
 export function isSlotHidden(slot: Slot): boolean {
-  return slot.status === "error" && /not-a-word|not-configured/.test(slot.error ?? "");
+  return slot.status === "error" && /not-configured/.test(slot.error ?? "");
 }
 
 export function errorText(error?: string): string {
@@ -27,7 +26,7 @@ export function errorText(error?: string): string {
 export type TextScale = "sm" | "md" | "lg" | "xl";
 const BODY: Record<TextScale, string> = { sm: "text-xs", md: "text-sm", lg: "text-base", xl: "text-lg" };
 
-/** 长释义默认只显示前两三个分句（dict.cn 的 check 一条能有一屏），需要时手动展开 */
+/** 长释义默认只显示前两三个分句，需要时手动展开 */
 const CLAMP = 140;
 function clampText(text: string): { shown: string; clipped: boolean } {
   if (text.length <= CLAMP) return { shown: text, clipped: false };
@@ -140,43 +139,9 @@ export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: stri
 
         <If when={props.slot.status === "ok" && props.slot.value}>
           <View class="gap-1" style={content.style} selectable>
-            <If when={props.slot.value?.phonetic}>
-              <Text class="text-sm text-highlight">{props.slot.value?.phonetic}</Text>
-            </If>
             <Each of={props.slot.value?.lines ?? []} key={(l) => `${l.pos ?? ""}|${l.text}`}>
               {(line) => <MeaningLine pos={line().pos} text={line().text} body={body()} />}
             </Each>
-            {/* 例句（dict.cn）：英文 + 中文翻译 */}
-            <If when={props.slot.value?.examples?.length}>
-              <View class="mt-1 gap-1.5">
-                <Text class="text-xs font-medium text-muted-foreground">例句</Text>
-                <Each of={props.slot.value?.examples?.slice(0, settings().exampleCount) ?? []} key={(ex) => ex.en}>
-                  {(ex) => (
-                    <View class="mb-1.5">
-                      <Text class="text-xs text-foreground">
-                        {ex().en}
-                      </Text>
-                      <View class="mt-0.5">
-                        <Text class="text-xs text-muted-foreground">{ex().zh.join(" ")}</Text>
-                      </View>
-                    </View>
-                  )}
-                </Each>
-              </View>
-            </If>
-            {/* 近义词 / 变形（dict.cn） */}
-            <If when={props.slot.value?.related?.length}>
-              <View class="mt-1 flex-row flex-wrap gap-x-2 gap-y-1">
-                <Each of={props.slot.value?.related?.slice(0, 8) ?? []} key={(r) => r.word}>
-                  {(r) => (
-                    <Text class="text-xs text-highlight">
-                      {r().word}
-                      {r().note ? ` ${r().note}` : ""}
-                    </Text>
-                  )}
-                </Each>
-              </View>
-            </If>
           </View>
         </If>
       </View>

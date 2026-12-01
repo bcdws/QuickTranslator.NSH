@@ -23,10 +23,6 @@
     "network": {
       "hosts": [
         "*",
-        "api.mymemory.translated.net",
-        "api.fanyi.baidu.com",
-        "dict.cn",
-        "audio.dict.cn",
         "dict.youdao.com",
         "m.youdao.com"
       ]

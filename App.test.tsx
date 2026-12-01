@@ -12,28 +12,19 @@ async function launch(options: Parameters<typeof open>[1]): ReturnType<typeof op
   return app;
 }
 
-const dictStub = {
+// 有道的移动版接口返回整页 HTML：<li> 里是译文
+const youdaoStub = (text: string) => ({
   status: 200,
   headers: { "content-type": "text/html; charset=utf-8" },
-  body: `<html><head><title>test - dict.cn</title></head><body>
-  <div class="layout detail"><span>n.</span><ol slider="1"><li>测试</li></ol></div>
-  <bdo class="phonetic">美[tests]</bdo>
-  <span class="word-audio" fsound" naudio="test/q/8/test.mp3" title="女生版发音"></span>
-  </body></html>`,
-};
+  body: `<div id="translateResult"><li>${text}</li></div>`,
+});
 
 test("主窗口查询与结果渲染", async () => {
   const app = await launch({
     platform: "windows",
     clipboard: "hello",
     network: {
-      // dict.cn 刮削桩（body 为上面的 HTML 片段）
-      "GET *://dict.cn/search?q=hello": dictStub,
-      // MyMemory 桩
-      "GET *://api.mymemory.translated.net/get?q=hello&langpair=en|zh-CN": {
-        status: 200,
-        body: JSON.stringify({ responseData: { translatedText: "你好" } }),
-      },
+      "POST *://m.youdao.com/translate": youdaoStub("你好"),
     },
   });
 
@@ -44,13 +35,10 @@ test("主窗口查询与结果渲染", async () => {
   await app.type("id:query-input", "hello");
   await app.keyboard.press("Return");
 
-  // 词典（dict.cn）与机翻两个源卡片都出现
-  await app.waitFor("text:词典·dict.cn");
-  await app.waitFor("text:翻译");
-
-  // 结果渲染：dict.cn 释义、mymemory 译文（英文查询不再出现英英释义）
-  expect(app.texts()).toContain("n. 测试");
-  expect(app.texts()).toContain("你好");
+  // 有道返回译文（百度未配置、AI 未配置的源不显示卡片）
+  await app.waitFor("text:有道");
+  await app.waitFor("text:你好");
+  expect(app.count("id:result-youdao")).toBe(1);
 });
 
 test("填写百度 APP ID 与密钥后出现百度翻译结果", async () => {
@@ -80,10 +68,7 @@ test("收藏：星标切换、查询次数累计、常查提示", async () => {
   const app = await launch({
     platform: "windows",
     network: {
-      "GET *://api.mymemory.translated.net/get?q=hello&langpair=en|zh-CN": {
-        status: 200,
-        body: JSON.stringify({ responseData: { translatedText: "你好" } }),
-      },
+      "POST *://m.youdao.com/translate": youdaoStub("你好"),
     },
   });
   await app.type("id:query-input", "hello");
@@ -124,7 +109,7 @@ test("收藏详情：从更多菜单打开，显示释义与查词历史", async
   const app = await launch({
     platform: "windows",
     network: {
-      "GET *://api.mymemory.translated.net/get*": { status: 200, body: JSON.stringify({ responseData: { translatedText: "苹果" } }) },
+      "POST *://m.youdao.com/translate": youdaoStub("苹果"),
     },
   });
   await app.type("id:query-input", "apple");
@@ -190,15 +175,17 @@ test("AI：流式回复第一行是原形，显示原形徽标；用量统计记
   await app.waitFor("text:150");
 });
 
-/** 弹框查一个词典查不到的词：机翻原样回显，AI 用给定的桩响应 */
+/** 弹框查一个普通源查不到的词：AI 用给定的桩响应 */
 async function popupLookup(word: string, aiStub: object) {
   const app = await launch({
     platform: "windows",
     clipboard: word,
     network: {
-      "GET *://api.mymemory.translated.net/get*": {
+      // 有道没有结果 → 普通源为空，只剩 AI
+      "POST *://m.youdao.com/translate": {
         status: 200,
-        body: JSON.stringify({ responseData: { translatedText: word } }),
+        headers: { "content-type": "text/html; charset=utf-8" },
+        body: "<html><body>no result</body></html>",
       },
       "POST https://ai.example.com/v1/chat/completions": aiStub,
     },
@@ -211,15 +198,14 @@ async function popupLookup(word: string, aiStub: object) {
   return app;
 }
 
-test("弹框：AI 失败（额度用完）要提示出来，机翻结果不重复显示", async () => {
+test("弹框：AI 失败（额度用完）要提示出来", async () => {
   const app = await popupLookup("wataa", {
     status: 429,
     body: JSON.stringify({ error: { message: "Free usage limit reached", type: "rate_limit_error" } }),
   });
   await app.waitUntil(() => app.texts().join("").includes("AI：额度用完"));
-  // 只剩原文；机翻原样回显（wataa → wataa）不算译文，以前还会在「1 条」分组和整句里各显示一遍
+  // 原文只显示一次，普通源没有结果时也不重复显示
   expect(app.texts().filter((t) => t === "wataa").length).toBe(1);
-  expect(app.texts()).not.toContain("1 条");
   expect(app.texts()).toContain("没有查到结果");
 });
 
@@ -254,10 +240,7 @@ test("句子弹框：隐藏输入框，只显示译文", async () => {
     platform: "windows",
     clipboard: "take into account the cost",
     network: {
-      "GET *://api.mymemory.translated.net/get*": {
-        status: 200,
-        body: JSON.stringify({ responseData: { translatedText: "考虑成本" } }),
-      },
+      "POST *://m.youdao.com/translate": youdaoStub("考虑成本"),
     },
   });
   await app.keyboard.press("alt+q");
@@ -273,10 +256,7 @@ test("长文本弹框：不显示原文，只显示译文，收藏在标题栏",
     platform: "windows",
     clipboard: long,
     network: {
-      "GET *://api.mymemory.translated.net/get*": {
-        status: 200,
-        body: JSON.stringify({ responseData: { translatedText: "敏捷的棕色狐狸跳过了懒狗，然后跑开了。" } }),
-      },
+      "POST *://m.youdao.com/translate": youdaoStub("敏捷的棕色狐狸跳过了懒狗，然后跑开了。"),
     },
   });
   await app.keyboard.press("alt+q");
@@ -293,11 +273,17 @@ test("翻译源：设置中关闭的源不查询、不显示", async () => {
   const app = await launch({
     platform: "windows",
     network: {
-      "GET *://api.mymemory.translated.net/get*": { status: 200, body: JSON.stringify({ responseData: { translatedText: "你好" } }) },
+      "GET *://fanyi-api.baidu.com/api/trans/vip/translate*": {
+        status: 200,
+        body: JSON.stringify({ trans_result: [{ src: "hello", dst: "你好" }] }),
+      },
     },
   });
   await app.press("id:open-settings");
   await app.press("id:nav-providers");
+  await app.press("id:provider-config-baidu");
+  await app.type("id:baidu-appid", "2015063000000001");
+  await app.type("id:baidu-secret", "12345678");
   await app.press("id:provider-youdao"); // 关闭有道
   await app.type("id:query-input", "hello");
   await app.press("id:query-button");

@@ -404,8 +404,6 @@ function AiSection(props: { toast: (text: string) => void }) {
 }
 
 const PROVIDER_INFO: Record<ProviderKey, string> = {
-  dictcn: "海词词典：中文释义、词性、例句、音标与发音",
-  mymemory: "MyMemory 机器翻译，免费",
   youdao: "有道翻译",
   baidu: "百度翻译开放平台，需要填写 APP ID 和密钥",
   ai: "OpenAI 兼容的大模型，句子翻译与整句解释；始终开启，接口在「模型配置」里填写",
@@ -439,21 +437,9 @@ function ProvidersSection() {
           />
         }
       />
-      <Group>
-        <Row label="例句显示数量" description="查词结果里每个词条最多显示几条例句，0 为不显示">
-          <Segmented
-            testID="example-count"
-            size="sm"
-            accessibilityLabel="例句显示数量"
-            options={[0, 1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))}
-            value={String(settings().exampleCount)}
-            onChange={(v) => updateSettings((s) => ({ ...s, exampleCount: Number(v) }))}
-          />
-        </Row>
-      </Group>
       <Group
         title="查词来源"
-        footer="获取规则：查词弹框只显示一个普通源（最先返回的）和一个 AI；单词优先用词典的中文释义、词性、例句，词典没结果时用最快的机器翻译；句子和大段文本只显示译文（模型优先，失败自动退回机翻）。主窗口会显示所有已启用的源。"
+        footer="获取规则：查词弹框只显示一个普通源（最先返回的）和一个 AI；句子和大段文本只显示译文（模型优先，失败自动退回机翻）。主窗口会显示所有已启用的源。"
       >
         <Each of={PROVIDER_IDS.filter((id) => id !== "ai")}>
           {(id, index) => (
