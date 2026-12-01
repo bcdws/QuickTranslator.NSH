@@ -70,10 +70,6 @@ export interface Settings {
   autoUpdate: boolean;
   /** 有待复习的单词时发系统通知（每天最多 2 次，旧版 EnableReviewReminder） */
   reviewReminder: boolean;
-  /** 取到网址或文件路径时直接打开而不翻译，旧版 OpenLinks，默认开启 */
-  openLinks: boolean;
-  /** 光标在这些程序上时长按不取词（进程名，不含 .exe），旧版 ExcludedApps */
-  excludedApps: string[];
   /** 查词弹框的字号与最大宽度（弹框按内容收放，宽度档位是上限） */
   popupFontSize: PopupFontSize;
   popupWidth: PopupWidth;
@@ -226,8 +222,6 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
   reviewReminder: true,
   autoUpdate: false,
-  openLinks: true,
-  excludedApps: [],
   popupFontSize: "md",
   popupWidth: "normal",
   providerOrder: [...PROVIDER_IDS],
@@ -259,21 +253,6 @@ const num = (v: unknown, min: number, max: number, d: number): number =>
   typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : d;
 const bool = (v: unknown, d: boolean): boolean => (typeof v === "boolean" ? v : d);
 
-/** 程序名列表：去空白、去 .exe、去重（不区分大小写） */
-export function normalizeAppList(list: unknown[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const a of list) {
-    if (typeof a !== "string") continue;
-    const name = a.trim().replace(/\.exe$/i, "");
-    if (name && !seen.has(name.toLowerCase())) {
-      seen.add(name.toLowerCase());
-      out.push(name);
-    }
-  }
-  return out;
-}
-
 /** 认识的源按保存的顺序，新增的源接在后面 */
 function coerceOrder(v: unknown): ProviderKey[] {
   const known = new Set<string>(PROVIDER_IDS);
@@ -292,8 +271,6 @@ function coerce(value: unknown): Settings {
     theme: oneOf(raw.theme, ["system", "light", "dark", "pink"] as const, D.theme),
     reviewReminder: bool(raw.reviewReminder, D.reviewReminder),
     autoUpdate: bool(raw.autoUpdate, D.autoUpdate),
-    openLinks: bool(raw.openLinks, D.openLinks),
-    excludedApps: Array.isArray(raw.excludedApps) ? normalizeAppList(raw.excludedApps) : [],
     popupFontSize: oneOf(raw.popupFontSize, ["sm", "md", "lg", "xl"] as const, D.popupFontSize),
     popupWidth: oneOf(raw.popupWidth, ["narrow", "normal", "wide"] as const, D.popupWidth),
     providerOrder: coerceOrder(raw.providerOrder),

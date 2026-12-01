@@ -122,8 +122,6 @@ function startHelper() {
   const s = settings();
   const button = BUTTON_NAMES[s.mouseButton] ?? "middle";
   const delay = String(Math.max(100, Math.min(2000, s.longPressDelay)));
-  // 程序名逐个 URL 编码后用逗号连接：经 cmd 转发时不含空格、引号、管道符
-  const exclude = s.excludedApps.map(encodeURIComponent).join(",");
 
   // 串行化：等上一轮启动链（可能还在写盘）完成后再起。设置连续变化时每次都排队，
   // seq 过期的会自行短路。
@@ -134,7 +132,6 @@ function startHelper() {
       if (seq !== startSeq) return; // 期间设置又变了：让最新的一次接管
       // 始终记录上下文（所在句子、窗口）：AI 用它选对词义，弹框与复习显示原句
       const args = ["/c", "helper.exe", "--button", button, "--delay", delay, "--context", "1"];
-      if (exclude) args.push("--exclude", exclude);
       const child = spawn("cmd.exe", args, {
         lines: true,
         stdin: "pipe",
@@ -210,7 +207,7 @@ export function watchHelperSettings() {
   // 只依赖取词相关字段：computed 的值不变时不通知，主题等其他设置变化不会重启 helper
   const key = computed(() => {
     const s = settings();
-    return [s.mouseButton, s.longPressDelay, s.excludedApps.join(","), paused()].join("|");
+    return [s.mouseButton, s.longPressDelay, paused()].join("|");
   });
   effect(() => {
     void key();

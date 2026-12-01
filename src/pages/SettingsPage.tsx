@@ -6,8 +6,6 @@ import {
   Field,
   Group,
   Icon,
-  Menu,
-  MenuItem,
   SectionTitle,
   Segmented,
   Select,
@@ -32,9 +30,8 @@ import {
   setProviderEnabled,
   type ProviderKey,
   DEFAULT_AI_PROMPT,
-  MOUSE_BUTTON_LABEL, dataDir, normalizeAppList, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
+  MOUSE_BUTTON_LABEL, dataDir, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
 import { launchAtLogin, setLaunchAtLogin } from "../launch";
-import { run } from "process";
 import { checkForUpdatesNow, download, installLater, installNow, skipVersion, updateProgress, updateState } from "../update";
 import { currentSettingsSection, setSettingsSection, type SettingsSection } from "../store/nav";
 import { syncConfigured, syncNow, syncStatus, testSyncTarget, type SyncStatus } from "../sync";
@@ -63,65 +60,6 @@ const WIDTH_OPTIONS = [
   { value: "normal", label: "标准" },
   { value: "wide", label: "宽" },
 ];
-
-/** 正在运行、有窗口的程序（tasklist），用来添加「不取词的程序」 */
-async function runningApps(): Promise<string[]> {
-  const out = await run("cmd.exe", ["/c", "tasklist", "/fo", "csv", "/nh", "/fi", "STATUS eq RUNNING"], { timeoutMs: 8000 }).catch(
-    () => null
-  );
-  if (!out) return [];
-  const skip = new Set(["svchost", "conhost", "cmd", "helper", "dllhost", "runtimebroker", "csrss", "dwm", "explorer"]);
-  const names = out.stdout
-    .split(/\r?\n/)
-    .map((l) => /^"([^"]+)"/.exec(l)?.[1] ?? "")
-    .map((n) => n.replace(/\.exe$/i, ""))
-    .filter((n) => n && !skip.has(n.toLowerCase()));
-  return [...new Set(names)].sort((a, b) => a.localeCompare(b));
-}
-
-function ExcludedApps() {
-  const draft = signal(settings().excludedApps.join("\n"));
-  const running = signal<string[]>([]);
-  const commit = (text: string) => updateSettings((s) => ({ ...s, excludedApps: normalizeAppList(text.split(/\r?\n/)) }));
-  const add = (name: string) => {
-    const next = normalizeAppList([...draft().split(/\r?\n/), name]).join("\n");
-    draft.set(next);
-    commit(next);
-  };
-  return (
-    <Row
-      stacked
-      label="不取词的程序"
-      description="光标在这些程序上时长按不会取词（如游戏、绘图软件），每行一个程序名。临时不想取词，可以在托盘菜单中「暂停取词」。"
-      action={
-        <Menu
-          align="end"
-          onOpenChange={(open) => {
-            if (open) void runningApps().then((list) => running.set(list));
-          }}
-          trigger={<Button size="sm" variant="ghost" icon="plus" label="从运行中的程序添加" />}
-        >
-          <If when={running().length} else={<MenuItem label="正在读取…" disabled />}>
-            <Each of={running().slice(0, 40)}>{(name) => <MenuItem label={name()} onSelect={() => add(name())} />}</Each>
-          </If>
-        </Menu>
-      }
-    >
-      <TextArea
-        testID="excluded-apps"
-        mono
-        value={draft()}
-        placeholder="例如：photoshop"
-        minLines={3}
-        maxLines={8}
-        onChange={(v) => {
-          draft.set(v);
-          commit(v);
-        }}
-      />
-    </Row>
-  );
-}
 
 function GeneralSection() {
   return (
@@ -164,14 +102,6 @@ function GeneralSection() {
             <Text class="w-16 text-right text-sm text-foreground font-mono tabular-nums">{settings().longPressDelay} ms</Text>
           </View>
         </Row>
-        <SwitchRow
-          testID="open-links"
-          label="打开网址和路径"
-          checked={settings().openLinks}
-          onChange={(v) => updateSettings((s) => ({ ...s, openLinks: v }))}
-          description="取到的是网址或文件路径时直接打开，而不是翻译。文件只会在资源管理器中找到它，不会运行。"
-        />
-        <ExcludedApps />
       </Group>
 
       <Group title="查词弹框" footer="点弹框右上角的图钉可以固定弹框，点击弹框外也不会关闭。">

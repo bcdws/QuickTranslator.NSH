@@ -1,6 +1,4 @@
-// 取到的是网址或文件路径时直接打开（旧版 Utils/LinkDetector.cs）。只看整段文本：一段话中间含网址仍然翻译。
-import { openUrl } from "nsh";
-import { run } from "process";
+// 取到的是网址或文件路径时不翻译（旧版 Utils/LinkDetector.cs 的识别规则）。只看整段文本：一段话中间含网址仍然翻译。
 
 const unquote = (t: string) => (t ?? "").trim().replace(/^["']+|["']+$/g, "").trim();
 
@@ -18,7 +16,7 @@ export function getUrl(text: string): string | null {
   }
 }
 
-/** 本地盘符开头的绝对路径（可含 %APPDATA% 等环境变量、两端引号）；是否存在由打开时检查 */
+/** 本地盘符开头的绝对路径（可含 %APPDATA% 等环境变量、两端引号） */
 export function getPathCandidate(text: string): string | null {
   const target = unquote(text);
   if (!target || target.includes("\n")) return null;
@@ -26,25 +24,7 @@ export function getPathCandidate(text: string): string | null {
   return target.replace(/\//g, "\\");
 }
 
-/** 文件或文件夹存在时在资源管理器中找到它（不运行），返回是否打开了 */
-export async function revealPath(path: string): Promise<boolean> {
-  // cmd 展开 %VAR% 并检查是否存在（explorer 自己的退出码不可靠，所以分两步）
-  const check = await run("cmd.exe", ["/c", "if", "exist", path, "(exit", "0)", "else", "(exit", "1)"], {
-    timeoutMs: 5000,
-  }).catch(() => null);
-  if (!check || check.code !== 0) return false;
-  run("cmd.exe", ["/c", "explorer", `/select,${path}`], { timeoutMs: 8000 }).catch(() => {});
-  return true;
-}
-
-/** 按设置打开网址或路径；返回 true 表示已处理（不再翻译） */
-export async function openIfLink(text: string): Promise<boolean> {
-  const url = getUrl(text);
-  if (url) {
-    const r = await openUrl(url).catch(() => ({ opened: false }));
-    return r.opened;
-  }
-  const path = getPathCandidate(text);
-  if (path) return revealPath(path);
-  return false;
+/** 整段是网址或文件路径：取词时不翻译 */
+export function isLinkOrPath(text: string): boolean {
+  return getUrl(text) !== null || getPathCandidate(text) !== null;
 }
