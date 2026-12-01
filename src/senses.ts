@@ -100,7 +100,7 @@ function similarSense(a: string, b: string): boolean {
 
 /**
  * 解析 AI 输出：
- * - 结构化「n|上下文」→ 词性 n、一条释义（一行一条，不在「；」处再拆）
+ * - 结构化「n|上下文」→ 词性 n、一条释义；同一词性的多行并成一组
  * - 兼容旧格式「n. 上下文；语境」→ 词性 n、按「；」拆成两条
  * - 「ctx|…」（以及旧提示词的「本句|…」）是本句中的意思：放进 notes，显示为「本句：…」
  * - 其他行放进 notes，不当作义项
@@ -128,7 +128,11 @@ export function parseAiSenses(text: string): { groups: SenseGroup[]; notes: stri
       .split(/[；;]/)
       .map((s) => s.trim())
       .filter(Boolean);
-    if (senses.length) groups.push({ pos: m[1], senses });
+    if (!senses.length) continue;
+    // 同一词性（归一后）并成一组，弹框里一行显示（n. 货币；通货；流通），按第一次出现的顺序
+    const same = groups.find((g) => posKey(g.pos) === posKey(m[1]));
+    if (same) same.senses.push(...senses);
+    else groups.push({ pos: m[1], senses });
   }
   return { groups, notes };
 }
