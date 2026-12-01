@@ -54,7 +54,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
     const wantLemma = isSingleWord(trimmed);
     lemma.set(null);
     primaryId.set(null);
-    const providers = activeProviders();
+    const providers = activeProviders(trimmed);
     slots.set(providers.map((p) => ({ id: p.id, status: "loading" as const })));
     let aiDone: Promise<void> = Promise.resolve();
 

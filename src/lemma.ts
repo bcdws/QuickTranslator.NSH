@@ -55,6 +55,24 @@ export function isWordOrPhrase(text: string): boolean {
   return /^[\u0000-⹿]*$/.test(t) ? words.length <= 5 && t.length <= 50 : [...t].length <= 8;
 }
 
+// ---------- 长文本 ----------
+
+/** 词数：英文按空白分词，中文按字计（中文不加空格也能判断长短） */
+export function wordCount(text: string): number {
+  const t = (text ?? "").trim();
+  if (!t) return 0;
+  const cjk = (t.match(/[\u3400-\u9fff\uf900-\ufaff]/g) ?? []).length;
+  const rest = t.replace(/[\u3400-\u9fff\uf900-\ufaff]/g, " ");
+  const words = rest.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  return cjk + words;
+}
+
+/** 超过 10 个词（中文按字计）按长文本 / 长句处理：只调用 AI 翻译 */
+export const LONG_TEXT_WORDS = 10;
+export function isLongText(text: string): boolean {
+  return wordCount(text) > LONG_TEXT_WORDS;
+}
+
 // ---------- 掌握程度 ----------
 
 export type Mastery = "new" | "learning" | "mastered";
