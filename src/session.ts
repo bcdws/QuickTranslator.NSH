@@ -2,7 +2,7 @@
 // 旧版对应：DefinitionViewModel（第 N 次查询、已查 N 次收藏？、收藏时等 AI 输出完再保存）。
 import { computed, signal } from "nsh";
 import { speak } from "./audio";
-import { bestExplain, bestPhonetic, createLookup } from "./lookup";
+import { bestExplain, bestPhonetic, bestPhoneticOf, createLookup } from "./lookup";
 import type { CaptureContext } from "./context";
 import { normalizeWord, termTypeOf, FREQUENT_LOOKUP_COUNT } from "./lemma";
 import { addStar, isStarred, recordLookup, removeStars } from "./store/library";
@@ -27,6 +27,8 @@ export interface LookupSession {
   cancel: () => void;
   /** 音标（有道词典给出） */
   phonetic: () => string;
+  /** 音标属于原形时是原形（查 environments 显示 environment 的音标），否则空串 */
+  phoneticOf: () => string;
   /** 播放发音：有道音源 */
   pronounce: () => Promise<boolean>;
   toggleStar: () => Promise<void>;
@@ -124,11 +126,13 @@ export function createLookupSession(options?: { primaryOnly?: boolean }): Lookup
     run,
     cancel: () => lookup.cancel(),
     phonetic: () => bestPhonetic(lookup.slots()),
+    phoneticOf: () => bestPhoneticOf(lookup.slots()),
     pronounce: () => speak(query() || word()),
     toggleStar,
     copyText: () => {
       const phonetic = bestPhonetic(lookup.slots());
-      return [`${query()}${phonetic ? ` [${phonetic}]` : ""}`, bestExplain(sources())].filter(Boolean).join("\n\n");
+      const of = bestPhoneticOf(lookup.slots());
+      return [`${query()}${phonetic ? ` [${of ? `${of} ` : ""}${phonetic}]` : ""}`, bestExplain(sources())].filter(Boolean).join("\n\n");
     },
   };
 }

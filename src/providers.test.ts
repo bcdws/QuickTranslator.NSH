@@ -31,7 +31,20 @@ test("有道词典：美式音标优先，双语例句去标签、跳过不完�
     { en: "Tourism is the biggest foreign currency earner.", zh: "旅游业是赚取外汇最多的行业。" },
     { en: "They share a currency.", zh: "他们货币通用。" },
   ]);
-  expect(parseYoudaoDict({})).toEqual({ phonetic: undefined, examples: [] });
+  expect(parseYoudaoDict({})).toEqual({ phonetic: undefined, examples: [], lemma: undefined });
+});
+
+test("有道词典：变形词没有音标时取出原形（英英词头优先，其次释义里的「（x 的复数）」）", () => {
+  const plural = { ec: { word: [{ trs: [{ tr: [{ l: { i: ["n. 环境（environment 的复数）"] } }] }] }] } };
+  expect(parseYoudaoDict(plural).lemma).toBe("environment");
+  expect(parseYoudaoDict({ ...plural, ee: { word: { "return-phrase": { l: { i: "environ" } } } } }).lemma).toBe("environ");
+  expect(parseYoudaoDict(plural).phonetic).toBe(undefined);
+});
+
+test("附加信息里借用原形的音标：带上原形；源自带音标时不用", () => {
+  const extra = { phonetic: "ɪnˈvaɪrənmənt", phoneticOf: "environment" };
+  expect(mergeExtras({ lines: [] }, extra)).toEqual({ lines: [], ...extra, examples: undefined });
+  expect(mergeExtras({ lines: [], phonetic: "官方" }, extra).phoneticOf).toBe(undefined);
 });
 
 test("百度签名 = MD5(appid + q + salt + 密钥)", () => {

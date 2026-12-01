@@ -209,6 +209,12 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
             {/* 音标（有道词典）右边是 AI 给的标音；中文词语没有音标，显示 AI 给的拼音 */}
             <If when={!!headPhonetic() || !!headSound()}>
               <View class="flex-row flex-wrap items-baseline gap-x-2.5" selectable>
+                {/* 变形词借用原形的音标：前面写上原形（environment ɪnˈvaɪrənmənt） */}
+                <If when={!!headPhonetic() && !!session.phoneticOf()}>
+                  <Text class="text-ink-muted" style={{ fontSize: 12, lineHeight: 18 }}>
+                    {session.phoneticOf()}
+                  </Text>
+                </If>
                 <If when={!!headPhonetic()}>
                   <Text class="text-ink-muted" style={{ fontFamily: READING_SERIF, fontSize: 13, lineHeight: 18 }}>
                     {headPhonetic()}

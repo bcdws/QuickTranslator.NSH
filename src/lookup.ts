@@ -170,3 +170,8 @@ export function bestExamples(slots: Slot[]): { en: string; zh: string }[] {
 export function bestPhonetic(slots: Slot[]): string {
   return slots.find((s) => s.status === "ok" && s.value?.phonetic)?.value?.phonetic ?? "";
 }
+
+/** 音标属于哪个词：变形词借用原形的音标时是原形，否则空串 */
+export function bestPhoneticOf(slots: Slot[]): string {
+  return slots.find((s) => s.status === "ok" && s.value?.phonetic)?.value?.phoneticOf ?? "";
+}
