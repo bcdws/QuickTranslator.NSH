@@ -24,6 +24,25 @@ test("新提示词的 ctx 行：显示为「本句：…」，不当作义项（
   expect(r.groups).toEqual([{ pos: "n", senses: ["记忆", "记忆力", "存储器"] }]);
 });
 
+test("标音行：sound|… 单独取出，不当作词性 / 义项", () => {
+  const r = parseAiSenses("sound|克伦西\nctx|这里指货币\nn|货币\nn|流通");
+  expect(r.sound).toBe("克伦西");
+  expect(r.notes).toEqual(["本句：这里指货币"]);
+  expect(r.groups).toEqual([{ pos: "n", senses: ["货币", "流通"] }]);
+  expect(r.entries).toEqual([]);
+});
+
+test("中文词语：py 拼音行，pos|英文|音标|标音 是英文译法（去掉音标两边的斜杠）", () => {
+  const r = parseAiSenses("py|huò bì\nn|currency|/ˈkɜːrənsi/|克伦西\nn|money|ˈmʌni|马尼");
+  expect(r.pinyin).toBe("huò bì");
+  expect(r.entries).toEqual([
+    { pos: "n", word: "currency", ipa: "ˈkɜːrənsi", sound: "克伦西" },
+    { pos: "n", word: "money", ipa: "ˈmʌni", sound: "马尼" },
+  ]);
+  expect(r.groups).toEqual([]);
+  expect(r.notes).toEqual([]);
+});
+
 test("同一词性不相邻、写法不同（n / noun）也并成一组，按第一次出现的顺序", () => {
   const r = parseAiSenses("n|货币\nadj|通用的\nnoun|流通期");
   expect(r.groups).toEqual([

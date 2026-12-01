@@ -1,5 +1,5 @@
 // 划词弹框：像一页纸——暖白纸色、墨色正文、衬线词头，没有卡片和多余的框。
-// 单词 / 短语：词头（收藏 + 原文 + 发音）、音标、所在句子；长文本 / 段落：不显示原文，只显示译文（收藏、发音挪到标题栏）。
+// 单词 / 短语：词头（收藏 + 原文 + 发音）、音标 + 标音（中文词语为拼音）、所在句子；长文本 / 段落：不显示原文，只显示译文（收藏、发音挪到标题栏）。
 //
 // 尺寸：窗口跟随内容（sizeToContent），在 [最小, 最大] 之间尽量包住内容、不留空白；
 // 内容只比最大高度多出 SLACK 以内时直接把弹框放高这么一点，不出纵向滚动条；更长才滚动。
@@ -9,7 +9,8 @@ import { currentWindow, Window } from "nsh/desktop";
 import type { Bounds } from "nsh/types";
 import { DragBar, Icon, IconButton, PaperGrid, ResizeEdges, motion } from "../ui";
 import { READING_SERIF } from "../ui/fonts";
-import { PrimarySections } from "../components/DefinitionView";
+import { PrimarySections, aiTextOf } from "../components/DefinitionView";
+import { parseAiSenses } from "../senses";
 import { CopyButton, PronounceButton, SessionInfo, StarButton } from "../components/SessionActions";
 import { createLookupSession } from "../session";
 import type { CaptureContext } from "../context";
@@ -62,6 +63,10 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
   };
 
   const aiSlot = () => session.lookup.slots().find((s) => s.id === "ai") ?? null;
+  const aiParsed = () => parseAiSenses(aiTextOf(aiSlot()));
+  /** 词头下一行：英文单词的音标，中文词语的拼音 */
+  const headPhonetic = () => session.phonetic() || aiParsed().pinyin;
+  const headSound = () => aiParsed().sound;
 
   // ---------- 尺寸：跟随内容 ----------
   const win = currentWindow();
@@ -201,10 +206,25 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
               <View class="min-w-3 flex-1" />
               <SessionInfo session={session} showLemma={false} />
             </View>
-            <If when={!!session.phonetic()}>
-              <Text class="text-ink-muted" style={{ fontFamily: READING_SERIF, fontSize: 13, lineHeight: 18 }}>
-                {session.phonetic()}
-              </Text>
+            {/* 音标（有道词典）右边是 AI 给的标音；中文词语没有音标，显示 AI 给的拼音 */}
+            <If when={!!headPhonetic() || !!headSound()}>
+              <View class="flex-row flex-wrap items-baseline gap-x-2.5" selectable>
+                <If when={!!headPhonetic()}>
+                  <Text class="text-ink-muted" style={{ fontFamily: READING_SERIF, fontSize: 13, lineHeight: 18 }}>
+                    {headPhonetic()}
+                  </Text>
+                </If>
+                <If when={!!headSound()}>
+                  <Text
+                    testID="popup-sound"
+                    accessibilityLabel={`标音 ${headSound()}`}
+                    class="text-ink-muted"
+                    style={{ fontSize: 13, lineHeight: 18 }}
+                  >
+                    {headSound()}
+                  </Text>
+                </If>
+              </View>
             </If>
             <If when={!!props.context?.context}>
               <Text class="mt-1 text-xs text-ink-muted" style={{ numberOfLines: 1 }}>
