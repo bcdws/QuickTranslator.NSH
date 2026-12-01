@@ -31,7 +31,9 @@ export interface Provider {
     text: string,
     onDelta: (delta: string) => void,
     context?: CaptureContext | null,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    /** 推理模型在思考、正文还没开始（界面显示「AI 思考中」） */
+    onThinking?: () => void
   ): Promise<ProviderResult>;
   /**
    * 附加信息（音标、例句）：与 run 并行，不拖慢翻译结果；晚到时由 lookup 补进已显示的结果。
@@ -232,7 +234,7 @@ const ai: Provider = {
   async run(text) {
     return this.stream!(text, () => {});
   },
-  async stream(text, onDelta, context, signal) {
+  async stream(text, onDelta, context, signal, onThinking) {
     const { settings } = await import("./settings");
     const { chat } = await import("./ai");
     const full = await chat({
@@ -242,6 +244,7 @@ const ai: Provider = {
       purpose: "lookup",
       temperature: 0.3, // 旧版：查词固定 0.3
       onDelta,
+      onThinking,
       signal,
     });
     if (!full.trim()) throw new Error("no-entry");

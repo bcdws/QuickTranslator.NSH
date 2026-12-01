@@ -12,8 +12,15 @@ export interface ChatOptions {
   purpose: AiPurpose;
   temperature: number;
   onDelta?: (delta: string) => void;
+  /** 推理模型在输出思考内容（reasoning_content），正文还没开始 */
+  onThinking?: () => void;
   signal?: AbortSignal;
+  /** 空闲超时，默认 AI_IDLE_TIMEOUT_MS */
+  idleTimeoutMs?: number;
 }
+
+/** 这么久没收到任何数据（连接、思考、正文都算）就放弃：本地网关卡住时不会一直「查询中」 */
+export const AI_IDLE_TIMEOUT_MS = 30_000;
 
 /** 明确拒绝 stream_options 的接口地址 */
 let usageOptionRejected = "";
@@ -53,86 +60,126 @@ export async function chat(opts: ChatOptions): Promise<string> {
       ...(withUsage ? { stream_options: { include_usage: true } } : {}),
       ...extra,
     });
+  // 空闲超时：调用方的中止（弹框关闭）照常生效；另外每收到一块数据就重新计时，
+  // 超过 AI_IDLE_TIMEOUT_MS 一点数据都没有就中止，报 ai-timeout
+  const ctrl = new AbortController();
+  let timedOut = false;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  const touch = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      timedOut = true;
+      ctrl.abort();
+    }, opts.idleTimeoutMs ?? AI_IDLE_TIMEOUT_MS);
+  };
+  const stopIdle = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = null;
+  };
+  if (opts.signal?.aborted) ctrl.abort();
+  else opts.signal?.addEventListener("abort", () => ctrl.abort());
+
   const send = (withUsage: boolean) =>
     fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
       body: buildBody(withUsage),
-      signal: opts.signal,
+      signal: ctrl.signal,
     });
 
-  let withUsage = usageOptionRejected !== url && !userSetsStreamOptions;
-  let res = await send(withUsage);
-  if (!res.ok && withUsage) {
-    const detail = await res.text().catch(() => "");
-    if (/stream_options/i.test(detail)) {
-      usageOptionRejected = url;
-      withUsage = false;
-      res = await send(false);
-    } else {
+  try {
+    return await stream();
+  } catch (e) {
+    if (timedOut) throw new Error("ai-timeout");
+    throw e;
+  } finally {
+    stopIdle();
+  }
+
+  async function stream(): Promise<string> {
+    touch();
+    let withUsage = usageOptionRejected !== url && !userSetsStreamOptions;
+    let res = await send(withUsage);
+    if (!res.ok && withUsage) {
+      const detail = await res.text().catch(() => "");
+      if (/stream_options/i.test(detail)) {
+        usageOptionRejected = url;
+        withUsage = false;
+        res = await send(false);
+      } else {
+        throw new Error(`HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
+      }
+    }
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
       throw new Error(`HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
     }
-  }
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(`HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
-  }
-  if (!res.body) throw new Error("no-body");
+    if (!res.body) throw new Error("no-body");
 
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let full = "";
-  let streamError: string | undefined;
-  let usage: { prompt_tokens?: number; completion_tokens?: number } | undefined;
-  const handleLine = (raw: string) => {
-    const line = raw.trim();
-    if (!line.startsWith("data:")) return;
-    const payload = line.slice(5).trim();
-    if (payload === "[DONE]") return;
+    const reader = res.body.getReader();
+    // 中止（超时或弹框关闭）时直接取消读取：不指望 fetch 的 signal 一定能打断进行中的 read()
+    const cancelRead = () => void reader.cancel().catch(() => {});
+    if (ctrl.signal.aborted) cancelRead();
+    else ctrl.signal.addEventListener("abort", cancelRead);
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let full = "";
+    let streamError: string | undefined;
+    let usage: { prompt_tokens?: number; completion_tokens?: number } | undefined;
+    const handleLine = (raw: string) => {
+      const line = raw.trim();
+      if (!line.startsWith("data:")) return;
+      const payload = line.slice(5).trim();
+      if (payload === "[DONE]") return;
+      try {
+        const chunk = JSON.parse(payload);
+        if (chunk.error) {
+          streamError = chunk.error.message ?? String(chunk.error);
+          return;
+        }
+        if (chunk.usage) usage = chunk.usage;
+        // choices 可能为空数组（最后的 usage 块、心跳块）
+        const choice = chunk.choices?.[0];
+        if (choice?.usage) usage = choice.usage;
+        const delta = choice?.delta?.content;
+        if (typeof delta === "string" && delta) {
+          full += delta;
+          opts.onDelta?.(delta);
+        } else if (!full && (choice?.delta?.reasoning_content || choice?.delta?.reasoning)) {
+          opts.onThinking?.();
+        }
+      } catch {
+        // 不完整或非 JSON 行：忽略
+      }
+    };
     try {
-      const chunk = JSON.parse(payload);
-      if (chunk.error) {
-        streamError = chunk.error.message ?? String(chunk.error);
-        return;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        touch();
+        buffer += decoder.decode(value, { stream: true });
+        let nl: number;
+        while ((nl = buffer.indexOf("\n")) >= 0) {
+          handleLine(buffer.slice(0, nl));
+          buffer = buffer.slice(nl + 1);
+        }
       }
-      if (chunk.usage) usage = chunk.usage;
-      // choices 可能为空数组（最后的 usage 块、心跳块）
-      const choice = chunk.choices?.[0];
-      if (choice?.usage) usage = choice.usage;
-      const delta = choice?.delta?.content;
-      if (typeof delta === "string" && delta) {
-        full += delta;
-        opts.onDelta?.(delta);
-      }
-    } catch {
-      // 不完整或非 JSON 行：忽略
+      if (buffer) handleLine(buffer);
+    } finally {
+      // 用量：服务返回的为准，否则按字数估算
+      if (usage?.prompt_tokens != null || usage?.completion_tokens != null)
+        recordUsage(opts.purpose, usage.prompt_tokens ?? 0, usage.completion_tokens ?? 0, false);
+      else
+        recordUsage(
+          opts.purpose,
+          estimateTokens(opts.system) + estimateTokens(opts.user) + 8,
+          estimateTokens(full),
+          true
+        );
     }
-  };
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let nl: number;
-      while ((nl = buffer.indexOf("\n")) >= 0) {
-        handleLine(buffer.slice(0, nl));
-        buffer = buffer.slice(nl + 1);
-      }
-    }
-    if (buffer) handleLine(buffer);
-  } finally {
-    // 用量：服务返回的为准，否则按字数估算
-    if (usage?.prompt_tokens != null || usage?.completion_tokens != null)
-      recordUsage(opts.purpose, usage.prompt_tokens ?? 0, usage.completion_tokens ?? 0, false);
-    else
-      recordUsage(
-        opts.purpose,
-        estimateTokens(opts.system) + estimateTokens(opts.user) + 8,
-        estimateTokens(full),
-        true
-      );
+    // 读取被取消时 read() 正常结束：按中止处理，不能当成「回复完了」
+    if (ctrl.signal.aborted) throw new Error("aborted");
+    if (streamError) throw new Error(streamError);
+    return full;
   }
-  if (streamError) throw new Error(streamError);
-  return full;
 }
