@@ -1,13 +1,13 @@
 // 弹框正文：按纸质词典排版。
-// - 小节标题是浅墨色小字 + 一条细线（「译文」），不画卡片、竖条或底色
+// - 小节标题是浅墨色小字 + 一条细线（「译文」「例句」），不画卡片、竖条或底色
 // - 「本句：…」（AI 给出的当前语境含义）放最前
-// - 词性用衬线斜体缩写（n. v. adj.），释义悬挂在词性右边
+// - 词性用衬线斜体缩写（n. v. adj.），释义悬挂在词性右边；英文例句用衬线体，中文译文用浅墨色
 // - 正文字号跟随「弹框字号」档位，行距 1.7，读起来松一些
 // 普通源先到先显示，AI 文本流式到达后并进同一块。
 import { Text, View, type JSX } from "nsh";
 import { Icon, WordWrapText } from "../ui";
 import { READING_SERIF } from "../ui/fonts";
-import type { Slot } from "../lookup";
+import { bestExamples, type Slot } from "../lookup";
 import { errorText, type TextScale } from "./ResultCard";
 import { parseAiSenses, posKey } from "../senses";
 
@@ -83,6 +83,7 @@ export function PrimarySections(props: {
   const machineText = () =>
     primary() && primary()!.status === "ok" ? textOf(primary() ?? undefined) : "";
   const ordinary = () => props.slots.filter((s) => s.id !== "ai");
+  const examples = () => bestExamples(props.slots);
   /** 句子：模型译文优先，模型没配/失败时退回最先返回的机翻 */
   const machine = () => ordinary().find((s) => s.status === "ok" && !hiddenError(s)) ?? null;
   const sentenceText = () => aiText() || textOf(machine() ?? undefined);
@@ -181,6 +182,32 @@ export function PrimarySections(props: {
           </Text>
         </If>
       </Section>
+
+      {/* 例句（有道词典）：英文衬线体，中文浅墨色 */}
+      <If when={props.mode === "translation" && examples().length > 0}>
+        <View class="mt-3">
+          <Section title="例句" testID="section-examples">
+            <View class="gap-2.5">
+              <Each of={examples()} key={(ex) => ex.en}>
+                {(ex) => (
+                  <View class="gap-0.5">
+                    <WordWrapText
+                      text={ex().en}
+                      class="text-ink"
+                      style={{ fontFamily: READING_SERIF, fontSize: px(), lineHeight: lineOf(px()) }}
+                    />
+                    <WordWrapText
+                      text={ex().zh}
+                      class="text-ink-muted"
+                      style={{ fontSize: px() - 1, lineHeight: lineOf(px() - 1) }}
+                    />
+                  </View>
+                )}
+              </Each>
+            </View>
+          </Section>
+        </View>
+      </If>
     </View>
   );
 }

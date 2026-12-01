@@ -16,6 +16,8 @@ export interface ProviderResult {
   /** 音标（有道词典给出，其他源没有） */
   phonetic?: string;
   lines: { pos?: string; text: string }[];
+  /** 双语例句（有道词典给出，只有英文单词有） */
+  examples?: { en: string; zh: string }[];
 }
 
 export interface Provider {
@@ -88,21 +90,44 @@ async function officialYoudao(text: string): Promise<ProviderResult | null> {
   }
 }
 
-/** 有道词典网页接口（免 key）：取美式音标，没有时用英式；失败返回 undefined，不影响翻译 */
-async function freeYoudaoPhonetic(word: string): Promise<string | undefined> {
+/** 弹框里显示的例句条数 */
+export const MAX_EXAMPLES = 2;
+
+type YoudaoPhones = { usphone?: string; ukphone?: string }[];
+export interface YoudaoDictJson {
+  ec?: { word?: YoudaoPhones };
+  simple?: { word?: YoudaoPhones };
+  blng_sents_part?: { "sentence-pair"?: { sentence?: string; "sentence-translation"?: string }[] };
+}
+
+const plain = (s?: string) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+
+/** 有道词典 jsonapi 的响应 → 音标（美式优先，没有时用英式）+ 双语例句（最多 MAX_EXAMPLES 条） */
+export function parseYoudaoDict(data: YoudaoDictJson): Pick<ProviderResult, "phonetic" | "examples"> {
+  const w = data.ec?.word?.[0];
+  const phonetic = w?.usphone || w?.ukphone || data.simple?.word?.[0]?.usphone || undefined;
+  const examples = (data.blng_sents_part?.["sentence-pair"] ?? [])
+    .map((p) => ({ en: plain(p.sentence), zh: plain(p["sentence-translation"]) }))
+    .filter((e) => e.en && e.zh)
+    .slice(0, MAX_EXAMPLES);
+  return { phonetic, examples };
+}
+
+/** 有道词典网页接口（免 key）：音标与双语例句；失败返回空，不影响翻译 */
+async function freeYoudaoDict(word: string): Promise<Pick<ProviderResult, "phonetic" | "examples">> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 6000);
   try {
     const res = await fetch(`https://dict.youdao.com/jsonapi?q=${encodeURIComponent(word)}`, {
       headers: { "User-Agent": YOUDAO_DICT_UA, Referer: "https://dict.youdao.com/" },
+      signal: abort.signal,
     });
-    if (!res.ok) return undefined;
-    const data = (await res.json()) as {
-      ec?: { word?: { usphone?: string; ukphone?: string }[] };
-      simple?: { word?: { usphone?: string; ukphone?: string }[] };
-    };
-    const w = data.ec?.word?.[0];
-    return w?.usphone || w?.ukphone || data.simple?.word?.[0]?.usphone || undefined;
+    if (!res.ok) return {};
+    return parseYoudaoDict((await res.json()) as YoudaoDictJson);
   } catch {
-    return undefined;
+    return {};
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -112,11 +137,6 @@ async function freeYoudaoPhonetic(word: string): Promise<string | undefined> {
  *  头伪装浏览器（旧版还带了一串登录 Cookie，实测无 Cookie 也返回结果，故不携带）。 */
 async function freeYoudao(text: string): Promise<ProviderResult> {
   const q = text.trim();
-  // 音标与翻译并行：查得到就带上，取不到不影响翻译
-  const wantPhonetic = isSingleWord(q) && targetLanguage(q) === "zh";
-  const phoneticPromise: Promise<string | undefined> = wantPhonetic
-    ? freeYoudaoPhonetic(q)
-    : Promise.resolve(undefined);
   const res = await fetch("https://m.youdao.com/translate", {
     method: "POST",
     headers: {
@@ -145,14 +165,19 @@ async function freeYoudao(text: string): Promise<ProviderResult> {
   // 旧版 dst 原样保留内嵌 HTML（如 <br> 换行）；纯文本化更稳妥，多余空白合并
   const dst = m[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").trim();
   if (!dst) throw new Error("no-translation");
-  return { phonetic: await phoneticPromise, lines: [{ text: dst }] };
+  return { lines: [{ text: dst }] };
 }
 
 const youdao: Provider = {
   id: "youdao",
   label: "有道",
   async run(text) {
-    return (await officialYoudao(text)) ?? freeYoudao(text);
+    const q = text.trim();
+    // 英文单词：有道词典的音标与例句和翻译并行，查得到就带上，取不到不影响翻译
+    const dict = isSingleWord(q) && targetLanguage(q) === "zh" ? freeYoudaoDict(q) : Promise.resolve({});
+    const result = (await officialYoudao(text)) ?? (await freeYoudao(text));
+    const extra: Pick<ProviderResult, "phonetic" | "examples"> = await dict;
+    return { ...result, phonetic: result.phonetic || extra.phonetic, examples: extra.examples };
   },
 };
 
