@@ -146,6 +146,11 @@ export function bestExplain(slots: Slot[]): string {
   return "";
 }
 
+/** 例句：取第一个给出例句的源（有道词典），不管它是不是弹框正在显示的那个源 */
+export function bestExamples(slots: Slot[]): { en: string; zh: string }[] {
+  return slots.find((s) => s.status === "ok" && s.value?.examples?.length)?.value?.examples ?? [];
+}
+
 /** 音标：取第一个给出音标的源（有道词典） */
 export function bestPhonetic(slots: Slot[]): string {
   return slots.find((s) => s.status === "ok" && s.value?.phonetic)?.value?.phonetic ?? "";

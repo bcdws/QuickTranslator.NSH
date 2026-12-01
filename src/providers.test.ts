@@ -1,6 +1,26 @@
 // 翻译源的纯函数：百度签名（MD5）、有道 v3 签名截断与中英方向判断。
 import { expect, test } from "nsh/test";
-import { baiduSign, countChinese, countEnglish, targetLanguage, youdaoTruncate } from "./providers";
+import { baiduSign, countChinese, countEnglish, parseYoudaoDict, targetLanguage, youdaoTruncate } from "./providers";
+
+test("有道词典：美式音标优先，双语例句去标签、跳过不完整的、最多 2 条", () => {
+  const r = parseYoudaoDict({
+    ec: { word: [{ usphone: "ˈkɜːrənsi", ukphone: "ˈkʌrənsi" }] },
+    blng_sents_part: {
+      "sentence-pair": [
+        { sentence: "Tourism is the biggest foreign <b>currency</b> earner.", "sentence-translation": "旅游业是赚取外汇最多的行业。" },
+        { sentence: "No translation here." },
+        { sentence: "They  share a currency.", "sentence-translation": "他们货币通用。" },
+        { sentence: "Third one.", "sentence-translation": "第三条。" },
+      ],
+    },
+  });
+  expect(r.phonetic).toBe("ˈkɜːrənsi");
+  expect(r.examples).toEqual([
+    { en: "Tourism is the biggest foreign currency earner.", zh: "旅游业是赚取外汇最多的行业。" },
+    { en: "They share a currency.", zh: "他们货币通用。" },
+  ]);
+  expect(parseYoudaoDict({})).toEqual({ phonetic: undefined, examples: [] });
+});
 
 test("百度签名 = MD5(appid + q + salt + 密钥)", () => {
   // 百度文档示例：appid=2015063000000001 q=apple salt=1435660288 key=12345678
