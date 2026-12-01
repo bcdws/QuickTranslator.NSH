@@ -72,6 +72,8 @@ export interface Settings {
   autoUpdate: boolean;
   /** 有待复习的单词时发系统通知（每天最多 2 次，旧版 EnableReviewReminder） */
   reviewReminder: boolean;
+  /** 记录调试日志到数据目录 logs/（排查取词、查询、AI 请求的问题；不记录密钥和查询原文） */
+  debugLog: boolean;
   /** 查词弹框的字号与最大宽度（弹框按内容收放，宽度档位是上限） */
   popupFontSize: PopupFontSize;
   popupWidth: PopupWidth;
@@ -319,6 +321,7 @@ const PROMPT_V250 =
 export const DEFAULT_SETTINGS: Settings = {
   theme: "system",
   reviewReminder: true,
+  debugLog: false,
   autoUpdate: false,
   popupFontSize: "md",
   popupWidth: "normal",
@@ -369,6 +372,7 @@ function coerce(value: unknown): Settings {
   return {
     theme: oneOf(raw.theme, ["system", "light", "dark", "pink"] as const, D.theme),
     reviewReminder: bool(raw.reviewReminder, D.reviewReminder),
+    debugLog: bool(raw.debugLog, D.debugLog),
     autoUpdate: bool(raw.autoUpdate, D.autoUpdate),
     popupFontSize: oneOf(raw.popupFontSize, ["sm", "md", "lg", "xl"] as const, D.popupFontSize),
     popupWidth: oneOf(raw.popupWidth, ["narrow", "normal", "wide"] as const, D.popupWidth),

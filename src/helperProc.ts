@@ -17,6 +17,7 @@ import { writeFile, readFile } from "fs/promises";
 import { computed, effect, signal } from "nsh";
 import { settings, type MouseButtonName } from "./settings";
 import helperUrl from "../helper/helper.exe?url";
+import { log, textInfo } from "./log";
 
 const BUTTON_NAMES: Record<MouseButtonName, string> = {
   left: "left",
@@ -31,7 +32,6 @@ let startSeq = 0; // 防旧进程的迟到 stdout 误触发
 let startChain: Promise<void> = Promise.resolve(); // 启动串行化：同一时刻只有一次（停止→写盘→起进程）
 let crashTimes: number[] = []; // 最近的意外退出时间（自动重启限流）
 let onCaptured:((info: CapturedInfo) => void) | null = null;
-let onStatus: ((line: string) => void) | null = null;
 
 // helper captured 事件携带的上下文（见 helper/Helper.cs 协议注释）
 export interface CapturedInfo {
@@ -47,12 +47,38 @@ export interface CapturedInfo {
   y?: number;
 }
 
-export function setHelperCallbacks(handlers: {
-  onCaptured?: (info: CapturedInfo) => void;
-  onStatus?: (line: string) => void;
-}) {
+export function setHelperCallbacks(handlers: { onCaptured?: (info: CapturedInfo) => void }) {
   onCaptured = handlers.onCaptured ?? onCaptured;
-  onStatus = handlers.onStatus ?? onStatus;
+}
+
+/**
+ * helper 的 stdout 事件写进调试日志：只记事件类型、来源、长度、耗时等，
+ * 不记取到的文字、所在段落、窗口标题和剪贴板内容。
+ */
+function logHelperEvent(evt: Record<string, unknown>) {
+  const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+  const num = (v: unknown) => (typeof v === "number" ? v : undefined);
+  switch (evt.event) {
+    case "captured":
+      log("helper", "captured", {
+        source: str(evt.source),
+        text: str(evt.text) !== undefined ? textInfo(str(evt.text)) : "clipboard",
+        paragraph: textInfo(str(evt.paragraph)),
+        previous: str(evt.previous) !== undefined ? textInfo(str(evt.previous)) : undefined,
+      });
+      break;
+    case "skipped":
+      log("helper", "skipped", { reason: str(evt.reason) });
+      break;
+    case "focus":
+      log("helper", "focus", { ok: evt.ok === true, found: evt.found === true, ms: num(evt.ms) });
+      break;
+    case "error":
+      log("helper", "error", { message: str(evt.message), stack: str(evt.stack) });
+      break;
+    default:
+      log("helper", String(evt.event ?? "unknown"));
+  }
 }
 
 function stopHelper() {
@@ -100,7 +126,7 @@ async function ensureHelperBinary(): Promise<void> {
     await writeFile("helper.exe", bytes); // 相对路径 → dataDir（nsh fs 语义：相对 = ${dataDir} 下）
   } catch (e) {
     // 写失败几乎总是旧 helper.exe 还没退干净（文件锁）。清残留后重试一次。
-    onStatus?.(`[helper] 写入失败（${String((e as Error)?.message ?? e)}），清理残留进程后重试`);
+    log("helper", "write-binary-failed", { error: String((e as Error)?.message ?? e) });
     await killStrayHelpers();
     await new Promise((r) => setTimeout(r, 400)); // 给 OS 释放句柄一点时间
     await writeFile("helper.exe", bytes);
@@ -140,9 +166,9 @@ function startHelper() {
       child.on("stdout", (line: string) => {
         const text = line.trim();
         if (!text) return;
-        if (onStatus) onStatus(`[helper] ${text}`);
         try {
           const evt = JSON.parse(text) as { event?: string; message?: string } & Partial<CapturedInfo>;
+          logHelperEvent(evt as Record<string, unknown>);
           if (evt.event === "captured")
             onCaptured?.({
               text: typeof evt.text === "string" ? evt.text : undefined,
@@ -153,32 +179,35 @@ function startHelper() {
               y: typeof evt.y === "number" ? evt.y : undefined,
             });
         } catch {
-          /* 非 JSON 行（cmd 回显等）忽略 */
+          log("helper", "stdout-non-json", { length: text.length }); // cmd 回显等
         }
       });
       child.on("stderr", (line: string) => {
-        if (line.trim()) onStatus?.(`[helper:err] ${line.trim()}`);
+        if (line.trim()) log("helper", "stderr", { line: line.trim() });
       });
       child.on("exit", () => {
-        if (current !== child) return; // 我们自己停的（重启 / 暂停）
+        if (current !== child) {
+          log("helper", "exit", { expected: true, seq });
+          return; // 我们自己停的（重启 / 暂停）
+        }
         current = null;
         // 意外退出（崩溃）：钩子跟着没了，中键再也取不到词。自动重启，1 分钟内最多 5 次，防崩溃循环
         const now = Date.now();
         crashTimes = crashTimes.filter((t) => now - t < 60_000);
         crashTimes.push(now);
         if (crashTimes.length > 5) {
-          onStatus?.("[helper] 1 分钟内意外退出超过 5 次，不再自动重启");
+          log("helper", "give-up", { crashesInMinute: crashTimes.length });
           return;
         }
-        onStatus?.("[helper] 意外退出，1 秒后重启");
+        log("helper", "exit", { expected: false, seq, restartInMs: 1000 });
         setTimeout(() => {
           if (seq === startSeq && !current && !paused()) startHelper();
         }, 1000);
       });
-      onStatus?.(`[helper] started (button=${button}, delay=${delay}ms)`);
+      log("helper", "started", { seq, button, delayMs: Number(delay) });
     })
     .catch((e: unknown) => {
-      if (seq === startSeq) onStatus?.(`[helper] 启动失败：${String((e as Error)?.message ?? e)}`);
+      if (seq === startSeq) log("helper", "start-failed", { seq, error: String((e as Error)?.message ?? e) });
     });
 }
 
@@ -188,10 +217,14 @@ function startHelper() {
  * helper 没在跑（暂停取词等）时什么也不做。
  */
 export function focusAppWindow(title: string) {
+  if (!current) {
+    log("helper", "focus-skipped", { reason: "not-running" });
+    return;
+  }
   try {
-    current?.write(`focus ${encodeURIComponent(title)}\n`);
-  } catch {
-    /* helper 已退出 */
+    current.write(`focus ${encodeURIComponent(title)}\n`);
+  } catch (e) {
+    log("helper", "focus-write-failed", { error: String((e as Error)?.message ?? e) });
   }
 }
 
@@ -213,7 +246,7 @@ export function watchHelperSettings() {
     void key();
     if (paused()) {
       stopHelper();
-      onStatus?.("[helper] 已暂停取词");
+      log("helper", "paused");
       return;
     }
     startHelper();

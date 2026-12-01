@@ -6,6 +6,10 @@ import { activeProviders, mergeExtras, type ProviderExtras, type ProviderId, typ
 import type { CaptureContext } from "./context";
 import { isSingleWord, splitLemma } from "./lemma";
 import { maskLinks } from "./links";
+import { log, stackHere, textInfo } from "./log";
+
+/** 查询实例编号：日志里区分弹框和主窗口、新旧弹框 */
+let lookupCounter = 0;
 
 /** 流式输出刷新界面的最短间隔（毫秒） */
 const STREAM_FLUSH_MS = 120;
@@ -41,15 +45,23 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
   let generation = 0;
   /** 进行中的 AI 请求：新查询或取消时中止，迟到的增量不再写回已关闭的窗口 */
   let inFlight: AbortController | null = null;
+  /** 日志里的查询编号：弹框 p3、主窗口 m2 */
+  const lk = `${options?.primaryOnly ? "p" : "m"}${++lookupCounter}`;
 
   const patch = (gen: number, id: ProviderId, fn: (s: Slot) => Slot) => {
-    if (gen !== generation) return; // 新的查询已开始：旧结果作废
+    if (gen !== generation) {
+      // 新的查询已开始或已取消：旧结果作废（只记结束状态，流式增量不刷日志）
+      const next = fn({ id, status: "loading" });
+      if (next.status !== "loading") log("lookup", "stale-result", { lk, gen, current: generation, provider: id, status: next.status });
+      return;
+    }
     slots.update((rs) => rs.map((r) => (r.id === id ? fn(r) : r)));
   };
 
   function run(text: string, context?: CaptureContext | null): Promise<void> {
     const trimmed = text.trim();
     if (!trimmed) return Promise.resolve();
+    if (inFlight) log("lookup", "abort-previous", { lk, gen: generation });
     inFlight?.abort();
     const controller = new AbortController();
     inFlight = controller;
@@ -61,7 +73,9 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
     slots.set(providers.map((p) => ({ id: p.id, status: "loading" as const })));
     let aiDone: Promise<void> = Promise.resolve();
     // 句子里的网址 / 路径换成 {0}{1}… 再送翻译，结果回来换回原文：翻译源不会改动它们
-    const { masked, restore } = maskLinks(trimmed);
+    const { masked, restore, links } = maskLinks(trimmed);
+    const started = Date.now();
+    log("lookup", "run", { lk, gen, text: textInfo(trimmed), providers: providers.map((p) => p.id).join(","), links: links.length || undefined });
     const restoreLines = (v: ProviderResult): ProviderResult => ({
       ...v,
       lines: v.lines.map((l) => ({ ...l, text: restore(l.text) })),
@@ -69,11 +83,17 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
 
     for (const p of providers) {
       const done = (value: ProviderResult) => {
-        if (gen === generation && options?.primaryOnly && p.id !== "ai" && primaryId() === null) primaryId.set(p.id);
+        const primary = gen === generation && options?.primaryOnly && p.id !== "ai" && primaryId() === null;
+        if (primary) primaryId.set(p.id);
+        if (gen === generation)
+          log("lookup", "ok", { lk, gen, provider: p.id, ms: Date.now() - started, lines: value.lines.length, chars: value.lines.reduce((n, l) => n + l.text.length, 0), primary: primary || undefined });
         patch(gen, p.id, (r) => ({ ...r, status: "ok", value: restoreLines(value) }));
       };
-      const fail = (e: unknown) =>
-        patch(gen, p.id, (r) => ({ ...r, status: "error", error: String((e as Error)?.message ?? e) }));
+      const fail = (e: unknown) => {
+        const error = String((e as Error)?.message ?? e);
+        if (gen === generation) log("lookup", "fail", { lk, gen, provider: p.id, ms: Date.now() - started, error });
+        patch(gen, p.id, (r) => ({ ...r, status: "error", error }));
+      };
 
       if (p.stream) {
         let raw = "";
@@ -109,6 +129,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
             () => {
               if (thinking) return;
               thinking = true;
+              log("lookup", "thinking", { lk, gen, provider: p.id, ms: Date.now() - started });
               patch(gen, p.id, (r) => ({ ...r, thinking: true }));
             }
           )
@@ -135,6 +156,8 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
         p.extras?.(trimmed)
           .then((x) => {
             extra = x;
+            if (gen === generation)
+              log("lookup", "extras", { lk, gen, provider: p.id, ms: Date.now() - started, phonetic: !!x.phonetic, phoneticOf: x.phoneticOf ? "lemma" : undefined, examples: x.examples?.length ?? 0 });
             const v = value;
             if (v) patch(gen, p.id, (r) => (r.status === "ok" ? { ...r, value: restoreLines(mergeExtras(v, x)) } : r));
           })
@@ -154,6 +177,8 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
     lemma: () => lemma(),
     run,
     cancel: () => {
+      // 带调用栈：弹框还开着却被取消（一直「查询中」）时，看是谁取消的
+      log("lookup", "cancel", { lk, gen: generation, inFlight: !!inFlight, stack: stackHere() });
       generation++;
       inFlight?.abort();
       inFlight = null;
