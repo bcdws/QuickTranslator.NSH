@@ -29,11 +29,14 @@ const BUTTON_NAMES: Record<MouseButtonName, string> = {
 let current: ChildProcess | null = null;
 let startSeq = 0; // 防旧进程的迟到 stdout 误触发
 let startChain: Promise<void> = Promise.resolve(); // 启动串行化：同一时刻只有一次（停止→写盘→起进程）
-let onCaptured: ((info: CapturedInfo) => void) | null = null;
+let crashTimes: number[] = []; // 最近的意外退出时间（自动重启限流）
+let onCaptured:((info: CapturedInfo) => void) | null = null;
 let onStatus: ((line: string) => void) | null = null;
 
 // helper captured 事件携带的上下文（见 helper/Helper.cs 协议注释）
 export interface CapturedInfo {
+  /** helper 用 UI Automation 直接读到的选中文本；没有时文本在剪贴板里（helper 已发 Ctrl+C） */
+  text?: string;
   title: string;
   /** 选中内容所在段落的原文（UIA 读不到/超时为空串）；句子提取在 src/context.ts 做 */
   paragraph: string;
@@ -145,6 +148,7 @@ function startHelper() {
           const evt = JSON.parse(text) as { event?: string; message?: string } & Partial<CapturedInfo>;
           if (evt.event === "captured")
             onCaptured?.({
+              text: typeof evt.text === "string" ? evt.text : undefined,
               title: evt.title ?? "",
               paragraph: evt.paragraph ?? "",
               previous: typeof evt.previous === "string" ? evt.previous : undefined,
@@ -159,7 +163,20 @@ function startHelper() {
         if (line.trim()) onStatus?.(`[helper:err] ${line.trim()}`);
       });
       child.on("exit", () => {
-        if (current === child) current = null;
+        if (current !== child) return; // 我们自己停的（重启 / 暂停）
+        current = null;
+        // 意外退出（崩溃）：钩子跟着没了，中键再也取不到词。自动重启，1 分钟内最多 5 次，防崩溃循环
+        const now = Date.now();
+        crashTimes = crashTimes.filter((t) => now - t < 60_000);
+        crashTimes.push(now);
+        if (crashTimes.length > 5) {
+          onStatus?.("[helper] 1 分钟内意外退出超过 5 次，不再自动重启");
+          return;
+        }
+        onStatus?.("[helper] 意外退出，1 秒后重启");
+        setTimeout(() => {
+          if (seq === startSeq && !current && !paused()) startHelper();
+        }, 1000);
       });
       onStatus?.(`[helper] started (button=${button}, delay=${delay}ms)`);
     })

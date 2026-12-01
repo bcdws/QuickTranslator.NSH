@@ -1,10 +1,11 @@
 // Quick Translator 鼠标取词助手（对应旧版 DC.Translator.Core/Bootstrapper.cs 的鼠标钩子部分）。
 // NSH 的 TSX 层没有全局鼠标钩子（GlobalShortcut 只覆盖键盘），由本进程负责：
 //   1. WH_MOUSE_LL 监听配置键（中键/侧键等，由命令行参数指定）；
-//   2. 按住超过 longPressDelay 判定为「取词」长按 → 发送 Ctrl+C 复制选中文本；
+//   2. 按住超过 longPressDelay 判定为「取词」长按 → 先用 UI Automation（TextPattern.GetSelection）
+//      直接读焦点控件的选中文本（不碰剪贴板，200ms 内）；程序不支持 / 没读到再发 Ctrl+C 复制；
 //   3. 长按已触发时吞掉松开事件（防误点，对齐旧版 isLongPressHandled）；
 //   4. 取词时捕获上下文（对应旧版 ContextCapture.cs）：前台窗口标题/鼠标坐标，
-//      并用 UI Automation 读取选中内容所在段落（与复制并发，总预算 300ms）；
+//      UI Automation 同一次读出选中内容所在段落（总预算 300ms）；
 //      段落原文带给主程序，句子提取（ExtractSentence）在 TS 侧做。
 //   5. 通过 stdout 行协议通知 NSH 主程序：每行一个 JSON 事件。
 // 编译（无需安装任何 SDK，用系统自带 csc；UIAutomation 引 GAC 4.0 程序集）：
@@ -12,8 +13,10 @@
 //     /r:"C:\Windows\Microsoft.NET\assembly\GAC_MSIL\UIAutomationClient\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationClient.dll" \
 //     /r:"C:\Windows\Microsoft.NET\assembly\GAC_MSIL\UIAutomationTypes\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationTypes.dll"
 // 用法：helper.exe --button middle --delay 250 --pipe <stdout 继承>
-// 协议：事件行 JSON：{"event":"captured","title":..,"paragraph":..,"x":..,"y":..}
-//      （已发 Ctrl+C，剪贴板稍后变化）/ {"event":"error","message":..} 安装钩子失败。
+// 协议：事件行 JSON：
+//   {"event":"captured","source":"uia","text":..,"title":..,"paragraph":..,"x":..,"y":..}  直接读到选中文本
+//   {"event":"captured","source":"clipboard","previous":..,"title":..,...}  已复制，文本在剪贴板
+//   {"event":"skipped","reason":..} / {"event":"error","message":..} 安装钩子失败或回调异常。
 // 交互：stdin 保持打开；stdin EOF 或收到 "quit" 行时退出（NSH spawn kill 兜底）。
 using System;
 using System.Diagnostics;
@@ -284,7 +287,16 @@ namespace QuickTranslator.Helper
             catch (Exception) { return false; }
         }
 
-        private static string ReadSelectionParagraph()
+        // UI Automation 直接读到的选中文本最长长度（超过就退回 Ctrl+C，由剪贴板拿全文）
+        private const int MaxSelectionLength = 20000;
+        // 等 UI Automation 读选中文本的时间：读到就不碰剪贴板；超时 / 不支持再发 Ctrl+C
+        private const int SelectionTimeoutMs = 200;
+
+        /// <summary>
+        /// 用 UI Automation 读焦点控件里的选区：选中文本 + 所在段落。
+        /// 选中文本读到时直接用，不必模拟 Ctrl+C（不改剪贴板；终端里 Ctrl+C 是中断，也不会误发）。
+        /// </summary>
+        private static void ReadSelection(ContextInfo info)
         {
             try
             {
@@ -296,10 +308,26 @@ namespace QuickTranslator.Helper
                     if (element.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
                     {
                         TextPatternRange[] selection = ((TextPattern)pattern).GetSelection();
-                        if (selection.Length == 0) return string.Empty;
-                        TextPatternRange range = selection[0].Clone();
-                        range.ExpandToEnclosingUnit(TextUnit.Paragraph);
-                        return range.GetText(MaxParagraphLength) ?? string.Empty;
+                        if (selection.Length == 0) return;
+                        var sb = new StringBuilder();
+                        foreach (var r in selection)
+                        {
+                            var part = r.GetText(MaxSelectionLength + 1);
+                            if (string.IsNullOrEmpty(part)) continue;
+                            if (sb.Length > 0) sb.Append('\n');
+                            sb.Append(part);
+                            if (sb.Length > MaxSelectionLength) break;
+                        }
+                        // 嵌入对象（图片、控件）在文本模式里是 U+FFFC 占位
+                        var text = sb.ToString().Replace("￼", "");
+                        if (text.Length <= MaxSelectionLength && text.Trim().Length > 0) info.Text = text;
+                        if (_captureContext)
+                        {
+                            TextPatternRange range = selection[0].Clone();
+                            range.ExpandToEnclosingUnit(TextUnit.Paragraph);
+                            info.Paragraph = range.GetText(MaxParagraphLength) ?? string.Empty;
+                        }
+                        return;
                     }
                     element = walker.GetParent(element);
                 }
@@ -308,44 +336,43 @@ namespace QuickTranslator.Helper
             {
                 // 目标程序不支持、元素已失效等都属正常情况（对齐旧版：只记调试日志）
             }
-            return string.Empty;
         }
 
-        // 上下文读取的进行中状态（对应旧版 ContextCapture.Pending）
+        // 选区读取的进行中状态（对应旧版 ContextCapture.Pending）
         private class ContextInfo
         {
             public readonly ManualResetEvent Done = new ManualResetEvent(false);
             public string Title = string.Empty;
             public string Paragraph = string.Empty;
+            /// <summary>UI Automation 读到的选中文本；null = 没读到，要走 Ctrl+C</summary>
+            public string Text;
             public int X, Y; // 鼠标屏幕坐标（物理像素，对应旧版 Winform.Control.MousePosition）
         }
 
         /// <summary>
-        /// 发送 Ctrl+C 之前调用（此时前台仍是目标程序、选区尚在）：记录标题/鼠标位置，
-        /// 后台启动段落读取（与复制并发，对齐旧版 Begin）
+        /// 长按成立时调用（此时前台仍是目标程序、选区尚在）：记录标题/鼠标位置，
+        /// 后台用 UI Automation 读选中文本与段落（对齐旧版 Begin）
         /// </summary>
-        private static ContextInfo BeginCaptureContext(POINT pt)
+        private static ContextInfo BeginReadSelection(POINT pt)
         {
             var info = new ContextInfo { X = pt.X, Y = pt.Y };
-            if (!_captureContext)
+            if (_captureContext)
             {
-                info.Done.Set();
-                return info;
-            }
-            try
-            {
-                var hwnd = GetForegroundWindow();
-                if (hwnd != IntPtr.Zero)
+                try
                 {
-                    var title = new StringBuilder(512);
-                    GetWindowText(hwnd, title, title.Capacity);
-                    info.Title = title.ToString();
+                    var hwnd = GetForegroundWindow();
+                    if (hwnd != IntPtr.Zero)
+                    {
+                        var title = new StringBuilder(512);
+                        GetWindowText(hwnd, title, title.Capacity);
+                        info.Title = title.ToString();
+                    }
                 }
+                catch (Exception) { }
             }
-            catch (Exception) { }
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                info.Paragraph = ReadSelectionParagraph();
+                ReadSelection(info);
                 info.Done.Set();
             });
             return info;
@@ -408,11 +435,77 @@ namespace QuickTranslator.Helper
             return true;
         }
 
+        // 低级钩子回调里抛异常会让整个进程退出（钩子随之消失，之后再也取不到词），所以整体兜住
         private static IntPtr MouseProc(int nCode, IntPtr wParam, IntPtr lParam)
         {
-            if (nCode >= 0)
+            try
             {
-                int msg = wParam.ToInt32();
+                IntPtr handled;
+                if (nCode >= 0 && HandleMouse(wParam.ToInt32(), lParam, out handled)) return handled;
+            }
+            catch (Exception e)
+            {
+                EmitError("hook", e);
+            }
+            return CallNextHookEx(_hookId, nCode, wParam, lParam);
+        }
+
+        /// <summary>长按成立：读选中文本（UI Automation 优先，读不到再发 Ctrl+C），上报 captured</summary>
+        private static void OnLongPress(int id, POINT pt)
+        {
+            lock (PressLock)
+            {
+                if (id != _pressId || !_isButtonPressed || _longPressHandled) return;
+                _longPressHandled = true;
+            }
+            // 不取词：按住时移动过、光标下是排除的程序、前台是全屏程序（游戏等）
+            string skip = _moved ? "moved" : IsExcludedAt(pt) ? "excluded" : IsForegroundFullScreen() ? "fullscreen" : null;
+            if (skip != null)
+            {
+                lock (PressLock) _longPressHandled = false;
+                Emit("{\"event\":\"skipped\",\"reason\":\"" + skip + "\"}");
+                return;
+            }
+            // 先趁前台还是目标程序记录标题，后台用 UI Automation 读选区
+            var info = BeginReadSelection(pt);
+            var waited = Stopwatch.StartNew();
+            if (info.Done.WaitOne(SelectionTimeoutMs) && info.Text != null)
+            {
+                // 直接读到了选中文本：不动剪贴板
+                Emit("{\"event\":\"captured\",\"source\":\"uia\",\"text\":\"" + JsonEscape(info.Text)
+                    + "\",\"title\":\"" + JsonEscape(info.Title) + "\",\"paragraph\":\"" + JsonEscape(info.Paragraph)
+                    + "\",\"x\":" + info.X + ",\"y\":" + info.Y + "}");
+                return;
+            }
+            // 退回复制：先记下剪贴板，序号用来判断复制是否成功，文本用来取词后恢复（旧版 ClipboardManager）
+            uint seqBefore = GetClipboardSequenceNumber();
+            string previous = ReadClipboardText();
+            SendCtrlC();
+            // 监听剪贴板变化而不是固定等待：变了就继续，最多等 CopyTimeoutMs
+            var copyWait = Stopwatch.StartNew();
+            while (GetClipboardSequenceNumber() == seqBefore && copyWait.ElapsedMilliseconds < CopyTimeoutMs)
+                Thread.Sleep(10);
+            if (GetClipboardSequenceNumber() == seqBefore)
+            {
+                // 没复制到东西（没有选中文字）：不弹框，也不翻译剪贴板里原有的内容
+                Emit("{\"event\":\"skipped\",\"reason\":\"no-selection\"}");
+                return;
+            }
+            Thread.Sleep(30); // 目标程序可能分几次写入多种格式
+            // 段落读取再等一会儿（总预算 ParagraphTimeoutMs，含前面的等待；超时放弃段落）
+            var paragraph = info.Done.WaitOne(Math.Max(0, ParagraphTimeoutMs - (int)waited.ElapsedMilliseconds))
+                ? info.Paragraph : "";
+            Emit("{\"event\":\"captured\",\"source\":\"clipboard\""
+                + (previous != null ? ",\"previous\":\"" + JsonEscape(previous) + "\"" : "")
+                + ",\"title\":\""
+                + JsonEscape(info.Title) + "\",\"paragraph\":\"" + JsonEscape(paragraph)
+                + "\",\"x\":" + info.X + ",\"y\":" + info.Y + "}");
+        }
+
+        private static bool HandleMouse(int msg, IntPtr lParam, out IntPtr handled)
+        {
+            handled = IntPtr.Zero;
+            {
                 if (msg == WM_MOUSEMOVE && _isButtonPressed && !_moved)
                 {
                     var mp = (POINT)Marshal.PtrToStructure(lParam, typeof(POINT));
@@ -430,52 +523,17 @@ namespace QuickTranslator.Helper
                         var pt = (POINT)Marshal.PtrToStructure(lParam, typeof(POINT)); // 按下位置的屏幕坐标
                         _downPt = pt;
                         _moved = false;
+                        if (_pressTimer != null) _pressTimer.Dispose(); // 上一次的松开被系统漏掉时
                         _pressTimer = new Timer(_ =>
                         {
-                            lock (PressLock)
-                            {
-                                if (id != _pressId || !_isButtonPressed || _longPressHandled) return;
-                                _longPressHandled = true;
-                            }
-                            // 不取词：按住时移动过、光标下是排除的程序、前台是全屏程序（游戏等）
-                            string skip = _moved ? "moved" : IsExcludedAt(pt) ? "excluded" : IsForegroundFullScreen() ? "fullscreen" : null;
-                            if (skip != null)
-                            {
-                                lock (PressLock) _longPressHandled = false;
-                                Emit("{\"event\":\"skipped\",\"reason\":\"" + skip + "\"}");
-                                return;
-                            }
-                            // 长按成立：先记录上下文（趁前台还是目标程序），再复制选中文本。
-                            //（BeginCaptureContext 的段落读取在后台与复制并发；Ctrl+C 后目标应用
-                            //  处理 + 剪贴板变更需要几十毫秒，立即读会拿到旧内容，故等 150ms 再上报）
-                            var info = BeginCaptureContext(pt);
-                            // 复制前记下剪贴板：序号用来判断复制是否成功，文本用来取词后恢复（旧版 ClipboardManager）
-                            uint seqBefore = GetClipboardSequenceNumber();
-                            string previous = ReadClipboardText();
-                            SendCtrlC();
-                            // 监听剪贴板变化而不是固定等待：变了就继续，最多等 CopyTimeoutMs
-                            var waited = Stopwatch.StartNew();
-                            while (GetClipboardSequenceNumber() == seqBefore && waited.ElapsedMilliseconds < CopyTimeoutMs)
-                                Thread.Sleep(10);
-                            if (GetClipboardSequenceNumber() == seqBefore)
-                            {
-                                // 没复制到东西（没有选中文字）：不弹框，也不翻译剪贴板里原有的内容
-                                Emit("{\"event\":\"skipped\",\"reason\":\"no-selection\"}");
-                                return;
-                            }
-                            Thread.Sleep(30); // 目标程序可能分几次写入多种格式
-                            // 等段落读取收尾（总预算 ParagraphTimeoutMs，含复制等待；超时放弃段落）
-                            var paragraph = info.Done.WaitOne(Math.Max(0, ParagraphTimeoutMs - (int)waited.ElapsedMilliseconds))
-                                ? info.Paragraph : "";
-                            Emit("{\"event\":\"captured\""
-                                + (previous != null ? ",\"previous\":\"" + JsonEscape(previous) + "\"" : "")
-                                + ",\"title\":\""
-                                + JsonEscape(info.Title) + "\",\"paragraph\":\"" + JsonEscape(paragraph)
-                                + "\",\"x\":" + info.X + ",\"y\":" + info.Y + "}");
+                            // 线程池回调里的异常同样会让进程退出
+                            try { OnLongPress(id, pt); }
+                            catch (Exception e) { EmitError("capture", e); }
                         }, null, Math.Max(100, _delayMs), Timeout.Infinite);
                     }
                     // 吞掉按键本身：防止把中键传给浏览器变成“自动滚动”等
-                    return new IntPtr(1);
+                    handled = new IntPtr(1);
+                    return true;
                 }
                 if (IsOurButton(msg, lParam, 1))
                 {
@@ -490,11 +548,17 @@ namespace QuickTranslator.Helper
                         swallow = _longPressHandled;
                         _longPressHandled = false;
                     }
-                    timer.Dispose();
-                    if (swallow) return new IntPtr(1);
+                    // 没见过对应的按下也会走到这（helper 启动时键正按着、系统因钩子超时漏发了按下）：
+                    // 以前这里直接 Dispose 空引用，异常把 helper 进程带崩，中键从此取不到词
+                    if (timer != null) timer.Dispose();
+                    if (swallow)
+                    {
+                        handled = new IntPtr(1);
+                        return true;
+                    }
                 }
             }
-            return CallNextHookEx(_hookId, nCode, wParam, lParam);
+            return false;
         }
 
         // ---------- stdout 行协议 ----------
@@ -530,6 +594,12 @@ namespace QuickTranslator.Helper
             catch { /* stdout 关闭：宿主已退出，退出循环会兜底 */ }
         }
 
+        private static void EmitError(string where, Exception e)
+        {
+            Emit("{\"event\":\"error\",\"message\":\"" + JsonEscape(where + ": " + e.GetType().Name + " " + e.Message)
+                + "\",\"stack\":\"" + JsonEscape(e.StackTrace ?? "") + "\"}");
+        }
+
         // ---------- stdin 监听：EOF/quit 行 → 退出 ----------
         private static void WatchStdin()
         {
@@ -558,6 +628,12 @@ namespace QuickTranslator.Helper
                 return 0; // 已有实例在跑：静默退出，新配置由旧实例自己重启时接管
             }
             GC.KeepAlive(mutex);
+            // 万一还有没兜住的异常：退出前把原因写到 stdout（主程序记日志并重启 helper）
+            AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+            {
+                var ex = e.ExceptionObject as Exception;
+                if (ex != null) EmitError("unhandled", ex);
+            };
 
             // 解析参数：--button middle --delay 250
             for (int i = 0; i + 1 < args.Length; i += 2)
