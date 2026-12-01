@@ -2,7 +2,7 @@
 // AI 源流式输出：第一行是单词原形时拆出来（lemma），显示内容去掉这一行（旧版 LemmaParser）。
 // 主窗口和划词弹框各自 createLookup() 一个实例。
 import { signal } from "nsh";
-import { activeProviders, type ProviderId, type ProviderResult } from "./providers";
+import { activeProviders, mergeExtras, type ProviderExtras, type ProviderId, type ProviderResult } from "./providers";
 import type { CaptureContext } from "./context";
 import { isSingleWord, splitLemma } from "./lemma";
 
@@ -108,7 +108,22 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
             fail(e);
           });
       } else {
-        p.run(trimmed).then(done).catch(fail);
+        // 翻译一到就显示（「谁快显示谁」只比翻译本身）；音标、例句晚到时再补进同一个结果
+        let value: ProviderResult | null = null;
+        let extra: ProviderExtras | null = null;
+        p.run(trimmed)
+          .then((v) => {
+            value = v;
+            done(mergeExtras(v, extra));
+          })
+          .catch(fail);
+        p.extras?.(trimmed)
+          .then((x) => {
+            extra = x;
+            const v = value;
+            if (v) patch(gen, p.id, (r) => (r.status === "ok" ? { ...r, value: mergeExtras(v, x) } : r));
+          })
+          .catch(() => {});
       }
     }
     return aiDone;

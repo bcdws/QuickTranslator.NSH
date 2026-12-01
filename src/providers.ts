@@ -31,6 +31,23 @@ export interface Provider {
     context?: CaptureContext | null,
     signal?: AbortSignal
   ): Promise<ProviderResult>;
+  /**
+   * 附加信息（音标、例句）：与 run 并行，不拖慢翻译结果；晚到时由 lookup 补进已显示的结果。
+   * 失败应返回空对象而不是抛错。
+   */
+  extras?(text: string): Promise<ProviderExtras>;
+}
+
+export type ProviderExtras = Pick<ProviderResult, "phonetic" | "examples">;
+
+/** 把附加信息并进翻译结果：源自己给的音标优先（有道官方接口），例句取附加信息里的 */
+export function mergeExtras(value: ProviderResult, extra: ProviderExtras | null): ProviderResult {
+  if (!extra) return value;
+  return {
+    ...value,
+    phonetic: value.phonetic || extra.phonetic,
+    examples: extra.examples?.length ? extra.examples : value.examples,
+  };
 }
 
 // 1) 有道：
@@ -103,7 +120,7 @@ export interface YoudaoDictJson {
 const plain = (s?: string) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
 
 /** 有道词典 jsonapi 的响应 → 音标（美式优先，没有时用英式）+ 双语例句（最多 MAX_EXAMPLES 条） */
-export function parseYoudaoDict(data: YoudaoDictJson): Pick<ProviderResult, "phonetic" | "examples"> {
+export function parseYoudaoDict(data: YoudaoDictJson): ProviderExtras {
   const w = data.ec?.word?.[0];
   const phonetic = w?.usphone || w?.ukphone || data.simple?.word?.[0]?.usphone || undefined;
   const examples = (data.blng_sents_part?.["sentence-pair"] ?? [])
@@ -114,7 +131,7 @@ export function parseYoudaoDict(data: YoudaoDictJson): Pick<ProviderResult, "pho
 }
 
 /** 有道词典网页接口（免 key）：音标与双语例句；失败返回空，不影响翻译 */
-async function freeYoudaoDict(word: string): Promise<Pick<ProviderResult, "phonetic" | "examples">> {
+async function freeYoudaoDict(word: string): Promise<ProviderExtras> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 6000);
   try {
@@ -172,12 +189,12 @@ const youdao: Provider = {
   id: "youdao",
   label: "有道",
   async run(text) {
+    return (await officialYoudao(text)) ?? freeYoudao(text);
+  },
+  // 英文单词：有道词典的音标与例句和翻译并行，翻译先显示，这些晚到再补上；取不到不影响翻译
+  async extras(text) {
     const q = text.trim();
-    // 英文单词：有道词典的音标与例句和翻译并行，查得到就带上，取不到不影响翻译
-    const dict = isSingleWord(q) && targetLanguage(q) === "zh" ? freeYoudaoDict(q) : Promise.resolve({});
-    const result = (await officialYoudao(text)) ?? (await freeYoudao(text));
-    const extra: Pick<ProviderResult, "phonetic" | "examples"> = await dict;
-    return { ...result, phonetic: result.phonetic || extra.phonetic, examples: extra.examples };
+    return isSingleWord(q) && targetLanguage(q) === "zh" ? freeYoudaoDict(q) : {};
   },
 };
 

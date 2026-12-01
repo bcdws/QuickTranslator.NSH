@@ -1,6 +1,18 @@
 // 翻译源的纯函数：百度签名（MD5）、有道 v3 签名截断与中英方向判断。
 import { expect, test } from "nsh/test";
-import { baiduSign, countChinese, countEnglish, parseYoudaoDict, targetLanguage, youdaoTruncate } from "./providers";
+import { baiduSign, countChinese, countEnglish, mergeExtras, parseYoudaoDict, targetLanguage, youdaoTruncate } from "./providers";
+
+test("附加信息并进翻译结果：源自带音标优先，例句取附加信息；还没到时原样", () => {
+  const value = { lines: [{ text: "货币" }] };
+  expect(mergeExtras(value, null)).toBe(value);
+  const ex = [{ en: "A currency.", zh: "一种货币。" }];
+  expect(mergeExtras(value, { phonetic: "ˈkɜːrənsi", examples: ex })).toEqual({
+    lines: [{ text: "货币" }],
+    phonetic: "ˈkɜːrənsi",
+    examples: ex,
+  });
+  expect(mergeExtras({ ...value, phonetic: "官方" }, { phonetic: "词典", examples: [] }).phonetic).toBe("官方");
+});
 
 test("有道词典：美式音标优先，双语例句去标签、跳过不完整的、最多 2 条", () => {
   const r = parseYoudaoDict({
