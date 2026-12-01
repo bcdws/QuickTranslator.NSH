@@ -381,7 +381,7 @@ namespace QuickTranslator.Helper
         // ---------- 系统级单实例互斥 ----------
         // 设置保存会重启 helper：旧进程退出的钩子拆卸与文件锁释放有延迟，新进程可能先起钩子。
         // 双 helper = 双低级鼠标钩子 = 多键位触发（用户反馈 bug 1 的根因之一）。
-        // 互斥体让后起者立即退出，从根上保证任意时刻至多一个钩子。
+        // 互斥体让后起者等前一个退出后再装钩子，从根上保证任意时刻至多一个钩子。
         private const string MutexName = @"Local\QuickTranslator.Helper.SingleInstance";
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -389,6 +389,11 @@ namespace QuickTranslator.Helper
 
         // ---------- 长按状态机（对齐旧版 Bootstrapper.cs:280-380） ----------
         private static IntPtr _hookId = IntPtr.Zero;
+        // 钩子委托必须一直被引用：直接传方法组时编译器生成的临时委托会被 GC 回收，
+        // 之后系统再调钩子就落到已回收的委托上，进程以没有调用栈的 NullReferenceException 崩溃
+        private static readonly LowLevelMouseProc HookProc = MouseProc;
+        // 单实例互斥体：进程退出前一直持有
+        private static Mutex _mutex;
         private static readonly object PressLock = new object();
         private static int _pressId;             // 每次按下递增
         private static bool _isButtonPressed;
@@ -620,14 +625,25 @@ namespace QuickTranslator.Helper
 
         private static int Main(string[] args)
         {
-            // 单实例互斥：后起者立即退出（避免双钩子；见 MutexName 注释）
-            bool isNew;
-            var mutex = new Mutex(true, MutexName, out isNew);
-            if (!isNew)
+            // 先听 stdin：等互斥体期间主程序也能让本进程退出
+            WatchStdin();
+
+            // 单实例互斥：后起者等前一个退出后再装钩子（避免双钩子；见 MutexName 注释）。
+            // 以前后起者立即退出：设置变化重启时旧进程还没退干净，新进程就没了，取词随之失效；
+            // 开发热重载时也会反复「意外退出 → 重启」。
+            _mutex = new Mutex(false, MutexName);
+            try
             {
-                return 0; // 已有实例在跑：静默退出，新配置由旧实例自己重启时接管
+                if (!_mutex.WaitOne(0))
+                {
+                    Emit("{\"event\":\"waiting\"}");
+                    _mutex.WaitOne();
+                }
             }
-            GC.KeepAlive(mutex);
+            catch (AbandonedMutexException)
+            {
+                // 前一个进程被强杀、没来得及释放：互斥体照样归我们
+            }
             // 万一还有没兜住的异常：退出前把原因写到 stdout（主程序记日志并重启 helper）
             AppDomain.CurrentDomain.UnhandledException += (s, e) =>
             {
@@ -667,12 +683,10 @@ namespace QuickTranslator.Helper
             // 直接写字节流（Utf8NoBom），不依赖 Console.OutputEncoding；winexe 下无控制台句柄时
             // 设置 OutputEncoding 会抛 IOException，故不做任何控制台编码设置。
 
-            WatchStdin();
-
             using (var cur = Process.GetCurrentProcess())
             using (var mod = cur.MainModule)
             {
-                _hookId = SetWindowsHookEx(WH_MOUSE_LL, MouseProc, GetModuleHandle(mod.ModuleName), 0);
+                _hookId = SetWindowsHookEx(WH_MOUSE_LL, HookProc, GetModuleHandle(mod.ModuleName), 0);
             }
             if (_hookId == IntPtr.Zero)
             {
