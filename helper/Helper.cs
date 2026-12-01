@@ -34,9 +34,6 @@ namespace QuickTranslator.Helper
         // ---------- 参数 ----------
         private static int _button;            // 0=左 1=右 2=中 3=侧1 4=侧2（对应旧版 Dtos.MouseButton）
         private static int _delayMs = 250;     // 长按判定毫秒
-        // 不取词的程序（进程名小写、不含 .exe；--exclude a,b，各项 URL 编码）
-        private static readonly System.Collections.Generic.HashSet<string> _excluded =
-            new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // 记录上下文（--context 0 关闭：不读程序 / 标题 / 段落，对应旧版 EnableContextCapture）
         private static bool _captureContext = true;
         // 按住期间光标移动超过这个距离（拖动、游戏瞄准、鼠标手势）不取词
@@ -149,16 +146,6 @@ namespace QuickTranslator.Helper
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
-        private static string GetProcessName(IntPtr hwnd)
-        {
-            uint pid;
-            GetWindowThreadProcessId(hwnd, out pid);
-            try
-            {
-                using (var process = Process.GetProcessById((int)pid)) return process.ProcessName;
-            }
-            catch (Exception) { return string.Empty; }
-        }
 
         // ---------- 剪贴板（复制是否成功、取词前的文本） ----------
         private const int CopyTimeoutMs = 500;
@@ -215,13 +202,7 @@ namespace QuickTranslator.Helper
             return null;
         }
 
-        // ---------- 不取词判断（对应旧版 Bootstrapper 的排除程序与全屏判断） ----------
-        [DllImport("user32.dll")]
-        private static extern IntPtr WindowFromPoint(POINT point);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
-
+        // ---------- 不取词判断（对应旧版 Bootstrapper 的全屏判断） ----------
         [DllImport("user32.dll")]
         private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
 
@@ -249,23 +230,7 @@ namespace QuickTranslator.Helper
             public uint dwFlags;
         }
 
-        private const uint GA_ROOT = 2;
         private const uint MONITOR_DEFAULTTONEAREST = 2;
-
-        /// <summary>光标下窗口所属的程序在「不取词的程序」中</summary>
-        private static bool IsExcludedAt(POINT pt)
-        {
-            if (_excluded.Count == 0) return false;
-            try
-            {
-                var hwnd = WindowFromPoint(pt);
-                if (hwnd == IntPtr.Zero) return false;
-                var root = GetAncestor(hwnd, GA_ROOT);
-                var name = GetProcessName(root != IntPtr.Zero ? root : hwnd);
-                return name.Length > 0 && _excluded.Contains(name);
-            }
-            catch (Exception) { return false; }
-        }
 
         /// <summary>前台窗口铺满整个显示器（全屏游戏、视频）；桌面本身不算</summary>
         private static bool IsForegroundFullScreen()
@@ -464,8 +429,8 @@ namespace QuickTranslator.Helper
                 if (id != _pressId || !_isButtonPressed || _longPressHandled) return;
                 _longPressHandled = true;
             }
-            // 不取词：按住时移动过、光标下是排除的程序、前台是全屏程序（游戏等）
-            string skip = _moved ? "moved" : IsExcludedAt(pt) ? "excluded" : IsForegroundFullScreen() ? "fullscreen" : null;
+            // 不取词：按住时移动过、按住期间切到了全屏程序
+            string skip = _moved ? "moved" : IsForegroundFullScreen() ? "fullscreen" : null;
             if (skip != null)
             {
                 lock (PressLock) _longPressHandled = false;
@@ -519,6 +484,9 @@ namespace QuickTranslator.Helper
                 }
                 if (IsOurButton(msg, lParam, 0))
                 {
+                    // 前台是全屏程序（游戏、全屏视频）：完全不管，按键原样交给程序。
+                    // 以前到长按判定时才跳过，按下这一下已经被吞了，游戏里中键 / 侧键会失灵
+                    if (IsForegroundFullScreen()) return false;
                     // 按下：开始长按计时
                     lock (PressLock)
                     {
@@ -753,15 +721,6 @@ namespace QuickTranslator.Helper
                 {
                     int d;
                     if (int.TryParse(args[i + 1], out d)) _delayMs = Math.Max(100, Math.Min(2000, d));
-                }
-                else if (args[i] == "--exclude")
-                {
-                    foreach (var part in (args[i + 1] ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
-                    {
-                        var name = Uri.UnescapeDataString(part).Trim();
-                        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 4);
-                        if (name.Length > 0) _excluded.Add(name);
-                    }
                 }
                 else if (args[i] == "--context")
                 {
