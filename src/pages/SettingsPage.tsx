@@ -675,6 +675,25 @@ function AboutSection() {
             <Button size="sm" icon="folderOpen" label="打开" disabled={!dataDir()} onPress={() => openFolder(dataDir())} />
           </View>
         </Row>
+        <SwitchRow
+          testID="debug-log"
+          label="记录调试日志"
+          checked={settings().debugLog}
+          onChange={(v) => updateSettings((s) => ({ ...s, debugLog: v }))}
+          description="记录取词、弹框、查询和 AI 请求的过程，遇到问题时打开，复现一次后把日志发给开发者。不记录密钥，查询的文字只记长度；保留 7 天。"
+        />
+        <If when={settings().debugLog}>
+          <Row label="日志文件" description="每天一个文件：logs/debug-日期.log">
+            <Button
+              testID="open-log-folder"
+              size="sm"
+              icon="folderOpen"
+              label="打开日志文件夹"
+              disabled={!dataDir()}
+              onPress={() => openFolder(`${dataDir()}/logs`)}
+            />
+          </Row>
+        </If>
       </Group>
       <Text class="text-xs text-muted-foreground">
         Quick Translator：选中文字长按鼠标键即可查词翻译。设置与数据保存在本机的应用数据目录中。

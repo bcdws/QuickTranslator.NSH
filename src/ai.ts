@@ -5,6 +5,10 @@
 // - 每次调用记入用量统计（store/usage）。
 import { settings } from "./settings";
 import { estimateTokens, recordUsage, type AiPurpose } from "./store/usage";
+import { log } from "./log";
+
+/** 请求编号：日志里把同一次请求的几条记录串起来 */
+let requestCounter = 0;
 
 export interface ChatOptions {
   system: string;
@@ -46,6 +50,16 @@ export async function chat(opts: ChatOptions): Promise<string> {
   const url = endpoint.trim().replace(/\/+$/, "") + "/chat/completions";
   const extra = parseExtraParams(extraParams) ?? {};
   const userSetsStreamOptions = "stream_options" in extra;
+  const rid = ++requestCounter;
+  const started = Date.now();
+  const ms = () => Date.now() - started;
+  let host = "";
+  try {
+    host = new URL(url).host;
+  } catch {
+    /* 地址不合法：fetch 会报错 */
+  }
+  log("ai", "start", { rid, purpose: opts.purpose, host, model, user: opts.user.length, system: opts.system.length });
 
   const buildBody = (withUsage: boolean) =>
     JSON.stringify({
@@ -76,8 +90,12 @@ export async function chat(opts: ChatOptions): Promise<string> {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = null;
   };
-  if (opts.signal?.aborted) ctrl.abort();
-  else opts.signal?.addEventListener("abort", () => ctrl.abort());
+  const callerAbort = () => {
+    log("ai", "caller-abort", { rid, ms: ms() });
+    ctrl.abort();
+  };
+  if (opts.signal?.aborted) callerAbort();
+  else opts.signal?.addEventListener("abort", callerAbort);
 
   const send = (withUsage: boolean) =>
     fetch(url, {
@@ -90,6 +108,8 @@ export async function chat(opts: ChatOptions): Promise<string> {
   try {
     return await stream();
   } catch (e) {
+    const error = timedOut ? "ai-timeout" : String((e as Error)?.message ?? e);
+    log("ai", "fail", { rid, ms: ms(), error, timedOut: timedOut || undefined });
     if (timedOut) throw new Error("ai-timeout");
     throw e;
   } finally {
@@ -105,6 +125,7 @@ export async function chat(opts: ChatOptions): Promise<string> {
       if (/stream_options/i.test(detail)) {
         usageOptionRejected = url;
         withUsage = false;
+        log("ai", "retry-without-usage", { rid, ms: ms() });
         res = await send(false);
       } else {
         throw new Error(`HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
@@ -115,6 +136,8 @@ export async function chat(opts: ChatOptions): Promise<string> {
       throw new Error(`HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
     }
     if (!res.body) throw new Error("no-body");
+    log("ai", "headers", { rid, ms: ms(), status: res.status });
+    let sawThinking = false;
 
     const reader = res.body.getReader();
     // 中止（超时或弹框关闭）时直接取消读取：不指望 fetch 的 signal 一定能打断进行中的 read()
@@ -143,9 +166,12 @@ export async function chat(opts: ChatOptions): Promise<string> {
         if (choice?.usage) usage = choice.usage;
         const delta = choice?.delta?.content;
         if (typeof delta === "string" && delta) {
+          if (!full) log("ai", "first-content", { rid, ms: ms() });
           full += delta;
           opts.onDelta?.(delta);
         } else if (!full && (choice?.delta?.reasoning_content || choice?.delta?.reasoning)) {
+          if (!sawThinking) log("ai", "first-thinking", { rid, ms: ms() });
+          sawThinking = true;
           opts.onThinking?.();
         }
       } catch {
@@ -180,6 +206,13 @@ export async function chat(opts: ChatOptions): Promise<string> {
     // 读取被取消时 read() 正常结束：按中止处理，不能当成「回复完了」
     if (ctrl.signal.aborted) throw new Error("aborted");
     if (streamError) throw new Error(streamError);
+    log("ai", "done", {
+      rid,
+      ms: ms(),
+      chars: full.length,
+      promptTokens: usage?.prompt_tokens,
+      completionTokens: usage?.completion_tokens,
+    });
     return full;
   }
 }

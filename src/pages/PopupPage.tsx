@@ -17,6 +17,7 @@ import type { CaptureContext } from "../context";
 import { settings, type PopupWidth } from "../settings";
 import { isWordOrPhrase, termTypeOf } from "../lemma";
 import { placePopup } from "../popupPlacement";
+import { log, stackHere, textInfo } from "../log";
 
 export const POPUP_ID = "quick-lookup";
 
@@ -46,9 +47,16 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
   const sentence = () => termTypeOf(session.query()) === "sentence";
   /** 长文本 / 段落（不是单词或 5 词以内的短语）：不显示原文，只显示译文 */
   const longText = () => !isWordOrPhrase(session.query());
+  const mountedAt = Date.now();
+  // 用传进来的文字判断（session.query() 要等 run 之后才有）
+  const mode = termTypeOf(props.text) === "word" ? "word" : isWordOrPhrase(props.text) ? "phrase" : "long";
+  log("popup", "mount", { text: textInfo(props.text), mode });
   session.run(props.text, props.context);
   // 弹框关闭（失焦/Esc）后中止进行中的查询：迟到的流式增量不再写回已释放的窗口节点
-  effect(() => () => session.cancel());
+  effect(() => () => {
+    log("popup", "dispose", { aliveMs: Date.now() - mountedAt, stack: stackHere() });
+    session.cancel();
+  });
 
   const enter = createMotion({ enter: motion.riseIn() });
   const pinned = signal(false);
@@ -125,6 +133,10 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
     if (resized) fitted.set(false);
     else win.set({ sizeToContent: true });
   };
+
+  // 焦点与关闭：「点击外面关闭」靠失焦，查询被提前取消也多半和这里有关
+  win.on("focusChange", ({ focused }) => log("popup", "focus", { focused, aliveMs: Date.now() - mountedAt }));
+  win.on("close", () => log("popup", "close", { aliveMs: Date.now() - mountedAt, pinned: pinned() }));
 
   win.on("boundsChange", ({ bounds }) => {
     const sizeChanged = !lastSize || !sameSize(lastSize, bounds.size);
