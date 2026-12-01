@@ -32,6 +32,17 @@ test("标音行：sound|… 单独取出，不当作词性 / 义项", () => {
   expect(r.entries).toEqual([]);
 });
 
+test("模型把标音写成「单词|标音」也认：义项之前、标签不是词性、后面全是汉字", () => {
+  const r = parseAiSenses("response|瑞斯旁斯\nctx|这里指接口返回的结构\nn|回答；反应");
+  expect(r.sound).toBe("瑞斯旁斯");
+  expect(r.notes).toEqual(["本句：这里指接口返回的结构"]);
+  expect(r.groups).toEqual([{ pos: "n", senses: ["回答", "反应"] }]);
+  // 词性标签、义项之后的行、非汉字的值都不当标音
+  expect(parseAiSenses("n|苹果").sound).toBe("");
+  expect(parseAiSenses("n|苹果\nfoo|富").sound).toBe("");
+  expect(parseAiSenses("apple|an apple").sound).toBe("");
+});
+
 test("中文词语：py 拼音行，pos|英文|音标|标音 是英文译法（去掉音标两边的斜杠）", () => {
   const r = parseAiSenses("py|huò bì\nn|currency|/ˈkɜːrənsi/|克伦西\nn|money|ˈmʌni|马尼");
   expect(r.pinyin).toBe("huò bì");

@@ -140,6 +140,12 @@ export function parseAiSenses(text: string): AiParsed {
       else sound = tag[2].trim();
       continue;
     }
+    // 模型偶尔把标音行写成「单词|瑞斯旁斯」：义项开始之前、标签不是词性、后面是汉字，就当标音
+    const looseSound = !sound && !groups.length && !entries.length ? line.match(/^([A-Za-z][A-Za-z' -]*?)\s*[|｜]\s*([^|｜]+)$/) : null;
+    if (looseSound && !(looseSound[1].toLowerCase() in POS_ALIASES) && /^[㐀-鿿\s·]+$/.test(looseSound[2].trim())) {
+      sound = looseSound[2].trim();
+      continue;
+    }
     const pipe = line.match(/^([A-Za-z]{1,6})\s*[|｜]\s*(.+)$/);
     // 中文词语的英文译法：pos|英文|音标|标音（释义行只有一个「|」，不会走到这）
     const fields = pipe ? pipe[2].split(/[|｜]/).map((s) => s.trim()) : [];
