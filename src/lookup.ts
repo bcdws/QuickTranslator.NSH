@@ -6,6 +6,7 @@ import { activeProviders, mergeExtras, type ProviderExtras, type ProviderId, typ
 import type { CaptureContext } from "./context";
 import { isSingleWord, splitLemma } from "./lemma";
 import { maskLinks } from "./links";
+import type { SenseGroup } from "./senses";
 import { log, stackHere, textInfo } from "./log";
 
 /** 查询实例编号：日志里区分弹框和主窗口、新旧弹框 */
@@ -164,7 +165,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
           .then((x) => {
             extra = x;
             if (gen === generation)
-              log("lookup", "extras", { lk, gen, provider: p.id, ms: Date.now() - started, phonetic: !!x.phonetic, phoneticOf: x.phoneticOf ? "lemma" : undefined, examples: x.examples?.length ?? 0 });
+              log("lookup", "extras", { lk, gen, provider: p.id, ms: Date.now() - started, phonetic: !!x.phonetic, phoneticOf: x.phoneticOf ? "lemma" : undefined, examples: x.examples?.length ?? 0, senseGroups: x.senses?.length ?? 0 });
             const v = value;
             if (v) patch(gen, p.id, (r) => (r.status === "ok" ? { ...r, value: restoreLines(mergeExtras(v, x)) } : r));
           })
@@ -211,6 +212,11 @@ export function bestExplain(slots: Slot[]): string {
 /** 例句：取第一个给出例句的源（有道词典），不管它是不是弹框正在显示的那个源 */
 export function bestExamples(slots: Slot[]): { en: string; zh: string }[] {
   return slots.find((s) => s.status === "ok" && s.value?.examples?.length)?.value?.examples ?? [];
+}
+
+/** 词典按词性给出的义项（有道词典），不管它是不是弹框正在显示的那个源 */
+export function bestDictSenses(slots: Slot[]): SenseGroup[] {
+  return slots.find((s) => s.status === "ok" && s.value?.senses?.length)?.value?.senses ?? [];
 }
 
 /** 音标：取第一个给出音标的源（有道词典） */

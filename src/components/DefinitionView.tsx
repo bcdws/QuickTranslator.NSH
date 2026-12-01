@@ -7,9 +7,9 @@
 import { effect, signal, Text, View, type JSX } from "nsh";
 import { Icon, WordWrapText } from "../ui";
 import { READING_SERIF } from "../ui/fonts";
-import { bestExamples, type Slot } from "../lookup";
+import { bestDictSenses, bestExamples, type Slot } from "../lookup";
 import { errorText, type TextScale } from "./ResultCard";
-import { parseAiSenses, posKey } from "../senses";
+import { mergeSenses, parseAiSenses, posKey } from "../senses";
 
 const FONT: Record<TextScale, number> = { sm: 13, md: 14, lg: 16, xl: 18 };
 const lineOf = (px: number) => Math.round(px * 1.7);
@@ -91,7 +91,13 @@ export function PrimarySections(props: {
   const ai = () => usable(props.ai);
   const aiText = () => aiTextOf(ai());
   const aiParsed = () => parseAiSenses(aiText());
-  const groups = () => aiParsed().groups;
+  /** 词典（有道）按词性给的义项：和音标、例句一起很快就到，先显示 */
+  const dictGroups = () => bestDictSenses(props.slots);
+  /** 词典义项在前，模型的义项按词性并进同一组（同词性、去重近义；每组词典 4 + 模型 3，最多 7） */
+  const groups = () =>
+    dictGroups().length
+      ? mergeSenses(dictGroups(), aiParsed().groups, { maxPerGroup: 7, maxExtraPerGroup: 3 })
+      : aiParsed().groups;
   const entries = () => aiParsed().entries;
   /**
    * 普通源（有道 / 百度）的机翻：AI 已按词性给出义项时不再单独显示（单独一行「货币」很突兀）；
@@ -204,7 +210,14 @@ export function PrimarySections(props: {
             </If>
 
             {/* 机翻先到了，模型的义项、谐音还在路上：说一声，免得以为查完了就关掉 */}
-            <If when={!!machineText() && ai()?.status === "loading"}>
+            <If
+              when={
+                ai()?.status === "loading" &&
+                (!!machineText() || dictGroups().length > 0) &&
+                !aiParsed().groups.length &&
+                !entries().length
+              }
+            >
               <Text testID="more-pending" class="text-ink-muted" style={{ fontSize: 12, lineHeight: 18 }}>
                 {`更多释义 · ${waitingText()}`}
               </Text>
