@@ -1,6 +1,6 @@
 // 翻译结果（弹框与主窗口共用）：所有已启用的源合成一块结果面板，源与源之间用细分隔线，而不是每源一张大卡；
 // 查不到的源（比如网络不通）不占卡片，收成面板下方一行小字，避免「启用的源一多就满屏卡片」。
-// 按固定顺序显示；顺序不再影响查询与弹框（弹框只取最快的一个普通源），所以不支持拖动排序。
+// 按固定顺序显示；顺序不影响查询（普通源只随机选一个，弹框只显示它），所以不支持拖动排序。
 import { computed, Text, View } from "nsh";
 import { Icon, Surface } from "../ui";
 import { ResultCard, errorText, isSlotHidden, type TextScale } from "./ResultCard";

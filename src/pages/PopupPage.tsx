@@ -255,6 +255,7 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
               primary={session.lookup.primary()}
               ai={aiSlot()}
               slots={session.lookup.slots()}
+              dictionary={session.lookup.dictionary()}
               scale={settings().popupFontSize}
             />
           </View>

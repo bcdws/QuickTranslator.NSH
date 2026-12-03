@@ -57,18 +57,25 @@ export function isWordOrPhrase(text: string): boolean {
 
 // ---------- 长文本 ----------
 
-/** 词数：英文按空白分词，中文按字计（中文不加空格也能判断长短） */
+/**
+ * 词数：英文按空白分词；中文按字算（不加空格也能判断长短），
+ * 但两个字算一个词（中文平均词长约 2 字），否则 20 个字的中文短句就被当成 20 个词了。
+ */
 export function wordCount(text: string): number {
   const t = (text ?? "").trim();
   if (!t) return 0;
   const cjk = (t.match(/[\u3400-\u9fff\uf900-\ufaff]/g) ?? []).length;
   const rest = t.replace(/[\u3400-\u9fff\uf900-\ufaff]/g, " ");
   const words = rest.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
-  return cjk + words;
+  return Math.ceil(cjk / 2) + words;
 }
 
-/** 超过 10 个词（中文按字计）按长文本 / 长句处理：只调用 AI 翻译 */
-export const LONG_TEXT_WORDS = 10;
+/**
+ * 超过 20 个词按长文本 / 长句处理：只调用 AI 翻译。
+ * 20 个词以内的句子、短语都交给普通源（实测有道接口在约 20 句以内不会静默截断，
+ * 20 个词远没到这个量），再长才交给 AI。
+ */
+export const LONG_TEXT_WORDS = 20;
 export function isLongText(text: string): boolean {
   return wordCount(text) > LONG_TEXT_WORDS;
 }

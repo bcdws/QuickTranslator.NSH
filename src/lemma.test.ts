@@ -23,13 +23,18 @@ test("单词 / 句子分类与能否生成例句", () => {
   expect(normalizeWord("iPhone")).toBe("iPhone");
 });
 
-test("词数：超过 10 个词按长文本处理（中文按字计）", () => {
+test("词数：英文按空白分词，中文两个字算一个词；超过 20 个词算长文本", () => {
   expect(wordCount("take into account the cost")).toBe(5);
   expect(isLongText("take into account the cost")).toBe(false);
-  expect(isLongText("one two three four five six seven eight nine ten")).toBe(false);
-  expect(isLongText("one two three four five six seven eight nine ten eleven")).toBe(true);
-  expect(isLongText("你好世界")).toBe(false);
-  expect(isLongText("今天天气很好我们出去玩吧")).toBe(true);
+  // 20 个词以内都给普通源
+  const twenty = Array.from({ length: 20 }, (_, i) => `w${i + 1}`).join(" ");
+  expect(isLongText(twenty)).toBe(false);
+  expect(isLongText(`${twenty} w21`)).toBe(true);
+  // 中文按字折半计：20 个字约 10 个词
+  expect(wordCount("你好世界")).toBe(2);
+  expect(isLongText("今天天气很好我们出去玩吧")).toBe(false);
+  expect(isLongText("如果你明天有空的话我们一起去图书馆看看新到的书顺便把上次借的那本还了")).toBe(false);
+  expect(isLongText("今天天气很好我们出去玩吧要不要带把伞以防下雨呢还有雨衣和帽子都要带上才行然后早点回家吃饭早点休息明天继续上班工作")).toBe(true);
 });
 
 test("掌握程度：新词 / 学习中 / 已掌握（21 天或手动）", () => {

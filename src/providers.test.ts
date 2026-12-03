@@ -1,17 +1,22 @@
 // 翻译源的纯函数：百度签名（MD5）、有道 v3 签名截断与中英方向判断。
 import { expect, test } from "nsh/test";
 import {
+  activeProviders,
   aiPromptFor,
   baiduSign,
   countChinese,
   countEnglish,
+  fitsOrdinarySource,
   mergeExtras,
+  ORDINARY_MAX_BODY_BYTES,
+  ORDINARY_MAX_CHARS,
   parseYoudaoDict,
   parseYoudaoSenses,
   targetLanguage,
   youdaoTruncate,
 } from "./providers";
 import { waitingLabel } from "./components/DefinitionView";
+import { settings } from "./settings";
 
 test("有道词典释义：按词性分组、去掉变形说明、跳过人名音译、每组最多 4 条", () => {
   expect(parseYoudaoSenses(["n. 总结；摘要；概要（summary 的复数）"])).toEqual([
@@ -119,4 +124,57 @@ test("翻译方向：英文→中文，中文→英文，句子看中英占比",
   expect(targetLanguage("你好")).toBe("en");
   expect(targetLanguage("随便看看这个吧 hello")).toBe("en");
   expect(targetLanguage("Translate this sentence for me 谢谢")).toBe("zh");
+});
+
+test("普通源只随机选一个：选中哪个就只用哪个翻译，AI 始终加入", () => {
+  const saved = settings();
+  const pick = (text: string) => activeProviders(text).map((p) => p.id);
+  try {
+    settings.set({ ...saved, providerOrder: ["youdao", "baidu", "ai"], disabledProviders: [], baidu: { appId: "id", secretKey: "key" } });
+    const picks = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const ids = pick("currency");
+      expect(ids.length).toBe(2);
+      expect(ids[1]).toBe("ai");
+      expect(["youdao", "baidu"]).toContain(ids[0]);
+      picks.add(ids[0]);
+    }
+    // 40 次都抽到同一个源的概率约 2^-39：两种源都应该出现过
+    expect(picks.size).toBe(2);
+
+    // 关掉百度：只剩有道，不再随机
+    settings.set({ ...saved, providerOrder: ["youdao", "baidu", "ai"], disabledProviders: ["baidu"] });
+    expect(pick("currency")).toEqual(["youdao", "ai"]);
+
+    // 百度没填密钥：不算可用的普通源，不会抽到它
+    settings.set({ ...saved, providerOrder: ["youdao", "baidu", "ai"], disabledProviders: [], baidu: { appId: "", secretKey: "" } });
+    expect(pick("currency")).toEqual(["youdao", "ai"]);
+
+    // 长文本（超过 20 个词）、超长文本：只调用 AI
+    settings.set({ ...saved, providerOrder: ["youdao", "baidu", "ai"], disabledProviders: [], baidu: { appId: "id", secretKey: "key" } });
+    const twenty = Array.from({ length: 20 }, (_, i) => `w${i + 1}`).join(" ");
+    expect(pick(twenty)).not.toEqual(["ai"]); // 20 个词以内仍走普通源
+    expect(pick(`${twenty} w21`)).toEqual(["ai"]);
+    // 一个词但超长（粘贴进来的长串）：普通源也发不出去，只调用 AI
+    expect(pick("a".repeat(ORDINARY_MAX_CHARS + 1))).toEqual(["ai"]);
+    expect(pick("a".repeat(ORDINARY_MAX_CHARS))).not.toEqual(["ai"]);
+  } finally {
+    settings.set(saved);
+  }
+});
+
+test("普通源一次最多 500 个字符（实测：有道移动版接口的译文字数会被静默截断）", () => {
+  expect(fitsOrdinarySource("a".repeat(500))).toBe(true);
+  expect(fitsOrdinarySource("a".repeat(501))).toBe(false);
+  expect(fitsOrdinarySource(`  ${"a".repeat(500)}  `)).toBe(true);
+  expect(ORDINARY_MAX_CHARS).toBe(500);
+});
+
+test("有道的字节上限：请求体不超过 2 KB（超过就 413）；百度只看字符数", () => {
+  // 500 个汉字编码后约 4.5 KB：字数没超 500，但请求体超了 2 KB，有道装不下
+  expect(fitsOrdinarySource("中".repeat(500), "youdao")).toBe(false);
+  expect(fitsOrdinarySource("中".repeat(500), "baidu")).toBe(true);
+  // 200 个汉字约 1.8 KB：有道也可以
+  expect(fitsOrdinarySource("中".repeat(200), "youdao")).toBe(true);
+  expect(ORDINARY_MAX_BODY_BYTES).toBe(2000);
 });

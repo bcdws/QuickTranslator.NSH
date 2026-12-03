@@ -45,6 +45,8 @@ test("填写百度 APP ID 与密钥后出现百度翻译结果", async () => {
   const app = await launch({
     platform: "windows",
     network: {
+      // 普通源只随机选一个：有道也备上桩，抽到哪个都能出结果
+      "POST *://m.youdao.com/translate": youdaoStub("苹果"),
       "GET *://fanyi-api.baidu.com/api/trans/vip/translate*": {
         status: 200,
         body: JSON.stringify({ from: "en", to: "zh", trans_result: [{ src: "apple", dst: "苹果" }] }),
@@ -58,10 +60,16 @@ test("填写百度 APP ID 与密钥后出现百度翻译结果", async () => {
   await app.type("id:baidu-secret", "12345678");
   await app.type("id:query-input", "apple");
   await app.keyboard.press("Return");
-  await app.waitFor("text:百度翻译");
   await app.waitFor("text:苹果");
+  // 抽到百度时才有百度请求；抽到有道时不应出现百度结果卡
   const req = app.requests().find((r) => r.url.includes("fanyi-api.baidu.com"));
-  expect(req?.url).toContain("from=en&to=zh");
+  if (req) {
+    expect(req.url).toContain("from=en&to=zh");
+    await app.waitFor("text:百度翻译");
+  } else {
+    await app.waitFor("text:有道");
+    expect(app.count("id:result-baidu")).toBe(0);
+  }
 });
 
 test("收藏：星标切换、查询次数累计、常查提示", async () => {
@@ -230,6 +238,77 @@ test("弹框：AI 的「本句」释义显示在最前，义项按词性分组",
   expect(all.indexOf("本句")).toBeLessThan(all.indexOf("水（water"));
 });
 
+test("弹框：谐音与「本句」由模型给，词性义项与例句由有道词典给", async () => {
+  const dictJson = {
+    ec: { word: [{ usphone: "ˈbʌf", trs: [{ tr: [{ l: { i: ["n. 浅黄色，米色；增益"] } }] }] }] },
+    blng_sents_part: { "sentence-pair": [{ sentence: "The buff is gone.", "sentence-translation": "增益效果消失了。" }] },
+  };
+  const app = await launch({
+    platform: "windows",
+    clipboard: "buff",
+    network: {
+      "POST *://m.youdao.com/translate": youdaoStub("浅黄色"),
+      "GET *://dict.youdao.com/jsonapi*": {
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(dictJson),
+      },
+      "POST https://ai.example.com/v1/chat/completions": {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: sse(
+          { choices: [{ delta: { content: "sound|布夫\n" } }] },
+          { choices: [{ delta: { content: "ctx|游戏里指增益效果\n" } }] },
+          { choices: [{ delta: { content: "n|爱好者（词典里没有的义项）" } }] }
+        ),
+      },
+    },
+  });
+  await app.press("id:open-settings");
+  await app.press("id:nav-ai");
+  await app.type("id:endpoint-input", "https://ai.example.com/v1");
+  await app.keyboard.press("alt+q");
+  await app.waitFor("id:popup-query");
+  const joined = () => app.texts().join("").replaceAll(" ", " ");
+  await app.waitUntil(() => joined().includes("游戏里指增益效果"));
+  const all = joined();
+  // 谐音（模型给的标音）在词头下面
+  expect(all).toContain("布夫");
+  // 本句在最前，词性义项来自词典，模型多给的那条也并进来
+  expect(all.indexOf("本句")).toBeLessThan(all.indexOf("浅黄色"));
+  expect(all).toContain("浅黄色，米色；增益");
+  expect(all).toContain("爱好者（词典里没有的义项）");
+  // 例句来自词典
+  await app.waitFor("id:section-examples");
+  expect(joined()).toContain("增益效果消失了。");
+});
+
+test("单词弹框：音标与例句来自有道词典，即使这次随机选中的普通源是百度", async () => {
+  const dictJson = {
+    ec: { word: [{ usphone: "bʌf", trs: [{ tr: [{ l: { i: ["n. 浅黄色，米色；增益"] } }] }] }] },
+    blng_sents_part: { "sentence-pair": [{ sentence: "The buff is gone.", "sentence-translation": "增益效果消失了。" }] },
+  };
+  const app = await launch({
+    platform: "windows",
+    clipboard: "buff",
+    network: {
+      // 有道翻译本身失败，只留下词典接口：词典信息仍要显示（音标、例句、词性义项）
+      "POST *://m.youdao.com/translate": { status: 500, body: "nope" },
+      "GET *://dict.youdao.com/jsonapi*": {
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(dictJson),
+      },
+    },
+  });
+  await app.keyboard.press("alt+q");
+  await app.waitFor("id:popup-query");
+  await app.waitUntil(() => app.texts().includes("bʌf"));
+  expect(app.texts().join("")).toContain("浅黄色，米色；增益");
+  await app.waitFor("id:section-examples");
+  expect(app.texts().join("")).toContain("增益效果消失了。");
+});
+
 test("划词弹框：Alt+Q 翻译剪贴板，原文显示在只读区域", async () => {
   const app = await launch({ platform: "windows", clipboard: "hello" });
   await app.keyboard.press("alt+q");
@@ -254,8 +333,9 @@ test("句子弹框：隐藏输入框，只显示译文", async () => {
   expect(app.value("id:popup-source")).toBe(null);
 });
 
-test("长文本弹框：超过 10 个词只调用 AI，不显示原文", async () => {
-  const long = "The quick brown fox jumps over the lazy dog, and then it runs away.";
+test("长文本弹框：超过 20 个词只调用 AI，不显示原文", async () => {
+  const long =
+    "The quick brown fox jumps over the lazy dog, and then it runs away from the farm because the farmer came out with a stick and shouted at it.";
   const app = await launch({
     platform: "windows",
     clipboard: long,
@@ -280,7 +360,7 @@ test("长文本弹框：超过 10 个词只调用 AI，不显示原文", async (
   expect(app.texts().join("")).not.toContain("不该出现的机翻");
   expect(app.value("id:popup-query")).toBe(null);
   await app.waitFor("id:star-button");
-  // 超过 10 个词：有道不参与查询
+  // 超过 20 个词：有道不参与查询
   expect(app.requests().some((r) => r.url.includes("m.youdao.com"))).toBe(false);
 });
 
@@ -288,6 +368,7 @@ test("翻译源：设置中关闭的源不查询、不显示", async () => {
   const app = await launch({
     platform: "windows",
     network: {
+      "POST *://m.youdao.com/translate": youdaoStub("你好"),
       "GET *://fanyi-api.baidu.com/api/trans/vip/translate*": {
         status: 200,
         body: JSON.stringify({ trans_result: [{ src: "hello", dst: "你好" }] }),
@@ -303,6 +384,7 @@ test("翻译源：设置中关闭的源不查询、不显示", async () => {
   await app.type("id:query-input", "hello");
   await app.press("id:query-button");
   await app.waitFor("text:你好");
+  // 有道被关掉：既不出现在结果里，也不会被请求（音标、例句、词性义项属于有道，同样不取）
   expect(app.count("id:result-youdao")).toBe(0);
   expect(app.requests().some((r) => r.url.includes("youdao"))).toBe(false);
 });
