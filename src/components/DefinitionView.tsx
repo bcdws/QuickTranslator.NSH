@@ -1,13 +1,15 @@
 // 弹框正文：按纸质词典排版。
 // - 小节标题是浅墨色小字 + 一条细线（「译文」「例句」），不画卡片、竖条或底色
-// - 「本句：…」（AI 给出的当前语境含义）放最前
+// - 「本句：…」（模型给出的当前语境含义）与「谐音」（模型给出的标音）放最前，这两项只由模型给
 // - 词性用衬线斜体缩写（n. v. adj.），释义悬挂在词性右边；英文例句用衬线体，中文译文用浅墨色
 // - 正文字号跟随「弹框字号」档位，行距 1.7，读起来松一些
-// 普通源先到先显示，AI 文本流式到达后并进同一块。
+// 普通源（随机选中的那一个）先到先显示，模型文本流式到达后并进同一块；
+// 音标、例句、词性义项来自有道词典，与选中哪个普通源无关。
 import { effect, signal, Text, View, type JSX } from "nsh";
 import { Icon, WordWrapText } from "../ui";
 import { READING_SERIF } from "../ui/fonts";
-import { bestDictSenses, bestExamples, type Slot } from "../lookup";
+import { dictExamples, dictSenses, type Slot } from "../lookup";
+import type { DictInfo } from "../providers";
 import { errorText, type TextScale } from "./ResultCard";
 import { mergeSenses, parseAiSenses, posKey } from "../senses";
 
@@ -82,6 +84,8 @@ export function PrimarySections(props: {
   primary: Slot | null;
   ai: Slot | null;
   slots: Slot[];
+  /** 有道词典的音标、例句、词性义项：与选中哪个普通源无关 */
+  dictionary?: DictInfo | null;
   scale?: TextScale;
 }) {
   const px = () => FONT[props.scale ?? "md"];
@@ -92,7 +96,7 @@ export function PrimarySections(props: {
   const aiText = () => aiTextOf(ai());
   const aiParsed = () => parseAiSenses(aiText());
   /** 词典（有道）按词性给的义项：和音标、例句一起很快就到，先显示 */
-  const dictGroups = () => bestDictSenses(props.slots);
+  const dictGroups = () => dictSenses(props.dictionary ?? null);
   /** 词典义项在前，模型的义项按词性并进同一组（同词性、去重近义；每组词典 4 + 模型 3，最多 7） */
   const groups = () =>
     dictGroups().length
@@ -113,8 +117,8 @@ export function PrimarySections(props: {
   const ticker = setInterval(() => now.set(Date.now()), 1000);
   effect(() => () => clearInterval(ticker));
   const waitingText = () => waitingLabel(props.ai, now());
-  const examples = () => bestExamples(props.slots);
-  /** 句子：模型译文优先，模型没配/失败时退回最先返回的机翻 */
+  const examples = () => dictExamples(props.dictionary ?? null);
+  /** 句子：模型译文优先，模型没配 / 失败时退回机翻（这次随机选中的那个普通源） */
   const machine = () => ordinary().find((s) => s.status === "ok" && !hiddenError(s)) ?? null;
   const sentenceText = () => aiText() || textOf(machine() ?? undefined);
   const busy = () =>

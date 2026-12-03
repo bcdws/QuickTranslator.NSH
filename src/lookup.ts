@@ -1,8 +1,16 @@
-// 查询编排：并发跑所有翻译源，每个源一个 slot（loading/ok/error）。
+// 查询编排：普通源只选一个（随机），加 AI 流式输出；每个源一个 slot（loading/ok/error）。
+// 单词的音标、例句、词典义项总是单独向有道词典要，与选中的普通源无关。
 // AI 源流式输出：第一行是单词原形时拆出来（lemma），显示内容去掉这一行（旧版 LemmaParser）。
 // 主窗口和划词弹框各自 createLookup() 一个实例。
 import { signal } from "nsh";
-import { activeProviders, mergeExtras, type ProviderExtras, type ProviderId, type ProviderResult } from "./providers";
+import {
+  activeProviders,
+  dictionaryExtras,
+  mergeExtras,
+  type DictInfo,
+  type ProviderId,
+  type ProviderResult,
+} from "./providers";
 import type { CaptureContext } from "./context";
 import { isSingleWord, splitLemma } from "./lemma";
 import { maskLinks } from "./links";
@@ -32,9 +40,11 @@ export interface Slot {
 
 export interface Lookup {
   slots: () => Slot[];
-  /** 只保留最快完成的普通源（弹框用）：其余源照常查询但不展示 */
+  /** 普通源（这次随机选中的那个）：弹框只显示它和 AI */
   primary: () => Slot | null;
-  /** AI 回复第一行给出的单词原形（只在查单个英文单词时） */
+  /** 有道词典的音标、例句、义项、原形：和选中哪个普通源无关，查单词时总会有 */
+  dictionary: () => DictInfo | null;
+  /** 单词原形：模型第一行给出的，否则词典给出的（只在查单个英文单词时） */
   lemma: () => string | null;
   /** 开始查询；返回的 Promise 在 AI 源结束（成功、失败或未配置）时完成 */
   run: (text: string, context?: CaptureContext | null) => Promise<void>;
@@ -45,7 +55,8 @@ export interface Lookup {
 export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
   const slots = signal<Slot[]>([]);
   const lemma = signal<string | null>(null);
-  /** 第一个完成的非 AI 源（弹框只显示它，其余丢掉） */
+  const dictionary = signal<DictInfo | null>(null);
+  /** 本次查询的普通源（随机选中的那个）：弹框只显示它 */
   const primaryId = signal<ProviderId | null>(null);
   let generation = 0;
   /** 进行中的 AI 请求：新查询或取消时中止，迟到的增量不再写回已关闭的窗口 */
@@ -73,8 +84,9 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
     const gen = ++generation;
     const wantLemma = isSingleWord(trimmed);
     lemma.set(null);
-    primaryId.set(null);
+    dictionary.set(null);
     const providers = activeProviders(trimmed);
+    primaryId.set(providers.find((p) => p.id !== "ai")?.id ?? null);
     const started = Date.now();
     slots.set(providers.map((p) => ({ id: p.id, status: "loading" as const, startedAt: started })));
     let aiDone: Promise<void> = Promise.resolve();
@@ -86,12 +98,43 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
       lines: v.lines.map((l) => ({ ...l, text: restore(l.text) })),
     });
 
+    // 单词的词典信息（音标、双语例句、按词性的义项、原形）：与普通源、AI 并行；
+    // 晚到时补进已显示的结果（选中的普通源如果是百度，词典信息同样要显示）
+    const dict = wantLemma ? dictionaryExtras(trimmed) : Promise.resolve(null);
+    dict
+      .then((info) => {
+        if (gen !== generation) return;
+        dictionary.set(info);
+        if (info?.lemma) lemma.set(info.lemma);
+        log("lookup", "dict", {
+          lk,
+          gen,
+          ms: Date.now() - started,
+          phonetic: !!info?.phonetic,
+          phoneticOf: info?.phoneticOf ? "lemma" : undefined,
+          examples: info?.examples?.length ?? 0,
+          senseGroups: info?.senses?.length ?? 0,
+          lemma: info?.lemma ? "lemma" : undefined,
+        });
+        // 已经到达的普通源结果：把词典信息并进去（弹框从 slots 里取）
+        slots.update((rs) =>
+          rs.map((r) => (r.status === "ok" && r.id !== "ai" ? { ...r, value: r.value ? mergeExtras(r.value, info) : r.value } : r))
+        );
+      })
+      .catch(() => {});
+
     for (const p of providers) {
       const done = (value: ProviderResult) => {
-        const primary = gen === generation && options?.primaryOnly && p.id !== "ai" && primaryId() === null;
-        if (primary) primaryId.set(p.id);
         if (gen === generation)
-          log("lookup", "ok", { lk, gen, provider: p.id, ms: Date.now() - started, lines: value.lines.length, chars: value.lines.reduce((n, l) => n + l.text.length, 0), primary: primary || undefined });
+          log("lookup", "ok", {
+            lk,
+            gen,
+            provider: p.id,
+            ms: Date.now() - started,
+            lines: value.lines.length,
+            chars: value.lines.reduce((n, l) => n + l.text.length, 0),
+            primary: p.id !== "ai" || undefined,
+          });
         patch(gen, p.id, (r) => ({ ...r, status: "ok", value: restoreLines(value) }));
       };
       const fail = (e: unknown) => {
@@ -119,7 +162,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
           if (!wantLemma) return raw;
           const split = splitLemma(raw, completed);
           if (!split) return ""; // 第一行还没完整：先不显示
-          if (split.lemma && gen === generation) lemma.set(split.lemma);
+          if (split.lemma && gen === generation) lemma.set(split.lemma); // 模型给的原形优先于词典的
           return split.body.replace(/^\s+/, "");
         };
         aiDone = p
@@ -152,24 +195,15 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
             fail(e);
           });
       } else {
-        // 翻译一到就显示（「谁快显示谁」只比翻译本身）；音标、例句晚到时再补进同一个结果
+        // 普通源只有一个（随机选中的那个）：翻译一到就显示；词典信息晚到时再补进同一个结果
         let value: ProviderResult | null = null;
-        let extra: ProviderExtras | null = null;
         p.run(masked)
           .then((v) => {
             value = v;
-            done(mergeExtras(v, extra));
+            const info = dictionary();
+            done(info ? mergeExtras(v, info) : v);
           })
           .catch(fail);
-        p.extras?.(trimmed)
-          .then((x) => {
-            extra = x;
-            if (gen === generation)
-              log("lookup", "extras", { lk, gen, provider: p.id, ms: Date.now() - started, phonetic: !!x.phonetic, phoneticOf: x.phoneticOf ? "lemma" : undefined, examples: x.examples?.length ?? 0, senseGroups: x.senses?.length ?? 0 });
-            const v = value;
-            if (v) patch(gen, p.id, (r) => (r.status === "ok" ? { ...r, value: restoreLines(mergeExtras(v, x)) } : r));
-          })
-          .catch(() => {});
       }
     }
     return aiDone;
@@ -182,6 +216,7 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
       const id = primaryId();
       return id ? (slots().find((s) => s.id === id) ?? null) : null;
     },
+    dictionary: () => dictionary(),
     lemma: () => lemma(),
     run,
     cancel: () => {
@@ -194,8 +229,11 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
   };
 }
 
-/** 收藏时用的释义：优先 AI 的完整回复，其次有道、百度（旧版 DefinitionViewModel 的回退顺序） */
-export function bestExplain(slots: Slot[]): string {
+/**
+ * 收藏时用的释义：优先模型的完整回复，其次有道词典按词性的义项（比一行机翻完整），
+ * 再次机翻（旧版 DefinitionViewModel 的回退顺序）。
+ */
+export function bestExplain(slots: Slot[], dict?: DictInfo | null): string {
   const order: ProviderId[] = ["ai", "youdao", "baidu"];
   for (const id of order) {
     const s = slots.find((x) => x.id === id);
@@ -206,25 +244,28 @@ export function bestExplain(slots: Slot[]): string {
         .join("\n");
     }
   }
+  const senses = dictSenses(dict ?? null);
+  if (senses.length)
+    return senses.map((g) => (g.pos ? `${g.pos} ${g.senses.join("；")}` : g.senses.join("；"))).join("\n");
   return "";
 }
 
-/** 例句：取第一个给出例句的源（有道词典），不管它是不是弹框正在显示的那个源 */
-export function bestExamples(slots: Slot[]): { en: string; zh: string }[] {
-  return slots.find((s) => s.status === "ok" && s.value?.examples?.length)?.value?.examples ?? [];
+/** 例句：有道词典的双语例句（与这次随机选中哪个普通源无关） */
+export function dictExamples(dict: DictInfo | null): { en: string; zh: string }[] {
+  return dict?.examples ?? [];
 }
 
-/** 词典按词性给出的义项（有道词典），不管它是不是弹框正在显示的那个源 */
-export function bestDictSenses(slots: Slot[]): SenseGroup[] {
-  return slots.find((s) => s.status === "ok" && s.value?.senses?.length)?.value?.senses ?? [];
+/** 词典按词性给出的义项（有道词典） */
+export function dictSenses(dict: DictInfo | null): SenseGroup[] {
+  return dict?.senses ?? [];
 }
 
-/** 音标：取第一个给出音标的源（有道词典） */
-export function bestPhonetic(slots: Slot[]): string {
-  return slots.find((s) => s.status === "ok" && s.value?.phonetic)?.value?.phonetic ?? "";
+/** 音标（有道词典） */
+export function dictPhonetic(dict: DictInfo | null): string {
+  return dict?.phonetic ?? "";
 }
 
 /** 音标属于哪个词：变形词借用原形的音标时是原形，否则空串 */
-export function bestPhoneticOf(slots: Slot[]): string {
-  return slots.find((s) => s.status === "ok" && s.value?.phonetic)?.value?.phoneticOf ?? "";
+export function dictPhoneticOf(dict: DictInfo | null): string {
+  return dict?.phonetic ? dict.phoneticOf ?? "" : "";
 }

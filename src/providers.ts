@@ -25,6 +25,19 @@ export interface ProviderResult {
   senses?: SenseGroup[];
 }
 
+/**
+ * 词典信息（音标、双语例句、按词性的义项、原形）：有道词典网页接口给出，
+ * 和这次随机选中哪个普通源翻译无关，单词查询总是单独取一次。
+ */
+export interface DictInfo {
+  phonetic?: string;
+  phoneticOf?: string;
+  examples?: { en: string; zh: string }[];
+  senses?: SenseGroup[];
+  /** 变形词的原形（environments → environment），模型没给原形时收藏、记录用它 */
+  lemma?: string;
+}
+
 export interface Provider {
   id: ProviderId;
   label: string;
@@ -38,11 +51,6 @@ export interface Provider {
     /** 进度：服务已响应在等模型（onConnected）、模型在思考正文还没开始（onThinking） */
     progress?: StreamProgress
   ): Promise<ProviderResult>;
-  /**
-   * 附加信息（音标、例句）：与 run 并行，不拖慢翻译结果；晚到时由 lookup 补进已显示的结果。
-   * 失败应返回空对象而不是抛错。
-   */
-  extras?(text: string): Promise<ProviderExtras>;
 }
 
 /** 流式源的进度回调：界面据此显示「等待中」「思考中」 */
@@ -54,8 +62,8 @@ export interface StreamProgress {
 
 export type ProviderExtras = Pick<ProviderResult, "phonetic" | "phoneticOf" | "examples" | "senses">;
 
-/** 把附加信息并进翻译结果：源自己给的音标优先（有道官方接口），例句取附加信息里的 */
-export function mergeExtras(value: ProviderResult, extra: ProviderExtras | null): ProviderResult {
+/** 把词典信息（音标、例句、词性义项）并进翻译结果：源自带音标时（有道官方接口）用它 */
+export function mergeExtras(value: ProviderResult, extra: ProviderExtras | DictInfo | null): ProviderResult {
   if (!extra) return value;
   const own = !!value.phonetic;
   return {
@@ -195,25 +203,38 @@ async function fetchYoudaoDict(word: string, signal: AbortSignal): Promise<Youda
 }
 
 /**
- * 有道词典网页接口（免 key）：音标与双语例句；失败返回空，不影响翻译。
+ * 单词的词典信息（有道词典网页接口，免 key）：音标、双语例句、按词性的义项、原形。
+ * 与翻译源无关：查单词时总是取一次，即使随机选中的是百度。失败返回空对象，不影响翻译。
  * 变形词（environments、went）有道常常不给音标：用原形的音标，并标明是哪个词的（phoneticOf）。
  */
-async function freeYoudaoDict(word: string): Promise<ProviderExtras> {
+export async function dictionaryExtras(text: string): Promise<DictInfo> {
+  const word = text.trim();
+  // 只有英文单词查这本词典；中文词语的拼音、英文译法由模型给
+  if (!isSingleWord(word) || targetLanguage(word) !== "zh") return {};
+  if (!dictionaryEnabled()) return {};
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 6000);
   try {
     const data = await fetchYoudaoDict(word, abort.signal);
     if (!data) return {};
     const { lemma, ...extras } = parseYoudaoDict(data);
-    if (extras.phonetic || !lemma || lemma.toLowerCase() === word.toLowerCase()) return extras;
+    if (extras.phonetic || !lemma || lemma.toLowerCase() === word.toLowerCase()) return { ...extras, lemma };
     const base = await fetchYoudaoDict(lemma, abort.signal).catch(() => null);
     const phonetic = base ? parseYoudaoDict(base).phonetic : undefined;
-    return phonetic ? { ...extras, phonetic, phoneticOf: lemma } : extras;
+    return { ...extras, lemma, phonetic: phonetic ?? extras.phonetic, phoneticOf: phonetic ? lemma : undefined };
   } catch {
     return {};
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * 词典信息（音标、双语例句、词性义项、原形）来自有道词典网页接口，属于有道这个源：
+ * 关掉有道时不取，免得用户已经关了有道还在请求它的服务器。
+ */
+export function dictionaryEnabled(): boolean {
+  return !settingsSignal().disabledProviders.includes("youdao");
 }
 
 /** 有道免 key 翻译：POST https://m.youdao.com/translate 表单 inputtext/AUTO，
@@ -258,11 +279,6 @@ const youdao: Provider = {
   label: "有道",
   async run(text) {
     return (await officialYoudao(text)) ?? freeYoudao(text);
-  },
-  // 英文单词：有道词典的音标与例句和翻译并行，翻译先显示，这些晚到再补上；取不到不影响翻译
-  async extras(text) {
-    const q = text.trim();
-    return isSingleWord(q) && targetLanguage(q) === "zh" ? freeYoudaoDict(q) : {};
   },
 };
 
@@ -369,8 +385,46 @@ const baidu: Provider = {
 export const providers: Provider[] = [youdao, baidu, ai];
 
 /**
- * 按设置的顺序、去掉关闭的源（每次查询时读取，设置改动对下一次查询生效）。
- * 超过 10 个词按长文本 / 长句处理：只调用 AI；普通词查有道、百度与 AI。
+ * 普通源一次最多能翻的字符数（实测，见下）。
+ * - 有道移动版（免 key）接口：请求体超过 2 KB 直接 413，且一次只能翻约 20 句
+ *   （更多时后面的句子被静默丢掉，不报错）；500 个汉字编码后约 4.5 KB，所以还要看字节数。
+ * - 百度接口按字符数限（5000 字符/次，QPS 限流），实际用不到这么长。
+ * 所以统一按 500 个字符封顶，超过的文本只交给 AI（没有截断风险）。
+ */
+export const ORDINARY_MAX_CHARS = 500;
+/** 有道移动版接口的请求体硬上限（字节）；超过就是 413 */
+export const ORDINARY_MAX_BODY_BYTES = 2000;
+
+/** 有道免 key 接口的请求体大小（字节）：encodeURIComponent 已经把非 ASCII 字符算成 %XX 的 3 个字节 */
+function youdaoBodyBytes(text: string): number {
+  return `inputtext=${encodeURIComponent(text)}&type=AUTO`.length;
+}
+
+/**
+ * 这一段能不能交给这个普通源：字符数不超过 ORDINARY_MAX_CHARS；
+ * 有道还要请求体不超过 2 KB（汉字编码后一个字 9 个字节，500 个汉字会超）。
+ */
+export function fitsOrdinarySource(text: string, id: ProviderId = "youdao"): boolean {
+  const q = text.trim();
+  if ([...q].length > ORDINARY_MAX_CHARS) return false;
+  return id !== "youdao" || youdaoBodyBytes(q) <= ORDINARY_MAX_BODY_BYTES;
+}
+
+/**
+ * 这个普通源现在能不能用：有道免 key 接口总是能用；百度要填了 APP ID 与密钥。
+ * 随机选源只在这些能用的源里选，否则可能抽到一个必然失败的源（比如未配置的百度）。
+ */
+export function ordinaryReady(id: ProviderId): boolean {
+  if (id !== "baidu") return true;
+  const { appId, secretKey } = settingsSignal().baidu;
+  return !!appId && !!secretKey;
+}
+
+/**
+ * 这次查询用哪些源：普通源（有道 / 百度）只随机选一个，选中哪个就只用哪个翻译，
+ * 不再几个源一起查、谁先返回用谁；AI 始终加入（流式，未配置时报 ai-not-configured）。
+ * 超过 20 个词、或选中的源装不下这么长的文本（见 fitsOrdinarySource）时只调用 AI。
+ * 每次查询时读取设置，设置改动对下一次查询生效。
  */
 export function activeProviders(text: string): Provider[] {
   const s = settingsSignal();
@@ -378,7 +432,11 @@ export function activeProviders(text: string): Provider[] {
   const enabled = s.providerOrder
     .map((id) => providers.find((p) => p.id === id))
     .filter((p): p is Provider => !!p && !disabled.has(p.id));
-  return isLongText(text) ? enabled.filter((p) => p.id === "ai") : enabled;
+  const aiProvider = enabled.filter((p) => p.id === "ai");
+  const ordinary = enabled.filter((p) => p.id !== "ai" && ordinaryReady(p.id) && fitsOrdinarySource(text, p.id));
+  if (!ordinary.length || isLongText(text)) return aiProvider;
+  const picked = ordinary[Math.floor(Math.random() * ordinary.length)];
+  return [...ordinary.filter((p) => p.id === picked.id), ...aiProvider];
 }
 
 /** 显示排序用：源在设置顺序中的位置 */

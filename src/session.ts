@@ -2,7 +2,7 @@
 // 旧版对应：DefinitionViewModel（第 N 次查询、已查 N 次收藏？、收藏时等 AI 输出完再保存）。
 import { computed, signal } from "nsh";
 import { speak } from "./audio";
-import { bestExplain, bestPhonetic, bestPhoneticOf, createLookup } from "./lookup";
+import { bestExplain, createLookup, dictPhonetic, dictPhoneticOf } from "./lookup";
 import type { CaptureContext } from "./context";
 import { normalizeWord, termTypeOf, FREQUENT_LOOKUP_COUNT } from "./lemma";
 import { addStar, isStarred, recordLookup, removeStars } from "./store/library";
@@ -47,7 +47,7 @@ export async function starInBackground(text: string, ctx: CaptureContext | null)
   const word = lemma ?? (termTypeOf(text) === "word" ? normalizeWord(text) : text.trim());
   addStar({
     word,
-    explain: bestExplain(lookup.slots()),
+    explain: bestExplain(lookup.slots(), lookup.dictionary()),
     context: ctx?.context ?? "",
     title: ctx?.title ?? "",
   });
@@ -56,7 +56,7 @@ export async function starInBackground(text: string, ctx: CaptureContext | null)
 
 export function createLookupSession(options?: { primaryOnly?: boolean }): LookupSession {
   const lookup = createLookup(options);
-  /** 弹框只用最快完成的普通源；主窗口（默认）用全部 */
+  /** 弹框只取这次随机选中的普通源；主窗口（默认）用全部 */
   const sources = () => {
     if (!options?.primaryOnly) return lookup.slots();
     const p = lookup.primary();
@@ -105,7 +105,7 @@ export function createLookupSession(options?: { primaryOnly?: boolean }): Lookup
     const ctx = context();
     addStar({
       word: word(),
-      explain: bestExplain(lookup.slots()),
+      explain: bestExplain(lookup.slots(), lookup.dictionary()),
       context: ctx?.context ?? "",
       title: ctx?.title ?? "",
     });
@@ -125,14 +125,14 @@ export function createLookupSession(options?: { primaryOnly?: boolean }): Lookup
     starring: () => starring(),
     run,
     cancel: () => lookup.cancel(),
-    phonetic: () => bestPhonetic(lookup.slots()),
-    phoneticOf: () => bestPhoneticOf(lookup.slots()),
+    phonetic: () => dictPhonetic(lookup.dictionary()),
+    phoneticOf: () => dictPhoneticOf(lookup.dictionary()),
     pronounce: () => speak(query() || word()),
     toggleStar,
     copyText: () => {
-      const phonetic = bestPhonetic(lookup.slots());
-      const of = bestPhoneticOf(lookup.slots());
-      return [`${query()}${phonetic ? ` [${of ? `${of} ` : ""}${phonetic}]` : ""}`, bestExplain(sources())].filter(Boolean).join("\n\n");
+      const phonetic = dictPhonetic(lookup.dictionary());
+      const of = dictPhoneticOf(lookup.dictionary());
+      return [`${query()}${phonetic ? ` [${of ? `${of} ` : ""}${phonetic}]` : ""}`, bestExplain(sources(), lookup.dictionary())].filter(Boolean).join("\n\n");
     },
   };
 }
