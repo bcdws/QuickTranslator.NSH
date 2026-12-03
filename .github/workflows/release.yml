@@ -69,9 +69,8 @@ jobs:
       - name: 打包
         shell: pwsh
         run: |
-          # 把 cargo 从 PATH 移除（windows-latest 自带 Rust，会被 nsh package 拿去现场编译定制 runner，
-          # 要 7 分多钟）：改用预编译 runner，几秒完成，产物和本地构建完全一致，只是体积大一些（约 27MB）。
-          $env:PATH = (($env:PATH -split ';' | Where-Object { $_ -notmatch '\\.cargo\\' }) -join ';')
+          # 不把 cargo 从 PATH 移除：windows-latest 自带 Rust，nsh package 会现场编译定制 runner
+          # （约 7 分钟），换来体积更小的产物。改用预编译 runner 只要几秒，但体积大一些（约 27MB）。
           nsh package App.tsx --target windows -o dist
 
       - name: 更新说明
