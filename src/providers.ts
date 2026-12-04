@@ -144,7 +144,19 @@ export interface YoudaoDictJson {
   blng_sents_part?: { "sentence-pair"?: { sentence?: string; "sentence-translation"?: string }[] };
 }
 
-const plain = (s?: string) => (s ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+/** HTML 实体 → 字符（有道网页版译文、词典例句里的 &quot; &#39; &amp; 等） */
+export function decodeHtmlEntities(s: string): string {
+  const named: Record<string, string> = { quot: '"', apos: "'", amp: "&", lt: "<", gt: ">", nbsp: " " };
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+    if (e[0] === "#") {
+      const code = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+    }
+    return named[e.toLowerCase()] ?? m;
+  });
+}
+
+const plain = (s?: string) => decodeHtmlEntities((s ?? "").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
 
 /**
  * 有道词典 jsonapi 的响应 → 音标（美式优先，没有时用英式）+ 双语例句（最多 MAX_EXAMPLES 条），
@@ -269,7 +281,7 @@ async function freeYoudao(text: string): Promise<ProviderResult> {
   const m = html.match(/id="translateResult">\s*<li>([\s\S]*?)<\/li>/);
   if (!m) throw new Error("no-translation");
   // 旧版 dst 原样保留内嵌 HTML（如 <br> 换行）；纯文本化更稳妥，多余空白合并
-  const dst = m[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").trim();
+  const dst = decodeHtmlEntities(m[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")).trim();
   if (!dst) throw new Error("no-translation");
   return { lines: [{ text: dst }] };
 }
