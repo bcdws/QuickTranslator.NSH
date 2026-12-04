@@ -6,6 +6,7 @@ import {
   baiduSign,
   countChinese,
   countEnglish,
+  decodeHtmlEntities,
   fitsOrdinarySource,
   mergeExtras,
   ORDINARY_MAX_BODY_BYTES,
@@ -87,6 +88,15 @@ test("有道词典：美式音标优先，双语例句去标签、跳过不完�
     { en: "They share a currency.", zh: "他们货币通用。" },
   ]);
   expect(parseYoudaoDict({})).toEqual({ phonetic: undefined, examples: [], lemma: undefined });
+});
+
+test("HTML 实体解码：有道网页版译文里的 &quot; 等还原成字符，不认识的原样保留", () => {
+  expect(decodeHtmlEntities("&quot;saleDate&quot;: &#39;a&#x27; &amp;&lt;b&gt; &foo;")).toBe(`"saleDate": 'a' &<b> &foo;`);
+  expect(
+    parseYoudaoDict({
+      blng_sents_part: { "sentence-pair": [{ sentence: "It&#39;s <b>fine</b>.", "sentence-translation": "没事&quot;。" }] },
+    }).examples,
+  ).toEqual([{ en: "It's fine.", zh: '没事"。' }]);
 });
 
 test("有道词典：变形词没有音标时取出原形（英英词头优先，其次释义里的「（x 的复数）」）", () => {
