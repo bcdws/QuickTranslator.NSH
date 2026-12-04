@@ -47,14 +47,9 @@ jobs:
           irm https://nsh.dev/install.ps1 | iex
           "$env:LOCALAPPDATA\nsh\bin" >> $env:GITHUB_PATH
 
-      - name: 编译取词 helper（系统自带 csc）
+      - name: 编译取词 helper 与截图 shot（系统自带 csc）
         shell: pwsh
-        run: |
-          $gac = "C:\Windows\Microsoft.NET\assembly\GAC_MSIL"
-          & C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /out:helper\helper.exe helper\Helper.cs `
-            /r:"$gac\UIAutomationClient\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationClient.dll" `
-            /r:"$gac\UIAutomationTypes\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationTypes.dll"
-          if ($LASTEXITCODE -ne 0) { throw "helper 编译失败" }
+        run: ./helper/build.ps1
 
       - name: 检查与测试
         shell: pwsh

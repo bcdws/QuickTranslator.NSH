@@ -23,6 +23,8 @@ export interface ChatOptions {
   signal?: AbortSignal;
   /** 空闲超时，默认 AI_IDLE_TIMEOUT_MS */
   idleTimeoutMs?: number;
+  /** 随 user 消息附带的图片（data: URL，OpenAI 兼容的 image_url 格式）；模型要支持识图 */
+  image?: string;
 }
 
 /** 这么久没收到任何数据（连接、思考、正文都算）就放弃：本地网关卡住时不会一直「查询中」 */
@@ -61,14 +63,20 @@ export async function chat(opts: ChatOptions): Promise<string> {
   } catch {
     /* 地址不合法：fetch 会报错 */
   }
-  log("ai", "start", { rid, purpose: opts.purpose, host, model, user: opts.user.length, system: opts.system.length });
+  log("ai", "start", { rid, purpose: opts.purpose, host, model, user: opts.user.length, system: opts.system.length, image: opts.image?.length });
 
+  const userContent = opts.image
+    ? [
+        { type: "text", text: opts.user },
+        { type: "image_url", image_url: { url: opts.image } },
+      ]
+    : opts.user;
   const buildBody = (withUsage: boolean) =>
     JSON.stringify({
       model,
       messages: [
         { role: "system", content: opts.system },
-        { role: "user", content: opts.user },
+        { role: "user", content: userContent },
       ],
       stream: true,
       temperature: opts.temperature,

@@ -5,8 +5,8 @@ import process from "process";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { dirname, join } from "path";
 
-export type AiPurpose = "lookup" | "examples";
-export const PURPOSE_LABEL: Record<AiPurpose, string> = { lookup: "查词", examples: "生成例句" };
+export type AiPurpose = "lookup" | "examples" | "ocr";
+export const PURPOSE_LABEL: Record<AiPurpose, string> = { lookup: "查词", examples: "生成例句", ocr: "截图识字" };
 
 export interface TokenUsage {
   requests: number;
@@ -117,7 +117,7 @@ export function usageSummary(now = Date.now()): UsageSummary {
     for (const [day, v] of Object.entries(d.days)) if (day >= from) for (const u of Object.values(v)) s = add(s, u!);
     return s;
   };
-  const byPurpose: Record<AiPurpose, TokenUsage> = { lookup: empty(), examples: empty() };
+  const byPurpose: Record<AiPurpose, TokenUsage> = { lookup: empty(), examples: empty(), ocr: empty() };
   let all = empty();
   for (const v of Object.values(d.days))
     for (const [p, u] of Object.entries(v)) {
