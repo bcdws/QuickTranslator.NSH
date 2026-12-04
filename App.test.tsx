@@ -1,9 +1,14 @@
 // 无头 UI 测试：主窗口输入→查询→结果卡片渲染（网络桩固定响应，不依赖真实源）。
 // 选择器语法（test.d.ts:452）：id:<testID> / label:<accessibilityLabel> / text:<text> / view:<id>。
 // open() 的 network 桩按 "<METHOD> <URL>" 匹配（:* 通配任意文本）；
-// clipboard 预置文本模拟"划词"，随后按 Alt+Q 的动作按钮验证弹窗数据流。
-// 目前仅验证主窗口流程；Alt+Q/托盘/全局快捷键是宿主桌面能力，无头桩不覆盖，待真机验证。
+// 弹框用例：clipboard 预置文本模拟"划词"，用测试入口 test/PopupHarness.tsx 的 id:open-popup 打开弹框
+// （真机由长按取词 helper.exe / 截图翻译 shot.exe 打开，这两个宿主进程无头跑不了），之后的数据流与真机相同。
 import { expect, open, test } from "nsh/test";
+
+// 弹框用例的入口：主窗口与 App 相同，另有 id:open-popup 用剪贴板文字打开查词弹框
+async function launchPopupHarness(options: Parameters<typeof open>[1]): ReturnType<typeof open> {
+  return open("./test/PopupHarness.tsx", options);
+}
 
 // 程序启动时驻留托盘：测试里像用户从托盘 / Dock 唤起一样显示主窗口
 async function launch(options: Parameters<typeof open>[1]): ReturnType<typeof open> {
@@ -185,7 +190,7 @@ test("AI：流式回复第一行是原形，显示原形徽标；用量统计记
 
 /** 弹框查一个普通源查不到的词：AI 用给定的桩响应 */
 async function popupLookup(word: string, aiStub: object) {
-  const app = await launch({
+  const app = await launchPopupHarness({
     platform: "windows",
     clipboard: word,
     network: {
@@ -201,7 +206,7 @@ async function popupLookup(word: string, aiStub: object) {
   await app.press("id:open-settings");
   await app.press("id:nav-ai");
   await app.type("id:endpoint-input", "https://ai.example.com/v1");
-  await app.keyboard.press("alt+q");
+  await app.press("id:open-popup");
   await app.waitFor("id:popup-query");
   return app;
 }
@@ -243,7 +248,7 @@ test("弹框：谐音与「本句」由模型给，词性义项与例句由有�
     ec: { word: [{ usphone: "ˈbʌf", trs: [{ tr: [{ l: { i: ["n. 浅黄色，米色；增益"] } }] }] }] },
     blng_sents_part: { "sentence-pair": [{ sentence: "The buff is gone.", "sentence-translation": "增益效果消失了。" }] },
   };
-  const app = await launch({
+  const app = await launchPopupHarness({
     platform: "windows",
     clipboard: "buff",
     network: {
@@ -267,7 +272,7 @@ test("弹框：谐音与「本句」由模型给，词性义项与例句由有�
   await app.press("id:open-settings");
   await app.press("id:nav-ai");
   await app.type("id:endpoint-input", "https://ai.example.com/v1");
-  await app.keyboard.press("alt+q");
+  await app.press("id:open-popup");
   await app.waitFor("id:popup-query");
   const joined = () => app.texts().join("").replaceAll(" ", " ");
   await app.waitUntil(() => joined().includes("游戏里指增益效果"));
@@ -288,7 +293,7 @@ test("单词弹框：音标与例句来自有道词典，即使这次随机选�
     ec: { word: [{ usphone: "bʌf", trs: [{ tr: [{ l: { i: ["n. 浅黄色，米色；增益"] } }] }] }] },
     blng_sents_part: { "sentence-pair": [{ sentence: "The buff is gone.", "sentence-translation": "增益效果消失了。" }] },
   };
-  const app = await launch({
+  const app = await launchPopupHarness({
     platform: "windows",
     clipboard: "buff",
     network: {
@@ -301,7 +306,7 @@ test("单词弹框：音标与例句来自有道词典，即使这次随机选�
       },
     },
   });
-  await app.keyboard.press("alt+q");
+  await app.press("id:open-popup");
   await app.waitFor("id:popup-query");
   await app.waitUntil(() => app.texts().includes("bʌf"));
   expect(app.texts().join("")).toContain("浅黄色，米色；增益");
@@ -309,9 +314,9 @@ test("单词弹框：音标与例句来自有道词典，即使这次随机选�
   expect(app.texts().join("")).toContain("增益效果消失了。");
 });
 
-test("划词弹框：Alt+Q 翻译剪贴板，原文显示在只读区域", async () => {
-  const app = await launch({ platform: "windows", clipboard: "hello" });
-  await app.keyboard.press("alt+q");
+test("划词弹框：原文显示在只读区域", async () => {
+  const app = await launchPopupHarness({ platform: "windows", clipboard: "hello" });
+  await app.press("id:open-popup");
   await app.waitFor("id:popup-query");
   expect(app.windowIds()).toContain("quick-lookup");
   expect(app.texts()).toContain("hello");
@@ -319,14 +324,14 @@ test("划词弹框：Alt+Q 翻译剪贴板，原文显示在只读区域", async
 });
 
 test("句子弹框：隐藏输入框，只显示译文", async () => {
-  const app = await launch({
+  const app = await launchPopupHarness({
     platform: "windows",
     clipboard: "take into account the cost",
     network: {
       "POST *://m.youdao.com/translate": youdaoStub("考虑成本"),
     },
   });
-  await app.keyboard.press("alt+q");
+  await app.press("id:open-popup");
   await app.waitFor("text:译文");
   expect(app.windowIds()).toContain("quick-lookup");
   expect(app.texts()).toContain("take into account the cost");
@@ -336,7 +341,7 @@ test("句子弹框：隐藏输入框，只显示译文", async () => {
 test("长文本弹框：超过 20 个词只调用 AI，不显示原文", async () => {
   const long =
     "The quick brown fox jumps over the lazy dog, and then it runs away from the farm because the farmer came out with a stick and shouted at it.";
-  const app = await launch({
+  const app = await launchPopupHarness({
     platform: "windows",
     clipboard: long,
     network: {
@@ -351,7 +356,7 @@ test("长文本弹框：超过 20 个词只调用 AI，不显示原文", async (
   await app.press("id:open-settings");
   await app.press("id:nav-ai");
   await app.type("id:endpoint-input", "https://ai.example.com/v1");
-  await app.keyboard.press("alt+q");
+  await app.press("id:open-popup");
   await app.waitFor("id:section-sentence");
   // 译文按字换行渲染成多段文字：拼起来比较
   await app.waitUntil(() => app.texts().join("").includes("敏捷的棕色狐狸跳过了懒狗"));

@@ -1,10 +1,11 @@
 // 设置窗口：左侧导航（常规 / 模型配置 / 关于），右侧内容淡入。改动即时生效并自动保存。
 // 版式：iOS 分组列表（Group / Row）。动效：导航选中块弹簧滑动（SideTabs 原生 indicator）；切换分区时内容上浮 4pt 淡入（labelIn）。
-import { createMotion, effect, signal, Scroll, Text, View, appInfo, openUrl } from "nsh";
+import { createMotion, effect, signal, Scroll, Text, View, appInfo, openUrl, type ViewRef } from "nsh";
 import {
   Button,
   Field,
   Group,
+  IconButton,
   Icon,
   SectionTitle,
   Segmented,
@@ -32,8 +33,8 @@ import {
   type ProviderKey,
   DEFAULT_AI_PROMPT,
   DEFAULT_SENTENCE_PROMPT,
-  MOUSE_BUTTON_LABEL, SHOT_HOTKEYS, dataDir, saveError, settings, updateSettings, type MouseButtonName, type OcrEngine } from "../settings";
-import { shotHotkeyOk } from "../shotProc";
+  MOUSE_BUTTON_LABEL, dataDir, formatHotkey, hotkeyFromKey, saveError, settings, updateSettings, type MouseButtonName, type OcrEngine } from "../settings";
+import { setShotHotkeyPaused, shotHotkeyOk } from "../shotProc";
 import { launchAtLogin, setLaunchAtLogin } from "../launch";
 import { checkForUpdatesNow, download, installLater, installNow, skipVersion, updateProgress, updateState } from "../update";
 import { currentSettingsSection, setSettingsSection, type SettingsSection } from "../store/nav";
@@ -58,16 +59,62 @@ const FONT_OPTIONS = [
   { value: "lg", label: "大" },
   { value: "xl", label: "特大" },
 ];
-const HOTKEY_LABEL: Record<(typeof SHOT_HOTKEYS)[number], string> = {
-  "alt+w": "Alt + W",
-  "alt+a": "Alt + A",
-  "ctrl+alt+a": "Ctrl + Alt + A",
-  "ctrl+shift+x": "Ctrl + Shift + X",
-  f1: "F1",
-  "ctrl+f1": "Ctrl + F1",
-  none: "不使用",
-};
-const SHOT_HOTKEY_OPTIONS = SHOT_HOTKEYS.map((value) => ({ value, label: HOTKEY_LABEL[value] }));
+
+// ---------- 截图快捷键录制：点一下输入框，按下组合键 ----------
+
+const hotkeyError = signal("");
+
+/** 获得焦点就是在录制：注销当前的截图快捷键（不然按下它会直接截图），截住所有按键；按下可用的组合就保存并结束 */
+function HotkeyRecorder(props: { value: string; onChange: (hotkey: string) => void }) {
+  const recording = signal(false);
+  let box: ViewRef | undefined;
+  const finish = () => box?.blur();
+  return (
+    <View class="flex-row items-center gap-1">
+      <View
+        ref={(r) => (box = r)}
+        testID="shot-hotkey-input"
+        accessibilityLabel="截图快捷键：点一下，再按下组合键"
+        focusable
+        onPress={() => box?.focus()}
+        class="h-8 w-40 flex-row items-center rounded-(--radius) bg-fill px-2.5 focus:ring-2 focus:ring-ring"
+        classList={{ "inset-ring inset-ring-destructive": !!hotkeyError() }}
+        captureKeys={recording() ? "all" : "none"}
+        onFocus={() => {
+          recording.set(true);
+          hotkeyError.set("");
+          setShotHotkeyPaused(true);
+        }}
+        onBlur={() => {
+          recording.set(false);
+          setShotHotkeyPaused(false);
+        }}
+        onKeyDown={(e) => {
+          if (!recording() || e.repeat) return;
+          const plain = !e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift && !e.modifiers.platform;
+          if (plain && e.key === "Escape") return finish();
+          if (plain && (e.key === "Backspace" || e.key === "Delete")) {
+            props.onChange("none");
+            return finish();
+          }
+          const r = hotkeyFromKey(e);
+          if (!r) return; // 只按了修饰键：等下一个键
+          if ("error" in r) return hotkeyError.set(r.error);
+          hotkeyError.set("");
+          props.onChange(r.hotkey);
+          finish();
+        }}
+      >
+        <Text class={recording() ? "text-sm text-muted-foreground" : "text-sm text-foreground"}>
+          {recording() ? "按下快捷键…" : formatHotkey(props.value)}
+        </Text>
+      </View>
+      {props.value !== "none" ? (
+        <IconButton size="sm" icon="x" tone="muted" label="不使用快捷键" onPress={() => props.onChange("none")} />
+      ) : null}
+    </View>
+  );
+}
 const OCR_OPTIONS = [
   { value: "local", label: "本地模型" },
   { value: "ai", label: "AI 识图" },
@@ -127,14 +174,10 @@ function GeneralSection() {
       >
         <Row
           label="截图快捷键"
-          error={shotHotkeyOk() === false ? "这个快捷键被别的程序占用了，请换一个" : ""}
-          description="托盘菜单里的「截图」也可以开始截图。"
+          error={hotkeyError() || (shotHotkeyOk() === false ? "这个快捷键被别的程序占用了，请换一个" : "")}
+          description="点一下快捷键框，再按下想用的组合键；Backspace 不使用，Esc 取消。托盘菜单里的「截图」也可以开始截图。"
         >
-          <Select
-            testID="shot-hotkey-select"
-            accessibilityLabel="截图快捷键"
-            class="w-36"
-            options={SHOT_HOTKEY_OPTIONS}
+          <HotkeyRecorder
             value={settings().shot.hotkey}
             onChange={(v) => updateSettings((s) => ({ ...s, shot: { ...s.shot, hotkey: v } }))}
           />

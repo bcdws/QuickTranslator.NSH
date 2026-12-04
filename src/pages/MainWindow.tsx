@@ -2,7 +2,7 @@
 // 动效：分区选中块在胶囊轨道里弹簧滑动（Tabs segmented，原生 indicator）；切换分区内容淡入上浮 4pt（labelIn）。
 import { createMotion, effect, Text, View } from "nsh";
 import { Button, Icon, IconButton, Surface, Tabs, Tip, motion } from "../ui";
-import { MOUSE_BUTTON_LABEL, dismissFirstRun, isFirstRun, settings } from "../settings";
+import { MOUSE_BUTTON_LABEL, dismissFirstRun, formatHotkey, isFirstRun, settings } from "../settings";
 import { LookupHint, LookupPage } from "./LookupPage";
 import { StarsPage } from "./StarsPage";
 import { mainTab, setMainTab, setReviewOpen, type MainTab } from "../store/nav";
@@ -61,7 +61,7 @@ export function MainWindow(props: { onOpenSettings: () => void }) {
               <View class="flex-1 gap-1">
                 <Text class="text-sm font-medium text-foreground">Quick Translator 在系统托盘中运行</Text>
                 <Text class="text-xs text-muted-foreground">
-                  在任意程序中选中文字，长按鼠标{MOUSE_BUTTON_LABEL[settings().mouseButton]}即可查词；按 Alt+Q 翻译剪贴板。关闭窗口后程序仍在托盘中，取词按键可在设置中修改。
+                  在任意程序中选中文字，长按鼠标{MOUSE_BUTTON_LABEL[settings().mouseButton]}即可查词{settings().shot.hotkey === "none" ? "" : `；按 ${formatHotkey(settings().shot.hotkey)} 截图翻译`}。关闭窗口后程序仍在托盘中，取词按键可在设置中修改。
                 </Text>
               </View>
               <IconButton size="sm" icon="x" tone="muted" label="知道了" onPress={dismissFirstRun} />
