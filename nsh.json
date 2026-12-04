@@ -1,7 +1,7 @@
 {
   "name": "quick-translator",
   "id": "com.dc.quicktranslator",
-  "version": "2.9.0",
+  "version": "2.9.1",
   "icon": "assets/app-128.png",
   "updater": {
     "github": "bcdws/QuickTranslator.NSH",
