@@ -14,7 +14,7 @@ DC.Translator（.NET Framework 4.8）。界面全部由应用自己的 `src/ui` 
 | 监听剪贴板变化、取词后恢复原剪贴板 | ✅ | 没选中文字时不弹框；只恢复文本格式 |
 | 记录上下文（所在句子、窗口） | ✅ | UI Automation 读段落；始终开启 |
 | 取到网址 / 文件路径不翻译 | ✅ | 整段是网址或盘符路径时不弹框，也不打开 |
-| 全局热键翻译剪贴板 | ✅ | Alt+Q（旧版 Ctrl+Win+NumPad3） |
+| 全局热键翻译剪贴板（旧版 Ctrl+Win+NumPad3） | ➖ 已去掉 | 改用截图翻译的快捷键（默认 Alt+W，设置里按下组合键录制） |
 | 多翻译源：有道、百度（APP ID + 密钥）、AI（OpenAI 兼容） | ✅ | 普通源每次随机选一个（有道或百度）翻译，不再同时请求、谁快用谁；20 个词以内、500 个字符以内的文本交给普通源，更长的只调用 AI；有道可填智云 appKey/secret 用官方接口，音标、例句、词性义项来自有道词典 |
 | AI 流式输出、提示词变量、最大 Token、额外参数 | ✅ | `{word}{context}{title}`；额外参数为 JSON |
 | 单词原形（AI 第一行）、按原形收藏与记录 | ✅ | 标题栏显示「原形 run」 |
@@ -42,7 +42,8 @@ DC.Translator（.NET Framework 4.8）。界面全部由应用自己的 `src/ui` 
 ## 目录
 
 ```
-App.tsx                      外壳：窗口、托盘、全局热键、应用菜单、取词 helper 接线
+App.tsx                      外壳：窗口、托盘、应用菜单、取词 helper 与截图助手接线
+test/PopupHarness.tsx        无头测试入口：用剪贴板文字打开查词弹框（真机由取词 / 截图打开）
 DESIGN.md                    设计规范 + 动效令牌 + 每个界面的动效清单
 nsh.json                     能力声明 + 主题语义令牌（亮 / 暗）
 src/ui/                      应用的组件层：Icon、Button、TextField、Switch、Select、Tabs、Menu、Toast…
@@ -77,7 +78,7 @@ irm https://nsh.dev/install.ps1 | iex
 ./helper/shot.exe --ocr-file sample.png 3
 
 nsh check      # 类型检查
-nsh test       # 无头测试（103 个：翻译源与选源、原形、收藏、导出、复习调度、AI 流式与用量、链接识别…）
+nsh test       # 无头测试（106 个：翻译源与选源、原形、收藏、导出、复习调度、AI 流式与用量、链接识别…）
 nsh run        # 开发运行（启动后在托盘；第一次运行会打开主窗口）
 
 # 打包 Windows（目录 + zip + Inno Setup 安装器）

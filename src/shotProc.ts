@@ -72,9 +72,15 @@ export function focusFromShot(title: string) {
   send(`focus ${encodeURIComponent(title)}`);
 }
 
+/** 设置页正在录制快捷键：先注销截图快捷键，不然按下当前的组合会直接开始截图 */
+const hotkeyPaused = signal(false);
+export function setShotHotkeyPaused(paused: boolean) {
+  hotkeyPaused.set(paused);
+}
+
 function configLine() {
   const s = settings().shot;
-  return `config hotkey=${s.hotkey} ocr=${s.ocr}`;
+  return `config hotkey=${hotkeyPaused() ? "none" : s.hotkey} ocr=${s.ocr}`;
 }
 
 function logEvent(evt: Record<string, unknown>) {

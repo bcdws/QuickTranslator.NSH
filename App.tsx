@@ -2,7 +2,7 @@
 // 旧版对应：DC.Translator（WPF）App + Bootstrapper。
 import { appInfo, effect, mount, signal, Clipboard, Notifications } from "nsh";
 import { flushLog, log, logError, setDebugLogging, textInfo } from "./src/log";
-import { Window, Application, Menu, Tray, GlobalShortcut } from "nsh/desktop";
+import { Window, Application, Menu, Tray } from "nsh/desktop";
 import { MainWindow } from "./src/pages/MainWindow";
 import {
   closeDetail,
@@ -18,9 +18,9 @@ import { ReviewPage, REVIEW_WINDOW_ID } from "./src/pages/ReviewPage";
 import { startReviewReminders } from "./src/reminder";
 import { StarDetailPage } from "./src/pages/StarDetailPage";
 import { HIDDEN_TITLE_BAR, WindowFrame } from "./src/ui";
-import { PopupPage, POPUP_ID, POPUP_MIN_SIZE, POPUP_OPEN_SIZE } from "./src/pages/PopupPage";
+import { openPopup } from "./src/popupWindow";
 import { SettingsPage } from "./src/pages/SettingsPage";
-import { isFirstRun, flushSettings, loadSettings, settings } from "./src/settings";
+import { isFirstRun, flushSettings, loadSettings, menuShortcut, settings } from "./src/settings";
 import { isLinkOrPath } from "./src/links";
 import { launchAtLogin, setLaunchAtLogin } from "./src/launch";
 import { watchTheme } from "./src/theme";
@@ -37,10 +37,7 @@ import {
 import { AI_OCR_PROMPT, focusFromShot, readShotImage, setShotCallbacks, startShot, watchShotSettings, type ShotResult } from "./src/shotProc";
 import { aiConfigured, chat } from "./src/ai";
 
-/** 划词弹框的窗口标题：helper 按它找到窗口切到前台 */
-const POPUP_TITLE = "划词翻译";
 import { extractSentence, type CaptureContext } from "./src/context";
-import { placePopup } from "./src/popupPlacement";
 import trayIcon from "./assets/app-32.png";
 import { checkForUpdatesNow, startUpdateChecks } from "./src/update";
 import { startAutoSync, syncConfigured, syncNow } from "./src/sync";
@@ -52,59 +49,26 @@ const mainOpen = signal(false);
 
 // ---------- 划词弹框 ----------
 
-function openQuickLookup() {
-  openQuickLookupWith(null);
-}
-
 // 取词路径：helper 带出 title/段落 + 鼠标物理像素坐标，主程序提取句子后随查询传给 AI 源
-function openQuickLookupWith(info: CapturedInfo | null) {
+function openQuickLookupWith(info: CapturedInfo) {
   // helper 用 UI Automation 直接读到选中文本时不经剪贴板；否则文本是它刚 Ctrl+C 复制进剪贴板的
-  const read = info?.text !== undefined ? Promise.resolve(info.text) : Clipboard.readText();
+  const read = info.text !== undefined ? Promise.resolve(info.text) : Clipboard.readText();
   const started = Date.now();
   read
     .then(async (text) => {
       const trimmed = text.trim();
-      log("popup", "text", { from: info ? (info.text !== undefined ? "uia" : "clipboard") : "hotkey", text: textInfo(trimmed), ms: Date.now() - started });
+      log("popup", "text", { from: info.text !== undefined ? "uia" : "clipboard", text: textInfo(trimmed), ms: Date.now() - started });
       // 取词复制的内容读到后，把用户原来的剪贴板文本放回去
-      if (info?.text === undefined && info?.previous !== undefined && info.previous !== text)
+      if (info.text === undefined && info.previous !== undefined && info.previous !== text)
         Clipboard.writeText(info.previous).catch(() => {});
       if (!trimmed) return log("popup", "skip", { reason: "empty" });
       // 取到的是网址或文件路径：不翻译，也不打开
-      if (info && isLinkOrPath(trimmed)) return log("popup", "skip", { reason: "link-or-path" });
-      const context: CaptureContext | null = info
-        ? { title: info.title, context: extractSentence(info.paragraph, trimmed), x: info.x, y: info.y }
-        : null;
+      if (isLinkOrPath(trimmed)) return log("popup", "skip", { reason: "link-or-path" });
+      const context: CaptureContext = { title: info.title, context: extractSentence(info.paragraph, trimmed), x: info.x, y: info.y };
       // 主程序在后台时系统常常不让弹框拿焦点（失焦关闭、Esc 就不灵）：请 helper 把它切到前台
       openPopup(trimmed, context, focusAppWindow);
     })
     .catch((e) => logError("popup", "open-failed", e));
-}
-
-/** 打开查词弹框；context.x/y 是定位用的屏幕物理像素坐标，没有时居中 */
-function openPopup(text: string, context: CaptureContext | null, focus: (title: string) => void) {
-  // 弹框随内容收放（PopupPage 里 sizeToContent）：先按最小尺寸打开、定位，内容排好后再按实际大小重新定位
-  const popupSize = POPUP_OPEN_SIZE;
-  const previous = Window.get(POPUP_ID);
-  if (previous) log("popup", "close-previous");
-  previous?.close();
-  log("popup", "open", { text: textInfo(text), hasContext: !!context?.context, at: context?.x !== undefined ? `${context.x},${context.y}` : "center" });
-  Window.open(() => <PopupPage text={text} context={context} />, {
-    id: POPUP_ID,
-    title: POPUP_TITLE,
-    kind: "popup", // 无边框、失焦关闭
-    defaultSize: popupSize,
-    minSize: POPUP_MIN_SIZE,
-    sizeToContent: true,
-    resizable: true,
-    // 透明窗口：圆角由弹框自己画（比系统的 8pt 更大），系统阴影保留
-    transparent: true,
-    shadow: true,
-    closeOnEscape: true,
-    ...(context?.x !== undefined && context?.y !== undefined
-      ? { defaultPosition: placePopup(context.x, context.y, popupSize.width, popupSize.height) }
-      : { defaultPosition: "center" as const }),
-  });
-  focus(POPUP_TITLE);
 }
 
 // ---------- 截图翻译 / 识别文字（shot.exe） ----------
@@ -165,8 +129,7 @@ effect(() => {
     icon: trayIcon,
     tooltip: paused ? "Quick Translator（已暂停取词）" : "Quick Translator",
     menu: [
-      { label: "翻译剪贴板", shortcut: "alt+q", onSelect: openQuickLookup },
-      { label: "截图", onSelect: () => startShot() },
+      { label: "截图", shortcut: menuShortcut(settings().shot.hotkey), onSelect: () => startShot() },
       { label: "显示主窗口", onSelect: () => showMain() },
       { label: "复习", onSelect: () => openReview() },
       { type: "separator" },
@@ -199,14 +162,11 @@ function showMain() {
   w?.focus();
 }
 
-GlobalShortcut.register("alt+q", openQuickLookup).catch(() => {});
-
 // 应用菜单：macOS 的菜单栏；Windows / Linux 不显示，但快捷键在窗口有焦点时同样可用
 Menu.setApplicationMenu([
   {
     label: "Quick Translator",
     submenu: [
-      { label: "翻译剪贴板", shortcut: "alt+q", onSelect: openQuickLookup },
       { label: "复习", shortcut: "mod+r", onSelect: () => openReview() },
       { label: "设置", shortcut: "mod+,", onSelect: () => openSettings() },
       { type: "separator" },

@@ -7,6 +7,13 @@ import { CopyButton, PronounceButton, SessionInfo, StarButton } from "../compone
 import { createLookupSession } from "../session";
 
 import { pendingMainLookup } from "../store/nav";
+import { formatHotkey, settings } from "../settings";
+
+/** 带上截图快捷键的提示；没设快捷键时用 fallback */
+function shotHint(before: string, after: string, fallback: string): string {
+  const hotkey = settings().shot.hotkey;
+  return hotkey === "none" ? fallback : before + formatHotkey(hotkey) + after;
+}
 
 export function LookupPage() {
   const session = createLookupSession();
@@ -46,7 +53,7 @@ export function LookupPage() {
 
       <If
         when={session.query()}
-        else={<Empty icon="languages" title="查单词、翻译句子" description="在任意程序中选中文字后长按鼠标键，或按 Alt+Q 翻译剪贴板" />}
+        else={<Empty icon="languages" title="查单词、翻译句子" description={shotHint("在任意程序中选中文字后长按鼠标键，或按 ", " 截图翻译", "在任意程序中选中文字后长按鼠标键即可查词")} />}
       >
         <View class="h-8 flex-row items-center gap-1 px-4">
           <View class="flex-1">
@@ -68,5 +75,5 @@ export function LookupPage() {
 
 /** 主窗口底栏的提示 */
 export function LookupHint() {
-  return <Text class="text-xs text-muted-foreground">Alt+Q 翻译剪贴板 · 选中后长按鼠标键取词</Text>;
+  return <Text class="text-xs text-muted-foreground">{shotHint("选中后长按鼠标键取词 · ", " 截图翻译", "选中后长按鼠标键取词")}</Text>;
 }
