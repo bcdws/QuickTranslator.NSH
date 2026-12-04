@@ -69,7 +69,7 @@ const HOTKEY_LABEL: Record<(typeof SHOT_HOTKEYS)[number], string> = {
 };
 const SHOT_HOTKEY_OPTIONS = SHOT_HOTKEYS.map((value) => ({ value, label: HOTKEY_LABEL[value] }));
 const OCR_OPTIONS = [
-  { value: "windows", label: "Windows 自带" },
+  { value: "local", label: "本地模型" },
   { value: "ai", label: "AI 识图" },
 ];
 const WIDTH_OPTIONS = [
@@ -143,8 +143,8 @@ function GeneralSection() {
           stacked
           label="识别文字"
           description={
-            settings().shot.ocr === "windows"
-              ? "用 Windows 自带的文字识别，离线、速度快。"
+            settings().shot.ocr === "local"
+              ? "用内置的 PP-OCRv5 模型识别中英日文字，离线、不上传截图。"
               : "把截图发给「模型配置」里的模型识别，需要模型支持识图；准确些，但慢一点，截图会上传。"
           }
         >

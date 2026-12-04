@@ -58,11 +58,11 @@ export interface YoudaoSettings {
 }
 
 /** 截图：全局快捷键与识别文字的方式 */
-export type OcrEngine = "windows" | "ai";
+export type OcrEngine = "local" | "ai";
 export interface ShotSettings {
   /** 截图快捷键（shot.exe 用 RegisterHotKey 注册），如 "alt+w"；"none" 不注册 */
   hotkey: string;
-  /** 截图翻译 / 识别文字用的 OCR：windows = 系统自带（离线），ai = 发给「模型配置」里的模型识图 */
+  /** 截图翻译 / 识别文字用的 OCR：local = 本地 PP-OCRv5 模型（离线），ai = 发给「模型配置」里的模型识图 */
   ocr: OcrEngine;
 }
 export const SHOT_HOTKEYS = ["alt+w", "alt+a", "ctrl+alt+a", "ctrl+shift+x", "f1", "ctrl+f1", "none"] as const;
@@ -366,7 +366,7 @@ export const DEFAULT_SETTINGS: Settings = {
   disabledProviders: [],
   mouseButton: "middle",
   longPressDelay: 250,
-  shot: { hotkey: "alt+w", ocr: "windows" },
+  shot: { hotkey: "alt+w", ocr: "local" },
   ai: {
     endpoint: "",
     apiKey: "",
@@ -424,7 +424,8 @@ function coerce(value: unknown): Settings {
     longPressDelay: num(raw.longPressDelay, 100, 2000, D.longPressDelay),
     shot: {
       hotkey: oneOf(shot.hotkey, SHOT_HOTKEYS, D.shot.hotkey),
-      ocr: oneOf(shot.ocr, ["windows", "ai"] as const, D.shot.ocr),
+      // 旧版本的 "windows"（系统自带 OCR，已换成本地模型）落到默认值 local
+      ocr: oneOf(shot.ocr, ["local", "ai"] as const, D.shot.ocr),
     },
     ai: {
       endpoint: str(ai.endpoint, ""),

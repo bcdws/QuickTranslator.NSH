@@ -4,6 +4,7 @@ dist/
 .DS_Store
 .nsh/
 helper/*.exe
+helper/ocr/
 *.exe
 
 # 打包产物不入库

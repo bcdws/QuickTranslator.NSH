@@ -5,11 +5,11 @@
 //   - 选好后 8 个手柄调大小、拖动移动；工具栏：矩形、椭圆、箭头、画笔、记号笔、马赛克、文字、序号，撤销 / 重做，
 //     翻译、识别文字、贴图、保存、复制；
 //   - 贴图：截图钉在屏幕最上层，拖动、滚轮缩放、Ctrl+滚轮调透明度，右键菜单。
-// 翻译 / 识别文字：截图区域用 Windows 自带 OCR（Windows.Media.Ocr）识别，文字交给主程序的查词弹框；
+// 翻译 / 识别文字：截图区域用本地 PP-OCRv5 模型（ONNX Runtime，见 Ocr.cs）识别，文字交给主程序的查词弹框；
 // 主程序设置为「AI 识图」时不跑本地 OCR，只把截图存到数据目录，主程序发给模型。
 //
 // 编译（只需系统自带的 .NET Framework csc，见 helper/build.ps1）。
-// 用法：shot.exe --hotkey alt+w --ocr windows
+// 用法：shot.exe --hotkey alt+w --ocr local
 // 协议：stdout 每行一个 JSON 事件（UTF-8）：
 //   {"event":"ready"}
 //   {"event":"hotkey","ok":true|false,"hotkey":"alt+w"}       注册全局快捷键的结果（被别的程序占用时 ok=false）
@@ -17,7 +17,7 @@
 //   {"event":"result","action":"translate"|"ocr","image":"shots/last.png","x":..,"y":..,"w":..,"h":..,
 //      "text":..（本地 OCR 的结果）, "ocrError":..（本地 OCR 不可用）}   x/y/w/h 是截图区域的屏幕物理像素
 //   {"event":"focus","ok":..} / {"event":"error","message":..,"stack":..}
-// stdin 每行一条命令：shot（开始截图）、config hotkey=<键> ocr=<windows|ai>、focus <URL 编码的窗口标题>、quit。
+// stdin 每行一条命令：shot（开始截图）、config hotkey=<键> ocr=<local|ai>、focus <URL 编码的窗口标题>、quit。
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -35,8 +35,8 @@ namespace QuickTranslator.Shot
         private static HostWindow _host;
         private static OverlayForm _overlay;
 
-        /// <summary>本地 OCR 引擎：windows = Windows 自带 OCR；ai = 不在本进程识别，交给主程序</summary>
-        internal static string OcrMode = "windows";
+        /// <summary>识别方式：local = 本地 PP-OCRv5 模型；ai = 不在本进程识别，交给主程序</summary>
+        internal static string OcrMode = "local";
         private static string _hotkey = "";
 
         [STAThread]
@@ -46,12 +46,14 @@ namespace QuickTranslator.Shot
             try { Native.SetProcessDpiAwarenessContext(Native.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
             catch (EntryPointNotFoundException) { try { Native.SetProcessDPIAware(); } catch { } }
 
-            // 自测：shot.exe --ocr-file 图片路径 → 把识别结果打到 stdout 后退出
-            if (args.Length == 2 && args[0] == "--ocr-file")
+            // 自测：shot.exe --ocr-file 图片路径 [次数] → 把识别结果打到 stdout 后退出（多次时每次一行，看预热后的耗时）
+            if ((args.Length == 2 || args.Length == 3) && args[0] == "--ocr-file")
             {
                 try
                 {
+                    int runs = args.Length == 3 ? Math.Max(1, int.Parse(args[2])) : 1;
                     using (var bmp = new Bitmap(args[1]))
+                    for (int run = 0; run < runs; run++)
                     {
                         var sw = Stopwatch.StartNew();
                         var text = Ocr.Recognize(bmp);
@@ -89,7 +91,7 @@ namespace QuickTranslator.Shot
             for (int i = 0; i + 1 < args.Length; i += 2)
             {
                 if (args[i] == "--hotkey") hotkey = args[i + 1];
-                else if (args[i] == "--ocr") OcrMode = args[i + 1] == "ai" ? "ai" : "windows";
+                else if (args[i] == "--ocr") OcrMode = args[i + 1] == "ai" ? "ai" : "local";
             }
 
             _host = new HostWindow();
@@ -161,6 +163,7 @@ namespace QuickTranslator.Shot
                 overlay.Activate();
                 Native.ForceForeground(overlay.Handle);
                 Emit("{\"event\":\"shot\",\"state\":\"open\"}");
+                if (OcrMode == "local") Ocr.Prewarm();
             }
             catch (Exception e)
             {
@@ -185,7 +188,7 @@ namespace QuickTranslator.Shot
                     const string rel = "shots/last.png";
                     copy.Save(Path.Combine("shots", "last.png"), System.Drawing.Imaging.ImageFormat.Png);
                     string text = null, ocrError = null;
-                    if (OcrMode == "windows")
+                    if (OcrMode == "local")
                     {
                         try { text = Ocr.Recognize(copy); }
                         catch (Exception e) { ocrError = e.Message; }
@@ -240,7 +243,7 @@ namespace QuickTranslator.Shot
                 var key = pair.Substring(0, eq);
                 var value = pair.Substring(eq + 1);
                 if (key == "hotkey") ApplyHotkey(value);
-                else if (key == "ocr") OcrMode = value == "ai" ? "ai" : "windows";
+                else if (key == "ocr") OcrMode = value == "ai" ? "ai" : "local";
             }
         }
 
