@@ -115,14 +115,15 @@ function notify(body: string) {
 
 async function handleShotResult(r: ShotResult) {
   let text = r.text;
+  if (r.ocrError) {
+    // 本地模型用不了（文件缺失、运行库加载失败）：不自动改发给模型——用户选的是不上传截图
+    notify("本地文字识别出错（" + r.ocrError + "）。可以在「设置 → 通用 → 截图」改用 AI 识图。");
+    return;
+  }
   if (text === undefined) {
-    // 设置为 AI 识图，或系统 OCR 用不了（没装语言包）：截图发给模型
+    // 设置为 AI 识图：截图发给模型
     if (!aiConfigured()) {
-      notify(
-        r.ocrError
-          ? "系统的文字识别用不了（可能没装 OCR 语言包）。可以在设置里配置模型，改用 AI 识图。"
-          : "AI 识图需要先在「设置 → 模型配置」里填好接口。"
-      );
+      notify("AI 识图需要先在「设置 → 模型配置」里填好接口。");
       return;
     }
     try {

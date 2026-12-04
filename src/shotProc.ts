@@ -2,12 +2,21 @@
 // 和取词 helper 分开：「暂停取词」不影响截图，贴图窗口也不会因为改了取词设置而消失。
 // 链路与 helperProc 相同：asset:/ 里的 exe 写到 ${dataDir}/shot.exe，cmd.exe /c 启动（cwd = dataDir）。
 // 协议：stdout 每行一个 JSON 事件；stdin 写命令（shot / config hotkey=.. ocr=.. / focus <标题> / quit）。
+// 本地 OCR 的模型与运行库（helper/ocr/，helper/build.ps1 下载）写到 ${dataDir}/ocr/，shot.exe 从 exe 旁边的 ocr 加载。
 // 全局快捷键由 shot.exe 自己注册（RegisterHotKey）：收到快捷键的进程才有权把截图界面切到最前面。
 import { spawn, run, type ChildProcess } from "process";
-import { writeFile, readFile } from "fs/promises";
+import { mkdir, readFile, stat, unlink, writeFile } from "fs/promises";
 import { computed, effect, signal } from "nsh";
 import shotUrl from "../helper/shot.exe?url";
-import { settings } from "./settings";
+import ortUrl from "../helper/ocr/onnxruntime.dll?url";
+import msvcpUrl from "../helper/ocr/msvcp140.dll?url";
+import msvcp1Url from "../helper/ocr/msvcp140_1.dll?url";
+import vcrtUrl from "../helper/ocr/vcruntime140.dll?url";
+import vcrt1Url from "../helper/ocr/vcruntime140_1.dll?url";
+import detUrl from "../helper/ocr/det.onnx?url";
+import recUrl from "../helper/ocr/rec.onnx?url";
+import dictUrl from "../helper/ocr/dict.txt?url";
+import { dataDir, settings } from "./settings";
 import { log, textInfo } from "./log";
 
 /** 截图里识别出文字之后的动作：translate = 打开查词弹框；ocr = 复制文字 */
@@ -17,7 +26,7 @@ export interface ShotResult {
   action: ShotAction;
   /** 截图在数据目录里的相对路径（AI 识图时读它） */
   image: string;
-  /** Windows 自带 OCR 的结果；设置为 AI 识图时没有 */
+  /** 本地 OCR（PP-OCRv5）的结果；设置为 AI 识图时没有 */
   text?: string;
   /** 本地 OCR 失败的原因（如系统没装 OCR 语言包） */
   ocrError?: string;
@@ -115,6 +124,73 @@ async function ensureBinary(): Promise<void> {
   }
 }
 
+// ---------- 本地 OCR 文件 ----------
+
+/** 模型或运行库换版本时改这个，已安装的程序启动时会重新写一遍 ocr/ */
+export const OCR_FILES_VERSION = "pp-ocrv5-mobile+onnxruntime-1.31.1";
+const OCR_FILES: [name: string, url: string][] = [
+  ["onnxruntime.dll", ortUrl],
+  ["msvcp140.dll", msvcpUrl],
+  ["msvcp140_1.dll", msvcp1Url],
+  ["vcruntime140.dll", vcrtUrl],
+  ["vcruntime140_1.dll", vcrt1Url],
+  ["det.onnx", detUrl],
+  ["rec.onnx", recUrl],
+  ["dict.txt", dictUrl],
+];
+
+/** fs.writeFile 一次最多写 8MB：大文件分块写成 .partN，再用 copy /b 拼起来 */
+const WRITE_CHUNK = 6 * 1024 * 1024;
+function chunkRanges(size: number, chunk = WRITE_CHUNK): [number, number][] {
+  const ranges: [number, number][] = [];
+  for (let start = 0; start < size; start += chunk) ranges.push([start, Math.min(size, start + chunk)]);
+  return ranges.length ? ranges : [[0, 0]];
+}
+
+async function writeLargeFile(dir: string, name: string, bytes: Uint8Array): Promise<void> {
+  const ranges = chunkRanges(bytes.length);
+  if (ranges.length === 1) return writeFile(`${dir}/${name}`, bytes);
+  const parts = ranges.map((_, i) => `${name}.part${i}`);
+  for (let i = 0; i < ranges.length; i++) await writeFile(`${dir}/${parts[i]}`, bytes.subarray(ranges[i][0], ranges[i][1]));
+  try {
+    const r = await run("cmd.exe", ["/d", "/c", "copy", "/b", "/y", parts.join("+"), name], { cwd: dataDir() ? `${dataDir()}\\${dir}` : dir, timeoutMs: 30000 });
+    const size = (await stat(`${dir}/${name}`)).size;
+    if (size !== bytes.length) throw new Error(`copy ${name}: ${size} != ${bytes.length} (exit ${r.code})`);
+  } finally {
+    for (const part of parts) await unlink(`${dir}/${part}`).catch(() => {});
+  }
+}
+
+/** 约 40MB，只在第一次运行或换版本时写；version.txt 最后写，写到一半中断下次会重写 */
+async function ensureOcrFiles(): Promise<void> {
+  try {
+    if ((await readFile("ocr/version.txt", "utf8")).trim() === OCR_FILES_VERSION) {
+      await Promise.all(OCR_FILES.map(([name]) => stat(`ocr/${name}`)));
+      return;
+    }
+  } catch {
+    /* 没有或不全：重写 */
+  }
+  const started = Date.now();
+  await mkdir("ocr", { recursive: true });
+  for (const [name, url] of OCR_FILES) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`fetch ${name} failed: ${res.status}`);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    try {
+      await writeLargeFile("ocr", name, bytes);
+    } catch (e) {
+      // 旧的 shot.exe 还加载着 onnxruntime.dll（升级后第一次启动）：清掉再写
+      log("shot", "write-ocr-failed", { name, error: String((e as Error)?.message ?? e) });
+      await run("cmd.exe", ["/c", "taskkill", "/IM", "shot.exe", "/F"], { timeoutMs: 8000 }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 400));
+      await writeLargeFile("ocr", name, bytes);
+    }
+  }
+  await writeFile("ocr/version.txt", OCR_FILES_VERSION);
+  log("shot", "ocr-files-written", { version: OCR_FILES_VERSION, ms: Date.now() - started });
+}
+
 function stopShotProcess() {
   if (!current) return;
   const child = current;
@@ -140,6 +216,8 @@ function startShotProcess() {
     .catch(() => {})
     .then(async () => {
       await ensureBinary();
+      // OCR 文件写不了不影响截图本身：识别时 shot.exe 会报 ocr-model-missing
+      await ensureOcrFiles().catch((e: unknown) => log("shot", "ocr-files-failed", { error: String((e as Error)?.message ?? e) }));
       if (seq !== startSeq) return;
       const s = settings().shot;
       const child = spawn("cmd.exe", ["/c", "shot.exe", "--hotkey", s.hotkey, "--ocr", s.ocr], { lines: true, stdin: "pipe" });
