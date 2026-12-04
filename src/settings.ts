@@ -57,6 +57,16 @@ export interface YoudaoSettings {
   appSecret: string;
 }
 
+/** 截图：全局快捷键与识别文字的方式 */
+export type OcrEngine = "windows" | "ai";
+export interface ShotSettings {
+  /** 截图快捷键（shot.exe 用 RegisterHotKey 注册），如 "alt+w"；"none" 不注册 */
+  hotkey: string;
+  /** 截图翻译 / 识别文字用的 OCR：windows = 系统自带（离线），ai = 发给「模型配置」里的模型识图 */
+  ocr: OcrEngine;
+}
+export const SHOT_HOTKEYS = ["alt+w", "alt+a", "ctrl+alt+a", "ctrl+shift+x", "f1", "ctrl+f1", "none"] as const;
+
 export type ThemeName = "system" | "light" | "dark" | "pink";
 export type PopupFontSize = "sm" | "md" | "lg" | "xl";
 export type PopupWidth = "narrow" | "normal" | "wide";
@@ -85,6 +95,7 @@ export interface Settings {
   mouseButton: MouseButtonName;
   /** 长按判定毫秒数，100–2000，默认 250（旧版 ConfigService.cs:89-93） */
   longPressDelay: number;
+  shot: ShotSettings;
   ai: AiSettings;
   baidu: BaiduSettings;
   youdao: YoudaoSettings;
@@ -355,6 +366,7 @@ export const DEFAULT_SETTINGS: Settings = {
   disabledProviders: [],
   mouseButton: "middle",
   longPressDelay: 250,
+  shot: { hotkey: "alt+w", ocr: "windows" },
   ai: {
     endpoint: "",
     apiKey: "",
@@ -394,6 +406,7 @@ function coerce(value: unknown): Settings {
   const baidu = (typeof raw.baidu === "object" && raw.baidu ? raw.baidu : {}) as Record<string, any>;
   const youdao = (typeof raw.youdao === "object" && raw.youdao ? raw.youdao : {}) as Record<string, any>;
   const sync = (typeof raw.sync === "object" && raw.sync ? raw.sync : {}) as Record<string, any>;
+  const shot = (typeof raw.shot === "object" && raw.shot ? raw.shot : {}) as Record<string, any>;
   const D = DEFAULT_SETTINGS;
   return {
     theme: oneOf(raw.theme, ["system", "light", "dark", "pink"] as const, D.theme),
@@ -409,6 +422,10 @@ function coerce(value: unknown): Settings {
       : [],
     mouseButton: oneOf(raw.mouseButton, ["left", "right", "middle", "x1", "x2"] as const, D.mouseButton),
     longPressDelay: num(raw.longPressDelay, 100, 2000, D.longPressDelay),
+    shot: {
+      hotkey: oneOf(shot.hotkey, SHOT_HOTKEYS, D.shot.hotkey),
+      ocr: oneOf(shot.ocr, ["windows", "ai"] as const, D.shot.ocr),
+    },
     ai: {
       endpoint: str(ai.endpoint, ""),
       apiKey: str(ai.apiKey, ""),

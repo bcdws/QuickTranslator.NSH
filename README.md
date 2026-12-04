@@ -34,7 +34,8 @@ DC.Translator（.NET Framework 4.8）。界面全部由应用自己的 `src/ui` 
 | 窗口位置与弹框大小（新增） | ✅ | 窗口默认居中、移动后记住；弹框随内容收放（单词最宽 400、长段落最宽 600），手动缩放只对本次有效 |
 | 开机启动、单实例、托盘驻留、第一次运行引导 | ✅ | 程序与托盘图标沿用旧版 |
 | 收藏云同步（旧版 Cloudflare Worker + 账号） | ✅ 改为 GitHub | 设置「收藏同步」填自己的私有仓库和 Token；收藏、查词记录、复习进度合并同步，删除也会同步 |
-| 截图取词 / 框选识别（PP-OCR + ONNX） | ➖ 未移植 | 需要单独的识别进程与模型，后续扩展 |
+| 截图翻译 / 识别文字（旧版 PP-OCR + ONNX） | ✅ 改为截图助手 | `helper/shot/`，交互参照 PixPin：冻屏后自动识别窗口 / 控件、拖动框选、放大镜取色、8 个手柄微调；文字用 Windows 自带 OCR（离线）或 AI 识图，结果进查词弹框或复制 |
+| 截图标注、贴图、保存（新增） | ✅ | 矩形、椭圆、箭头、画笔、记号笔、马赛克、文字、序号，撤销 / 重做；贴图可拖动、滚轮缩放、Ctrl+滚轮调透明度 |
 | 中英双语界面 | ➖ 未移植 | 界面只有中文 |
 | 在线升级（旧版 Velopack + R2） | ✅ 改为 GitHub Releases | 启动后与每 6 小时检查，验签后下载替换并重启；托盘与「关于」可手动检查 |
 
@@ -54,6 +55,9 @@ src/lookup.ts / session.ts   并发查询编排、原形、查询次数、收藏
 src/review.ts / reminder.ts  间隔重复调度、连续天数、复习提醒
 src/theme.ts                 主题切换（粉色为整套令牌）
 helper/Helper.cs             鼠标钩子助手（C#，系统自带 csc 编译）
+helper/shot/                 截图助手：冻屏框选、窗口识别、标注、贴图、Windows OCR（C#）
+helper/build.ps1             编译两个助手
+src/shotProc.ts              截图助手的进程管理、快捷键配置、AI 识图提示词
 ```
 
 数据保存在应用数据目录（打包版为 `%APPDATA%\com.dc.quicktranslator`）：`settings.json`、`library.json`、
@@ -65,10 +69,11 @@ helper/Helper.cs             鼠标钩子助手（C#，系统自带 csc 编译�
 # 安装 NSH（PowerShell）
 irm https://nsh.dev/install.ps1 | iex
 
-# 编译鼠标取词 helper（只需系统自带 .NET Framework csc）
-C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /out:helper\helper.exe helper\Helper.cs `
-  /r:"C:\Windows\Microsoft.NET\assembly\GAC_MSIL\UIAutomationClient\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationClient.dll" `
-  /r:"C:\Windows\Microsoft.NET\assembly\GAC_MSIL\UIAutomationTypes\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationTypes.dll"
+# 编译鼠标取词 helper.exe 与截图 shot.exe（只需系统自带 .NET Framework csc）
+./helper/build.ps1
+
+# 截图助手的 OCR 自测：识别一张图片，把结果打到控制台
+./helper/shot.exe --ocr-file sample.png
 
 nsh check      # 类型检查
 nsh test       # 无头测试（98 个：翻译源与选源、原形、收藏、导出、复习调度、AI 流式与用量、链接识别…）

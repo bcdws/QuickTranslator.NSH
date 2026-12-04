@@ -32,7 +32,8 @@ import {
   type ProviderKey,
   DEFAULT_AI_PROMPT,
   DEFAULT_SENTENCE_PROMPT,
-  MOUSE_BUTTON_LABEL, dataDir, saveError, settings, updateSettings, type MouseButtonName } from "../settings";
+  MOUSE_BUTTON_LABEL, SHOT_HOTKEYS, dataDir, saveError, settings, updateSettings, type MouseButtonName, type OcrEngine } from "../settings";
+import { shotHotkeyOk } from "../shotProc";
 import { launchAtLogin, setLaunchAtLogin } from "../launch";
 import { checkForUpdatesNow, download, installLater, installNow, skipVersion, updateProgress, updateState } from "../update";
 import { currentSettingsSection, setSettingsSection, type SettingsSection } from "../store/nav";
@@ -56,6 +57,20 @@ const FONT_OPTIONS = [
   { value: "md", label: "标准" },
   { value: "lg", label: "大" },
   { value: "xl", label: "特大" },
+];
+const HOTKEY_LABEL: Record<(typeof SHOT_HOTKEYS)[number], string> = {
+  "alt+w": "Alt + W",
+  "alt+a": "Alt + A",
+  "ctrl+alt+a": "Ctrl + Alt + A",
+  "ctrl+shift+x": "Ctrl + Shift + X",
+  f1: "F1",
+  "ctrl+f1": "Ctrl + F1",
+  none: "不使用",
+};
+const SHOT_HOTKEY_OPTIONS = SHOT_HOTKEYS.map((value) => ({ value, label: HOTKEY_LABEL[value] }));
+const OCR_OPTIONS = [
+  { value: "windows", label: "Windows 自带" },
+  { value: "ai", label: "AI 识图" },
 ];
 const WIDTH_OPTIONS = [
   { value: "narrow", label: "窄" },
@@ -103,6 +118,43 @@ function GeneralSection() {
             />
             <Text class="w-16 text-right text-sm text-foreground font-mono tabular-nums">{settings().longPressDelay} ms</Text>
           </View>
+        </Row>
+      </Group>
+
+      <Group
+        title="截图"
+        footer="按快捷键冻结屏幕后框选：鼠标下的窗口和控件会自动高亮（Tab 切换），单击选中，拖动自己画框。选好后可以标注、翻译、识别文字、贴到屏幕上、保存或复制；右键或 Esc 取消。"
+      >
+        <Row
+          label="截图快捷键"
+          error={shotHotkeyOk() === false ? "这个快捷键被别的程序占用了，请换一个" : ""}
+          description="托盘菜单里的「截图」也可以开始截图。"
+        >
+          <Select
+            testID="shot-hotkey-select"
+            accessibilityLabel="截图快捷键"
+            class="w-36"
+            options={SHOT_HOTKEY_OPTIONS}
+            value={settings().shot.hotkey}
+            onChange={(v) => updateSettings((s) => ({ ...s, shot: { ...s.shot, hotkey: v } }))}
+          />
+        </Row>
+        <Row
+          stacked
+          label="识别文字"
+          description={
+            settings().shot.ocr === "windows"
+              ? "用 Windows 自带的文字识别，离线、速度快。"
+              : "把截图发给「模型配置」里的模型识别，需要模型支持识图；准确些，但慢一点，截图会上传。"
+          }
+        >
+          <Segmented
+            testID="shot-ocr"
+            accessibilityLabel="识别文字的方式"
+            options={OCR_OPTIONS}
+            value={settings().shot.ocr}
+            onChange={(v) => updateSettings((s) => ({ ...s, shot: { ...s.shot, ocr: v as OcrEngine } }))}
+          />
         </Row>
       </Group>
 
@@ -286,7 +338,7 @@ function UsageRow(props: { label: string; u: TokenUsage; strong?: boolean }) {
 }
 
 function purposeSummary(byPurpose: Record<AiPurpose, TokenUsage>): string {
-  return (["lookup", "examples"] as const)
+  return (["lookup", "examples", "ocr"] as const)
     .filter((p) => byPurpose[p].requests)
     .map((p) => {
       const u = byPurpose[p];

@@ -10,7 +10,7 @@
 //   → 2026-12-01 15:20:01.123 #k3f9 [lookup] run gen=3 providers=youdao,ai
 import { readdir, readFile, unlink, writeFile, mkdir } from "fs/promises";
 
-export type LogScope = "app" | "helper" | "popup" | "lookup" | "ai" | "settings";
+export type LogScope = "app" | "helper" | "shot" | "popup" | "lookup" | "ai" | "settings";
 export type LogData = Record<string, string | number | boolean | null | undefined>;
 
 const RING_SIZE = 500;
