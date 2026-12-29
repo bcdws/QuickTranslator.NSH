@@ -45,6 +45,7 @@ export function Slider(props: {
   max: number;
   step?: number;
   onChange: (value: number) => void;
+  onChangeEnd?: (value: number) => void;
   accessibilityLabel: string;
   testID?: string;
   class?: string;
@@ -58,6 +59,7 @@ export function Slider(props: {
       max={props.max}
       step={props.step ?? 1}
       onChange={(e) => props.onChange(e.value as number)}
+      onChangeEnd={(e) => props.onChangeEnd?.(e.value as number)}
       class={`h-6 justify-center ${props.class ?? ""}`}
       trackClass="h-6 justify-center"
       indicatorClass="h-1 rounded-full bg-fill"
@@ -161,7 +163,7 @@ export function Segmented(props: {
 // ---------- SideTabs（左侧导航：选中行是浮起的白色卡片 + 柔和投影，文字保持正文色） ----------
 
 export function SideTabs(props: {
-  options: (TabOption & { icon?: IconName })[];
+  options: (TabOption & { icon?: IconName; status?: string })[];
   value: string;
   onChange: (value: string) => void;
   accessibilityLabel: string;
@@ -192,6 +194,9 @@ export function SideTabs(props: {
             >
               {o().label}
             </Text>
+            <If when={o().status}>
+              <Text class="flex-1 text-right text-xs text-warning">{o().status}</Text>
+            </If>
           </Tab>
         )}
       </Each>

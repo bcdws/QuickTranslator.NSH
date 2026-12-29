@@ -65,7 +65,7 @@ export function LookupPage() {
         </View>
         <Scroll class="flex-1">
           <View class="gap-2.5 px-4 pb-4">
-            <ResultList slots={session.lookup.slots()} testPrefix="result" />
+            <ResultList slots={session.lookup.slots()} query={session.query()} retry={() => session.run(session.query())} testPrefix="result" />
           </View>
         </Scroll>
       </If>

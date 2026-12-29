@@ -14,7 +14,8 @@ import { parseAiSenses } from "../senses";
 import { CopyButton, PronounceButton, SessionInfo, StarButton } from "../components/SessionActions";
 import { createLookupSession } from "../session";
 import type { CaptureContext } from "../context";
-import { settings, type PopupWidth } from "../settings";
+import { settings } from "../settings";
+import { POPUP_MAX_WIDTH } from "../ui/popupStyle";
 import { isWordOrPhrase, termTypeOf } from "../lemma";
 import { placePopup } from "../popupPlacement";
 import { log, stackHere, textInfo } from "../log";
@@ -27,11 +28,6 @@ export const POPUP_MIN_SIZE = { width: 260, height: 120 };
 export const POPUP_OPEN_SIZE = { width: 280, height: 140 };
 /** 跟随内容时的宽度范围：下限固定，上限是设置里的「最大宽度」档位 */
 const MIN_WIDTH = 260;
-// 单词 / 短语（5 词以内）的释义行短，窄一些；长文本、段落宽一些，同样的译文排出来行数少、弹框不会太高
-const MAX_WIDTH: Record<"word" | "text", Record<PopupWidth, number>> = {
-  word: { narrow: 340, normal: 400, wide: 480 },
-  text: { narrow: 500, normal: 600, wide: 700 },
-};
 /** 跟随内容时的最大高度：单词弹框信息多一些，长文本译文读一屏即可 */
 const MAX_HEIGHT = { word: 460, text: 380 };
 /** 内容只超出最大高度这么多时，放高弹框而不是出滚动条 */
@@ -163,7 +159,7 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
   return (
     <View
       class={`${fitted() ? "" : "flex-1 "}overflow-hidden rounded-[14px] border border-input bg-paper`}
-      style={fitted() ? { ...enter.style, minWidth: MIN_WIDTH, maxWidth: MAX_WIDTH[longText() ? "text" : "word"][settings().popupWidth] } : enter.style}
+      style={fitted() ? { ...enter.style, minWidth: MIN_WIDTH, maxWidth: POPUP_MAX_WIDTH[longText() ? "text" : "word"][settings().popupWidth] } : enter.style}
     >
       {/* 标题栏：纯纸色，不铺格子，下面一条细线和正文分开 */}
       <View class="border-b border-border" onLayout={(e) => barHeight.set(e.bounds.size.height)}>
@@ -251,6 +247,8 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
         <Scroll class={fitted() ? "" : "flex-1"} style={scrollStyle()}>
           <View class="px-4 pb-4 pt-3" onLayout={(e) => contentHeight.set(e.bounds.size.height)}>
             <PrimarySections
+              query={session.query()}
+              retry={() => session.run(session.query(), props.context)}
               mode={sentence() ? "sentence" : "translation"}
               primary={session.lookup.primary()}
               ai={aiSlot()}

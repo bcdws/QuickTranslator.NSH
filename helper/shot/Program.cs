@@ -12,12 +12,12 @@
 // 用法：shot.exe --hotkey alt+w --ocr local
 // 协议：stdout 每行一个 JSON 事件（UTF-8）：
 //   {"event":"ready"}
-//   {"event":"hotkey","ok":true|false,"hotkey":"alt+w"}       注册全局快捷键的结果（被别的程序占用时 ok=false）
+//   {"event":"hotkey","ok":true|false,"hotkey":"alt+w","request":1}   注册结果。录制时回传请求号，常规配置为 0。
 //   {"event":"shot","state":"open"|"cancel"|"done","action":..}  截图界面打开 / 取消 / 完成（记日志用）
 //   {"event":"result","action":"translate"|"ocr","image":"shots/last.png","x":..,"y":..,"w":..,"h":..,
 //      "text":..（本地 OCR 的结果）, "ocrError":..（本地 OCR 不可用）}   x/y/w/h 是截图区域的屏幕物理像素
 //   {"event":"focus","ok":..} / {"event":"error","message":..,"stack":..}
-// stdin 每行一条命令：shot（开始截图）、config hotkey=<键> ocr=<local|ai>、focus <URL 编码的窗口标题>、quit。
+// stdin 每行一条命令：shot（开始截图）、config hotkey=<键> ocr=<local|ai> [request=<编号>]、focus <URL 编码的窗口标题>、quit。
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -103,19 +103,29 @@ namespace QuickTranslator.Shot
 
         // ---------- 全局快捷键 ----------
 
-        private const int HotkeyId = 1;
+        private static int _hotkeyId;
 
-        private static void ApplyHotkey(string spec)
+        private static void ApplyHotkey(string spec, int request = 0)
         {
             spec = (spec ?? "").Trim().ToLowerInvariant();
-            if (spec == _hotkey) return;
-            Native.UnregisterHotKey(_host.Handle, HotkeyId);
-            _hotkey = spec;
-            if (spec == "" || spec == "none") return;
-            uint mods, vk;
-            bool ok = ParseHotkey(spec, out mods, out vk)
-                && Native.RegisterHotKey(_host.Handle, HotkeyId, mods | Native.MOD_NOREPEAT, vk);
-            Emit("{\"event\":\"hotkey\",\"ok\":" + (ok ? "true" : "false") + ",\"hotkey\":\"" + JsonEscape(spec) + "\"}");
+            if (spec == _hotkey && request == 0) return;
+            bool ok = true;
+            if (spec != _hotkey)
+            {
+                // 两个 ID 轮换，只有新组合注册成功才释放原组合。失败时仍可重试同一个键。
+                int nextId = spec == "none" ? 0 : (_hotkeyId == 1 ? 2 : 1);
+                uint mods, vk;
+                ok = nextId == 0 || (ParseHotkey(spec, out mods, out vk)
+                    && Native.RegisterHotKey(_host.Handle, nextId, mods | Native.MOD_NOREPEAT, vk));
+                if (ok)
+                {
+                    if (_hotkeyId != 0) Native.UnregisterHotKey(_host.Handle, _hotkeyId);
+                    _hotkeyId = nextId;
+                    _hotkey = spec;
+                }
+            }
+            Emit("{\"event\":\"hotkey\",\"ok\":" + (ok ? "true" : "false") + ",\"hotkey\":\"" + JsonEscape(spec)
+                + "\",\"request\":" + request + "}");
         }
 
         /// <summary>"ctrl+alt+a" / "alt+w" / "f1" / "shift+printscreen" → 修饰键 + 虚拟键码</summary>
@@ -236,15 +246,19 @@ namespace QuickTranslator.Shot
 
         private static void ApplyConfig(string args)
         {
+            string hotkey = null;
+            int request = 0;
             foreach (var pair in args.Split(' '))
             {
                 int eq = pair.IndexOf('=');
                 if (eq <= 0) continue;
                 var key = pair.Substring(0, eq);
                 var value = pair.Substring(eq + 1);
-                if (key == "hotkey") ApplyHotkey(value);
+                if (key == "hotkey") hotkey = value;
+                else if (key == "request") int.TryParse(value, out request);
                 else if (key == "ocr") OcrMode = value == "ai" ? "ai" : "local";
             }
+            if (hotkey != null) ApplyHotkey(hotkey, request);
         }
 
         private static void RunOnUi(Action action)

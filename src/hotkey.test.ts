@@ -1,6 +1,7 @@
 // 截图快捷键：设置值规范化、录制时按键 → 快捷键、显示文字、托盘菜单的写法。
 import { expect, test } from "nsh/test";
 import { formatHotkey, hotkeyFromKey, menuShortcut, normalizeHotkey } from "./settings";
+import { createHotkeyRegistration } from "./shotProc";
 
 const mods = (m: Partial<{ control: boolean; alt: boolean; shift: boolean; platform: boolean }> = {}) => ({
   control: false,
@@ -51,4 +52,55 @@ test("显示与托盘：Ctrl + Alt + A；不使用；Win 组合和特殊键不�
   expect(menuShortcut("win+s")).toBe(undefined);
   expect(menuShortcut("printscreen")).toBe(undefined);
   expect(menuShortcut("none")).toBe(undefined);
+});
+
+test("新快捷键注册失败恢复原键，取消后的迟到回执不生效，重试成功才写入", () => {
+  let saved = "alt+w";
+  const registration = createHotkeyRegistration(() => saved, (key) => { saved = key; }, () => true);
+  const messages: string[] = [];
+  const enter = () => {
+    registration.begin();
+    expect(registration.active()).toBe("none");
+    registration.register("ctrl+f6", (error) => messages.push(error));
+    expect(registration.active()).toBe("ctrl+f6");
+    expect(saved).toBe("alt+w");
+    return registration.request();
+  };
+
+  const first = enter();
+  registration.receive({ request: first, hotkey: "ctrl+f6", ok: false });
+  expect(messages[0]).toContain("无法注册");
+  expect(registration.active()).toBe("alt+w");
+  expect(registration.recording()).toBe(false);
+
+  const cancelled = enter();
+  registration.cancel();
+  expect(registration.active()).toBe("alt+w");
+  const retry = enter();
+  registration.receive({ request: cancelled, hotkey: "ctrl+f6", ok: true });
+  registration.receive({ request: retry, hotkey: "ctrl+f7", ok: true });
+  expect(saved).toBe("alt+w");
+  expect(messages.length).toBe(1);
+  registration.receive({ request: retry, hotkey: "ctrl+f6", ok: true });
+  expect(saved).toBe("ctrl+f6");
+  expect(messages[1]).toBe("");
+  expect(registration.recording()).toBe(false);
+});
+
+test("截图助手中断或未就绪时退出录制并保留原配置", () => {
+  let saved = "alt+w";
+  let connected = true;
+  const registration = createHotkeyRegistration(() => saved, (key) => { saved = key; }, () => connected);
+  const errors: string[] = [];
+  registration.begin();
+  registration.register("ctrl+f8", (error) => errors.push(error));
+  connected = false;
+  registration.disconnected();
+  expect(registration.active()).toBe("alt+w");
+  expect(errors[0]).toContain("已断开");
+  registration.begin();
+  registration.register("ctrl+f9", (error) => errors.push(error));
+  expect(registration.recording()).toBe(false);
+  expect(errors[1]).toContain("尚未就绪");
+  expect(saved).toBe("alt+w");
 });

@@ -12,9 +12,8 @@ import { dictExamples, dictSenses, type Slot } from "../lookup";
 import type { DictInfo } from "../providers";
 import { errorText, type TextScale } from "./ResultCard";
 import { mergeSenses, parseAiSenses, posKey } from "../senses";
-
-const FONT: Record<TextScale, number> = { sm: 13, md: 14, lg: 16, xl: 18 };
-const lineOf = (px: number) => Math.round(px * 1.7);
+import { ServiceHelp } from "./ServiceHelp";
+import { POPUP_FONT, popupLineHeight as lineOf } from "../ui/popupStyle";
 
 /** 小节：浅墨色小标题 + 细线（加载中时标题后面跳动的省略号） */
 function Section(props: { title: string; loading?: boolean; testID?: string; children?: JSX.Element | JSX.Element[] }) {
@@ -80,6 +79,8 @@ export function waitingLabel(ai: Slot | null | undefined, now: number): string {
  * props 是响应式 getter，组件体只执行一次，所以全部用函数在 JSX 里现取。
  */
 export function PrimarySections(props: {
+  query: string;
+  retry: () => void;
   mode: ResultMode;
   primary: Slot | null;
   ai: Slot | null;
@@ -88,7 +89,7 @@ export function PrimarySections(props: {
   dictionary?: DictInfo | null;
   scale?: TextScale;
 }) {
-  const px = () => FONT[props.scale ?? "md"];
+  const px = () => POPUP_FONT[props.scale ?? "md"];
   const body = () => ({ fontSize: px(), lineHeight: lineOf(px()) });
   const usable = (s: Slot | null) => (s && !hiddenError(s) ? s : null);
   const primary = () => usable(props.primary);
@@ -256,9 +257,13 @@ export function PrimarySections(props: {
         </If>
 
         <If when={!hasBody()}>
-          <Text testID="lookup-status" class="text-ink-muted" style={{ fontSize: 13, lineHeight: 20 }}>
-            {settled() ? "没有查到结果" : waitingText()}
-          </Text>
+          <If when={settled() && props.slots.every(hiddenError)} else={
+            <Text testID="lookup-status" class="text-ink-muted" style={{ fontSize: 13, lineHeight: 20 }}>
+              {settled() ? "没有查到结果" : waitingText()}
+            </Text>
+          }>
+            <ServiceHelp query={props.query} retry={props.retry} />
+          </If>
         </If>
 
         {/* 模型失败（额度用完、限流、断网、超时等）要说出来，不能悄悄只剩机翻；界面上不出现「AI」字样 */}

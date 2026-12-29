@@ -14,7 +14,7 @@
 //   - 启动失败兜底：taskkill 清掉一切残留 helper.exe 后重试一次（旧进程钩子是错键位的根源）。
 import { spawn, run, type ChildProcess } from "process";
 import { writeFile, readFile } from "fs/promises";
-import { computed, effect, signal } from "nsh";
+import { computed, effect, signal, untracked } from "nsh";
 import { settings, type MouseButtonName } from "./settings";
 import helperUrl from "../helper/helper.exe?url";
 import { log, textInfo } from "./log";
@@ -163,7 +163,8 @@ async function killStrayHelpers(): Promise<void> {
 function startHelper() {
   stopHelper();
   const seq = ++startSeq;
-  const s = settings();
+  // watchHelperSettings 已筛过需要重启的字段，避免再次订阅完整设置。
+  const s = untracked(settings);
   const button = BUTTON_NAMES[s.mouseButton] ?? "middle";
   const delay = String(Math.max(100, Math.min(2000, s.longPressDelay)));
 

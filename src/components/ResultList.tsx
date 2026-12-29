@@ -7,8 +7,9 @@ import { ResultCard, errorText, isSlotHidden, type TextScale } from "./ResultCar
 import { providerLabel, providerRank } from "../providers";
 import { settings } from "../settings";
 import type { Slot } from "../lookup";
+import { ServiceHelp } from "./ServiceHelp";
 
-export function ResultList(props: { slots: Slot[]; scale?: TextScale; testPrefix?: string }) {
+export function ResultList(props: { slots: Slot[]; query: string; retry: () => void; scale?: TextScale; testPrefix?: string }) {
   const visible = computed(() => {
     const disabled = new Set<string>(settings().disabledProviders);
     return props.slots
@@ -29,6 +30,9 @@ export function ResultList(props: { slots: Slot[]; scale?: TextScale; testPrefix
 
   return (
     <View class="gap-2">
+      <If when={props.slots.length > 0 && visible().length === 0}>
+        <ServiceHelp query={props.query} retry={props.retry} />
+      </If>
       <If when={results().length}>
         <Surface variant="glass" padding="none">
           <Each of={results()} key={(s) => s.id}>

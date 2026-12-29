@@ -63,6 +63,7 @@ test("填写百度 APP ID 与密钥后出现百度翻译结果", async () => {
   await app.press("id:provider-config-baidu");
   await app.type("id:baidu-appid", "2015063000000001");
   await app.type("id:baidu-secret", "12345678");
+  await app.press("id:baidu-apply");
   await app.type("id:query-input", "apple");
   await app.keyboard.press("Return");
   await app.waitFor("text:苹果");
@@ -175,6 +176,7 @@ test("AI：流式回复第一行是原形，显示原形徽标；用量统计记
   await app.press("id:open-settings");
   await app.press("id:nav-ai");
   await app.type("id:endpoint-input", "https://ai.example.com/v1");
+  await app.press("id:ai-apply");
   await app.type("id:query-input", "running");
   await app.press("id:query-button");
   await app.waitFor("text:v. 跑；运行");
@@ -206,6 +208,7 @@ async function popupLookup(word: string, aiStub: object) {
   await app.press("id:open-settings");
   await app.press("id:nav-ai");
   await app.type("id:endpoint-input", "https://ai.example.com/v1");
+  await app.press("id:ai-apply");
   await app.press("id:open-popup");
   await app.waitFor("id:popup-query");
   return app;
@@ -272,6 +275,7 @@ test("弹框：谐音与「本句」由模型给，词性义项与例句由有�
   await app.press("id:open-settings");
   await app.press("id:nav-ai");
   await app.type("id:endpoint-input", "https://ai.example.com/v1");
+  await app.press("id:ai-apply");
   await app.press("id:open-popup");
   await app.waitFor("id:popup-query");
   const joined = () => app.texts().join("").replaceAll(" ", " ");
@@ -356,6 +360,7 @@ test("长文本弹框：超过 20 个词只调用 AI，不显示原文", async (
   await app.press("id:open-settings");
   await app.press("id:nav-ai");
   await app.type("id:endpoint-input", "https://ai.example.com/v1");
+  await app.press("id:ai-apply");
   await app.press("id:open-popup");
   await app.waitFor("id:section-sentence");
   // 译文按字换行渲染成多段文字：拼起来比较
@@ -385,6 +390,7 @@ test("翻译源：设置中关闭的源不查询、不显示", async () => {
   await app.press("id:provider-config-baidu");
   await app.type("id:baidu-appid", "2015063000000001");
   await app.type("id:baidu-secret", "12345678");
+  await app.press("id:baidu-apply");
   await app.press("id:provider-youdao"); // 关闭有道
   await app.type("id:query-input", "hello");
   await app.press("id:query-button");
@@ -430,6 +436,7 @@ test("收藏同步：私有仓库里别的电脑的收藏合并进来，本机�
   await app.type("id:sync-token", "github_pat_test");
   await app.press("id:sync-test");
   await app.waitFor("text:可以同步到私有仓库 me/vocab");
+  await app.press("id:sync-apply");
   await app.press("id:sync-now");
   await app.waitUntil(() => app.texts().some((t) => t.startsWith("上次同步：")));
   // 上传的是合并后的词库：本机的 local + 远端的 remote

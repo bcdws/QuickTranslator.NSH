@@ -2,8 +2,8 @@
 // - max_tokens 来自设置（推理模型的思考也算在内，默认 2000）；
 // - 设置中的「额外参数」（JSON 对象）合并到请求体顶层，同名字段以额外参数为准；
 // - 带 stream_options.include_usage 获取用量；服务不认识这个参数时去掉重试一次并记住该地址，用量改为按字数估算；
-// - 每次调用记入用量统计（store/usage）。
-import { settings } from "./settings";
+// - 业务调用记入用量统计（store/usage），独立的连接测试除外。
+import { settings, type AiSettings } from "./settings";
 import { estimateTokens, recordUsage, type AiPurpose } from "./store/usage";
 import { log } from "./log";
 
@@ -48,8 +48,26 @@ export function parseExtraParams(text: string): Record<string, unknown> | null {
   }
 }
 
-export async function chat(opts: ChatOptions): Promise<string> {
-  const { endpoint, apiKey, model, maxTokens, extraParams } = settings().ai;
+type Connection = Pick<AiSettings, "endpoint" | "apiKey" | "model">;
+
+export function chat(opts: ChatOptions): Promise<string> {
+  return requestChat(opts, settings().ai);
+}
+
+/** 测试只使用草稿中的连接参数。固定短消息，避免带出用户提示词、查询历史或自定义 messages。 */
+export async function testAiConnection(connection: Connection, signal: AbortSignal): Promise<void> {
+  const response = await requestChat(
+    { system: "Reply with OK.", user: "Test", purpose: "test", temperature: 0.3, signal, idleTimeoutMs: 15_000 },
+    { ...connection, maxTokens: 64, extraParams: "" }
+  );
+  if (!response.trim()) throw new Error("empty-response");
+}
+
+async function requestChat(
+  opts: Omit<ChatOptions, "purpose"> & { purpose: AiPurpose | "test" },
+  config: Connection & Pick<AiSettings, "maxTokens" | "extraParams">
+): Promise<string> {
+  const { endpoint, apiKey, model, maxTokens, extraParams } = config;
   if (!endpoint.trim()) throw new Error("ai-not-configured");
   const url = endpoint.trim().replace(/\/+$/, "") + "/chat/completions";
   const extra = parseExtraParams(extraParams) ?? {};
@@ -119,11 +137,12 @@ export async function chat(opts: ChatOptions): Promise<string> {
     return await stream();
   } catch (e) {
     const error = timedOut ? "ai-timeout" : String((e as Error)?.message ?? e);
-    log("ai", "fail", { rid, ms: ms(), error, timedOut: timedOut || undefined });
+    log("ai", "fail", { rid, ms: ms(), error: opts.purpose === "test" ? "test-failed" : error, timedOut: timedOut || undefined });
     if (timedOut) throw new Error("ai-timeout");
     throw e;
   } finally {
     stopIdle();
+    opts.signal?.removeEventListener("abort", callerAbort);
   }
 
   async function stream(): Promise<string> {
@@ -203,16 +222,19 @@ export async function chat(opts: ChatOptions): Promise<string> {
       }
       if (buffer) handleLine(buffer);
     } finally {
-      // 用量：服务返回的为准，否则按字数估算
-      if (usage?.prompt_tokens != null || usage?.completion_tokens != null)
-        recordUsage(opts.purpose, usage.prompt_tokens ?? 0, usage.completion_tokens ?? 0, false);
-      else
-        recordUsage(
-          opts.purpose,
-          estimateTokens(opts.system) + estimateTokens(opts.user) + 8,
-          estimateTokens(full),
-          true
-        );
+      ctrl.signal.removeEventListener("abort", cancelRead);
+      // 连接测试不计入查词等业务用量。
+      if (opts.purpose !== "test") {
+        if (usage?.prompt_tokens != null || usage?.completion_tokens != null)
+          recordUsage(opts.purpose, usage.prompt_tokens ?? 0, usage.completion_tokens ?? 0, false);
+        else
+          recordUsage(
+            opts.purpose,
+            estimateTokens(opts.system) + estimateTokens(opts.user) + 8,
+            estimateTokens(full),
+            true
+          );
+      }
     }
     // 读取被取消时 read() 正常结束：按中止处理，不能当成「回复完了」
     if (ctrl.signal.aborted) throw new Error("aborted");

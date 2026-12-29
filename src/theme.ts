@@ -2,7 +2,7 @@
 //   跟随系统 / 亮色 / 暗色 用 nsh.json 的主题 + setColorScheme；
 //   粉色是另一套令牌（淡粉背景、玫红强调），用 setTheme 整体替换，固定为亮色外观。
 // 令牌名与 nsh.json 完全一致，组件不用关心当前是哪套主题。
-import { effect, setColorScheme, setTheme, type Theme } from "nsh";
+import { computed, effect, setColorScheme, setTheme, type Theme } from "nsh";
 import { settings, type ThemeName } from "./settings";
 
 const PINK_COLORS: Record<string, string> = {
@@ -68,7 +68,8 @@ export function applyTheme(name: ThemeName): void {
 
 /** 设置里的主题变化即时生效 */
 export function watchTheme(): void {
-  effect(() => applyTheme(settings().theme));
+  const theme = computed(() => settings().theme);
+  effect(() => applyTheme(theme()));
 }
 
 export const THEME_OPTIONS: { value: ThemeName; label: string }[] = [

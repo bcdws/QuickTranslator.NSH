@@ -62,7 +62,7 @@ export function ExamplesSection(props: {
               label={items().length ? "重新生成" : "生成例句"}
               loading={busy()}
               disabled={busy() || !examplesAvailable()}
-              tooltip={examplesAvailable() ? undefined : "生成例句需要 AI，请先在「设置 → 模型配置」中配置"}
+              tooltip={examplesAvailable() ? undefined : "生成例句需要 AI，请先在「设置 → AI 模型」中配置"}
               onPress={() => requestExamples(props.word, star()?.explain ?? "")}
             />
           }
@@ -75,7 +75,7 @@ export function ExamplesSection(props: {
           <Text class="text-xs text-destructive">例句生成失败，请稍后重试</Text>
         </If>
         <If when={!busy() && !items().length && !examplesAvailable()}>
-          <Text class="text-xs text-muted-foreground">生成例句需要 AI，请先在「设置 → 模型配置」中配置。</Text>
+          <Text class="text-xs text-muted-foreground">生成例句需要 AI，请先在「设置 → AI 模型」中配置。</Text>
         </If>
         <View class="gap-3" style={appear.style}>
           <Each of={items()} key={(e) => e.en}>

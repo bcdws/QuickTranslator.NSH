@@ -1,6 +1,6 @@
 // Quick Translator —— NSH 版应用外壳：窗口、托盘、全局热键、取词 helper 接线。页面逻辑在 src/pages。
 // 旧版对应：DC.Translator（WPF）App + Bootstrapper。
-import { appInfo, effect, mount, signal, Clipboard, Notifications } from "nsh";
+import { appInfo, computed, effect, mount, signal, Clipboard, Notifications } from "nsh";
 import { flushLog, log, logError, setDebugLogging, textInfo } from "./src/log";
 import { Window, Application, Menu, Tray } from "nsh/desktop";
 import { MainWindow } from "./src/pages/MainWindow";
@@ -19,7 +19,7 @@ import { startReviewReminders } from "./src/reminder";
 import { StarDetailPage } from "./src/pages/StarDetailPage";
 import { HIDDEN_TITLE_BAR, WindowFrame } from "./src/ui";
 import { openPopup } from "./src/popupWindow";
-import { SettingsPage } from "./src/pages/SettingsPage";
+import { SettingsPage, confirmSettingsLeave } from "./src/pages/SettingsPage";
 import { isFirstRun, flushSettings, loadSettings, menuShortcut, settings } from "./src/settings";
 import { isLinkOrPath } from "./src/links";
 import { launchAtLogin, setLaunchAtLogin } from "./src/launch";
@@ -81,13 +81,13 @@ async function handleShotResult(r: ShotResult) {
   let text = r.text;
   if (r.ocrError) {
     // 本地模型用不了（文件缺失、运行库加载失败）：不自动改发给模型——用户选的是不上传截图
-    notify("本地文字识别出错（" + r.ocrError + "）。可以在「设置 → 通用 → 截图」改用 AI 识图。");
+    notify("本地文字识别出错（" + r.ocrError + "）。可以在「设置 → 取词与截图」改用 AI 识图。");
     return;
   }
   if (text === undefined) {
     // 设置为 AI 识图：截图发给模型
-    if (!aiConfigured()) {
-      notify("AI 识图需要先在「设置 → 模型配置」里填好接口。");
+    if (settings().shot.ocr !== "ai" || !aiConfigured()) {
+      notify("请在「设置 → AI 模型」配置接口，并在「取词与截图」选择 AI 识图。");
       return;
     }
     try {
@@ -123,13 +123,14 @@ async function handleShotResult(r: ShotResult) {
 Application.setQuitMode("explicit");
 
 // 托盘：暂停取词、开机启动是勾选项，提示文字显示已暂停（effect 跟随状态刷新）
+const trayShortcut = computed(() => menuShortcut(settings().shot.hotkey));
 effect(() => {
   const paused = capturePaused();
   Tray.set({
     icon: trayIcon,
     tooltip: paused ? "Quick Translator（已暂停取词）" : "Quick Translator",
     menu: [
-      { label: "截图", shortcut: menuShortcut(settings().shot.hotkey), onSelect: () => startShot() },
+      { label: "截图", shortcut: trayShortcut(), onSelect: () => startShot() },
       { label: "显示主窗口", onSelect: () => showMain() },
       { label: "复习", onSelect: () => openReview() },
       { type: "separator" },
@@ -142,7 +143,7 @@ effect(() => {
       } },
       { label: "设置", onSelect: () => openSettings() },
       { type: "separator" },
-      { label: "退出", onSelect: () => Application.quit() },
+      { label: "退出", onSelect: () => void requestQuit() },
     ],
     onClick: () => showMain(),
   });
@@ -202,9 +203,13 @@ function AppRoot() {
         restoreBounds
         title="设置"
         open={isSettingsOpen()}
+        closeOnPress={false}
+        onClosePress={async () => {
+          if (await confirmSettingsLeave()) setSettingsOpen(false);
+        }}
         onOpenChange={(e) => setSettingsOpen(e.open)}
-        defaultSize={{ width: 640, height: 560 }}
-        minSize={{ width: 520, height: 420 }}
+        defaultSize={{ width: 736, height: 620 }}
+        minSize={{ width: 560, height: 420 }}
         titleBar={HIDDEN_TITLE_BAR}
       >
         <WindowFrame title="设置">
@@ -260,7 +265,10 @@ Application.on("reopen", () => showMain());
 
 // 用户要求退出（Ctrl+Q、应用菜单的“退出”、系统会话结束）：先把待写改动 flush，再真正退出。
 // 有 quitRequest 监听时，这几条路径不会自行退出，由这里调用 quit()；quit 监听返回的 promise 会被等待（最多 200ms）。
-Application.on("quitRequest", () => Application.quit());
+async function requestQuit() {
+  if (await confirmSettingsLeave()) Application.quit();
+}
+Application.on("quitRequest", () => void requestQuit());
 // 退出（含安装更新后的重启）时把还在合并窗口里的改动写完：返回 promise，NSH 会等它（最多 200ms）
 Application.on("quit", () => {
   log("app", "quit");
@@ -269,7 +277,8 @@ Application.on("quit", () => {
 
 Promise.all([loadSettings(), loadLibrary(), loadUsage()]).finally(() => {
   // 调试日志跟随设置开关（设置「关于 → 记录调试日志」）
-  effect(() => void setDebugLogging(settings().debugLog));
+  const debugLog = computed(() => settings().debugLog);
+  effect(() => void setDebugLogging(debugLog()));
   log("app", "start", { version: appInfo().version, firstRun: isFirstRun() });
   watchTheme();
   watchHelperSettings();

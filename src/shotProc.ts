@@ -6,7 +6,7 @@
 // 全局快捷键由 shot.exe 自己注册（RegisterHotKey）：收到快捷键的进程才有权把截图界面切到最前面。
 import { spawn, run, type ChildProcess } from "process";
 import { mkdir, readFile, stat, unlink, writeFile } from "fs/promises";
-import { computed, effect, signal } from "nsh";
+import { batch, computed, effect, signal } from "nsh";
 import shotUrl from "../helper/shot.exe?url";
 import ortUrl from "../helper/ocr/onnxruntime.dll?url";
 import msvcpUrl from "../helper/ocr/msvcp140.dll?url";
@@ -16,7 +16,7 @@ import vcrt1Url from "../helper/ocr/vcruntime140_1.dll?url";
 import detUrl from "../helper/ocr/det.onnx?url";
 import recUrl from "../helper/ocr/rec.onnx?url";
 import dictUrl from "../helper/ocr/dict.txt?url";
-import { dataDir, settings } from "./settings";
+import { dataDir, settings, updateSettings } from "./settings";
 import { log, textInfo } from "./log";
 
 /** 截图里识别出文字之后的动作：translate = 打开查词弹框；ocr = 复制文字 */
@@ -43,10 +43,6 @@ let startChain: Promise<void> = Promise.resolve();
 let crashTimes: number[] = [];
 let onResult: ((r: ShotResult) => void) | null = null;
 
-/** 快捷键注册结果：null = 还不知道；false = 被别的程序占用（设置页提示） */
-const hotkeyOk = signal<boolean | null>(null);
-export const shotHotkeyOk = () => hotkeyOk();
-
 export function setShotCallbacks(handlers: { onResult?: (r: ShotResult) => void }) {
   onResult = handlers.onResult ?? onResult;
 }
@@ -72,15 +68,84 @@ export function focusFromShot(title: string) {
   send(`focus ${encodeURIComponent(title)}`);
 }
 
-/** 设置页正在录制快捷键：先注销截图快捷键，不然按下当前的组合会直接开始截图 */
-const hotkeyPaused = signal(false);
-export function setShotHotkeyPaused(paused: boolean) {
-  hotkeyPaused.set(paused);
+// 录制时暂时注销原键。尝试注册新键期间只改变助手的配置，收到同一次请求的成功回执才保存。
+interface HotkeyCheck {
+  hotkey: string;
+  request: number;
+  timer: ReturnType<typeof setTimeout>;
+  done: (error: string) => void;
+}
+export function createHotkeyRegistration(saved: () => string, commit: (key: string) => void, ready: () => boolean) {
+  const state = signal<"idle" | "recording" | HotkeyCheck>("idle");
+  const available = signal<boolean | null>(null);
+  let nextRequest = 0;
+  const pending = () => {
+    const current = state();
+    return typeof current === "object" ? current : null;
+  };
+  const recording = () => state() !== "idle";
+  const active = () => pending()?.hotkey ?? (recording() ? "none" : saved());
+  const begin = () => {
+    if (!recording()) state.set("recording");
+  };
+  const cancel = () => {
+    const check = pending();
+    if (check) clearTimeout(check.timer);
+    state.set("idle");
+  };
+  function finish(check: HotkeyCheck, error: string) {
+    if (pending() !== check) return;
+    batch(() => {
+      if (!error) {
+        available.set(true);
+        if (saved() !== check.hotkey) commit(check.hotkey);
+      }
+      cancel();
+    });
+    check.done(error);
+  }
+  function register(hotkey: string, done: (error: string) => void) {
+    if (state() !== "recording") return;
+    if (!ready()) {
+      cancel();
+      return done("截图助手尚未就绪，请稍后再试。");
+    }
+    const check: HotkeyCheck = {
+      hotkey, request: ++nextRequest,
+      timer: setTimeout(() => finish(check, "截图助手未响应，请重试。"), 3000),
+      done,
+    };
+    state.set(check);
+  }
+  function receive(evt: Record<string, unknown>) {
+    if (evt.request) {
+      const check = pending();
+      if (check && evt.request === check.request && evt.hotkey === check.hotkey) {
+        finish(check, evt.ok === true ? "" : "这个快捷键被占用或无法注册，请换一个。");
+      }
+    } else if (evt.hotkey === saved() && !recording()) {
+      available.set(evt.hotkey === "none" ? null : evt.ok === true);
+    }
+  }
+  function disconnected() {
+    available.set(null);
+    const check = pending();
+    if (check) finish(check, "截图助手已断开，请稍后再试。");
+  }
+  return {
+    begin, cancel, register, receive, disconnected, recording, active,
+    available: () => available(), request: () => pending()?.request ?? 0,
+  };
 }
 
+export const shotHotkey = createHotkeyRegistration(
+  () => settings().shot.hotkey,
+  (hotkey) => updateSettings((s) => ({ ...s, shot: { ...s.shot, hotkey } })),
+  () => !!current
+);
+
 function configLine() {
-  const s = settings().shot;
-  return `config hotkey=${hotkeyPaused() ? "none" : s.hotkey} ocr=${s.ocr}`;
+  return `config hotkey=${shotHotkey.active()} ocr=${settings().shot.ocr} request=${shotHotkey.request()}`;
 }
 
 function logEvent(evt: Record<string, unknown>) {
@@ -217,7 +282,6 @@ function stopShotProcess() {
 function startShotProcess() {
   stopShotProcess();
   const seq = ++startSeq;
-  hotkeyOk.set(null);
   startChain = startChain
     .catch(() => {})
     .then(async () => {
@@ -226,9 +290,11 @@ function startShotProcess() {
       await ensureOcrFiles().catch((e: unknown) => log("shot", "ocr-files-failed", { error: String((e as Error)?.message ?? e) }));
       if (seq !== startSeq) return;
       const s = settings().shot;
-      const child = spawn("cmd.exe", ["/c", "shot.exe", "--hotkey", s.hotkey, "--ocr", s.ocr], { lines: true, stdin: "pipe" });
+      const hotkey = shotHotkey.active();
+      const child = spawn("cmd.exe", ["/c", "shot.exe", "--hotkey", hotkey, "--ocr", s.ocr], { lines: true, stdin: "pipe" });
       current = child;
       child.on("stdout", (line: string) => {
+        if (current !== child) return;
         const text = line.trim();
         if (!text) return;
         let evt: Record<string, unknown>;
@@ -239,7 +305,7 @@ function startShotProcess() {
           return;
         }
         logEvent(evt);
-        if (evt.event === "hotkey") hotkeyOk.set(evt.hotkey === "none" ? null : evt.ok === true);
+        if (evt.event === "hotkey") shotHotkey.receive(evt);
         if (evt.event === "result" && (evt.action === "translate" || evt.action === "ocr")) {
           const n = (v: unknown) => (typeof v === "number" ? v : 0);
           onResult?.({
@@ -260,7 +326,7 @@ function startShotProcess() {
       child.on("exit", () => {
         if (current !== child) return;
         current = null;
-        hotkeyOk.set(null);
+        shotHotkey.disconnected();
         // 意外退出：1 分钟内最多自动重启 5 次
         const now = Date.now();
         crashTimes = crashTimes.filter((t) => now - t < 60_000);
@@ -271,7 +337,7 @@ function startShotProcess() {
           if (seq === startSeq && !current) startShotProcess();
         }, 1000);
       });
-      log("shot", "started", { seq, hotkey: s.hotkey, ocr: s.ocr });
+      log("shot", "started", { seq, hotkey, ocr: s.ocr });
     })
     .catch((e: unknown) => {
       if (seq === startSeq) log("shot", "start-failed", { error: String((e as Error)?.message ?? e) });
@@ -291,8 +357,10 @@ export function watchShotSettings() {
       first = false;
       return;
     }
-    hotkeyOk.set(null);
-    if (!send(line)) startShotProcess();
+    if (!send(line)) {
+      shotHotkey.disconnected();
+      startShotProcess();
+    }
   });
 }
 

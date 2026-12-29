@@ -432,6 +432,16 @@ export function ordinaryReady(id: ProviderId): boolean {
   return !!appId && !!secretKey;
 }
 
+export function ordinaryEnabled(id: ProviderId): boolean {
+  return id !== "ai" && ordinaryReady(id) && !settingsSignal().disabledProviders.includes(id);
+}
+
+/** 设置提示和实际查询共用筛选条件。仅查看可用服务时不进行随机选择。 */
+export function ordinaryOptions(text: string) {
+  const candidates = isLongText(text) ? [] : providers.filter((p) => p.id !== "ai" && fitsOrdinarySource(text, p.id));
+  return { needsModel: candidates.length === 0, available: candidates.filter((p) => ordinaryEnabled(p.id)) };
+}
+
 /**
  * 这次查询用哪些源：普通源（有道 / 百度）只随机选一个，选中哪个就只用哪个翻译，
  * 不再几个源一起查、谁先返回用谁；AI 始终加入（流式，未配置时报 ai-not-configured）。
@@ -439,16 +449,9 @@ export function ordinaryReady(id: ProviderId): boolean {
  * 每次查询时读取设置，设置改动对下一次查询生效。
  */
 export function activeProviders(text: string): Provider[] {
-  const s = settingsSignal();
-  const disabled = new Set<string>(s.disabledProviders);
-  const enabled = s.providerOrder
-    .map((id) => providers.find((p) => p.id === id))
-    .filter((p): p is Provider => !!p && !disabled.has(p.id));
-  const aiProvider = enabled.filter((p) => p.id === "ai");
-  const ordinary = enabled.filter((p) => p.id !== "ai" && ordinaryReady(p.id) && fitsOrdinarySource(text, p.id));
-  if (!ordinary.length || isLongText(text)) return aiProvider;
-  const picked = ordinary[Math.floor(Math.random() * ordinary.length)];
-  return [...ordinary.filter((p) => p.id === picked.id), ...aiProvider];
+  const { available } = ordinaryOptions(text);
+  if (!available.length) return [ai];
+  return [available[Math.floor(Math.random() * available.length)], ai];
 }
 
 /** 显示排序用：源在设置顺序中的位置 */
