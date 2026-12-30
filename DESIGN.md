@@ -26,7 +26,7 @@
 - **颜色**：纸色 + 墨色（主操作、选中、进度）+ 棕褐 / 琥珀（链接、学习阶段、收藏星标、连续天数、警示），不超过三种；印章红只用于删除与错误。
   不用蓝、绿、紫；不用渐变；不用圆点和左边框 / 竖条装饰。
 - **衬线字体**：单词本身（弹框词头、复习卡、收藏详情、收藏列表）用 Georgia（`READING_SERIF`，系统自带）；界面文字仍用系统无衬线。
-- **程序图标**采用炭黑色圆角底板和琥珀色小剑，资源包含 `assets/app.ico`、`app-128.png` 和托盘使用的 `app-32.png`。
+- **程序图标**采用深蓝圆角底板、蓝宝石切面剑刃和金色护手。蓝色与渐变仅用于程序图标。运行 `assets/render-app-icon.ps1` 可从多尺寸 `assets/app.ico` 提取打包用的 `app-128.png` 和托盘用的 `app-32.png`，保留小尺寸简化后的剑刃与剑柄。
 - **按钮族**：primary 实心墨色（查询、复习 N、记得、继续复习）、default 浅纸色（bordered）、secondary 灰色填充（「忘了」「模糊」）、
   ghost 纯文字（plain）、danger 实心红。
 - **学习阶段标签**：英文，字体 Poppins SemiBold 12（`src/ui/fonts.ts`，OFL 许可在 `assets/fonts/`）：New 灰、Learning 蓝、Mastered 琥珀，读屏读中文名称。
