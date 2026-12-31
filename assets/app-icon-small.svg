@@ -1,26 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" stroke-linejoin="round" stroke-linecap="round">
-  <!-- 40px 及以下（托盘）：同一把剑放大占满底板，切面和装饰减到缩小后还分得清的程度 -->
+  <!-- 40px 及以下（托盘）：同一把剑加粗放大，切面和装饰减到缩小后还分得清的程度 -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFC"/><stop offset="1" stop-color="#F3E5C8"/></linearGradient>
-    <linearGradient id="up" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#D6F6FF"/><stop offset=".5" stop-color="#7FD0FF"/><stop offset="1" stop-color="#3D97FF"/></linearGradient>
-    <linearGradient id="dn" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3C8CF8"/><stop offset="1" stop-color="#1235AE"/></linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFE9A0"/><stop offset=".5" stop-color="#FFC043"/><stop offset="1" stop-color="#CF7F17"/></linearGradient>
-    <path id="blade" d="M-70 0L-46 -14L20 -12.5V12.5L-46 14Z"/>
-    <path id="guard" d="M19 -9C19.5 -16 17 -21 13 -26C11.5 -29 14 -33 18 -32C27 -30 32 -19 32.5 -9V9C32 19 27 30 18 32C14 33 11.5 29 13 26C17 21 19.5 16 19 9Z"/>
+    <linearGradient id="bg" x2=".8" y2="1"><stop offset="0" stop-color="#3A68A8"/><stop offset=".5" stop-color="#234680"/><stop offset="1" stop-color="#193463"/></linearGradient>
+    <linearGradient id="up"><stop offset="0" stop-color="#EDFFFF"/><stop offset=".55" stop-color="#A5EFFF"/><stop offset="1" stop-color="#6FDCFF"/></linearGradient>
+    <linearGradient id="dn"><stop offset="0" stop-color="#4FB4FF"/><stop offset=".5" stop-color="#2468F0"/><stop offset="1" stop-color="#2999FF"/></linearGradient>
   </defs>
   <rect x="1" y="1" width="126" height="126" rx="28" fill="url(#bg)"/>
-  <rect x="2" y="2" width="124" height="124" rx="27" fill="none" stroke="#C6A568" stroke-width="2"/>
   <g transform="translate(64 64) rotate(45)">
-    <g fill="#0A1A50" stroke="#0A1A50" stroke-width="6.5"><use href="#blade"/><use href="#guard"/><path d="M31 -6H52V6H31Z"/><circle cx="59" r="9.5"/></g>
-    <path d="M-70 0L-46 -14L20 -12.5V0Z" fill="url(#up)"/>
-    <path d="M-70 0L-46 14L20 12.5V0Z" fill="url(#dn)"/>
-    <path d="M-34 0L-14 -13.3L2 0Z" fill="#B9ECFF"/>
-    <path d="M-34 0L-14 13.3L2 0Z" fill="#1B4ED2"/>
-    <path d="M-70 0L-20 -1.5L20 0L-20 1.5Z" fill="#FFFFFF"/>
-    <path d="M31 -6H52V6H31Z" fill="#24469F"/>
-    <path d="M38 -6L42 6M45 -6L49 6" stroke="#FFD676" stroke-width="2.5"/>
-    <use href="#guard" fill="url(#gold)"/>
-    <circle cx="59" r="9.5" fill="url(#gold)"/>
-    <circle cx="25.5" r="6" fill="#2E7DF4" stroke="#7A430A" stroke-width="1.5"/>
+    <path d="M-68 0L-46 -12H18V0Z" fill="url(#up)"/>
+    <path d="M-68 0L-46 12H18V0Z" fill="url(#dn)"/>
+    <path d="M-68 0L-20 -2L18 0L-20 2Z" fill="#FFF"/>
+    <path d="M28 0H50" stroke="#FFC95A" stroke-width="9" fill="none"/>
+    <path d="M22 -23V23" stroke="#FFD36E" stroke-width="13" fill="none"/>
+    <circle cx="22" r="7.5" fill="#1F55D8" stroke="#FFF0B8" stroke-width="2.5"/>
+    <circle cx="56" r="12.5" fill="#FFC95A"/>
+    <circle cx="56" r="5" fill="#2F7DF0"/>
   </g>
 </svg>

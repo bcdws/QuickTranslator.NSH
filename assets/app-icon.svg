@@ -1,77 +1,64 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" stroke-linejoin="round" stroke-linecap="round">
-  <!-- 48px 及以上，也是打包图标。剑沿 x 轴画（剑尖在左），再整体转 45°；上半受光、下半背光 -->
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFC"/><stop offset=".55" stop-color="#FBF4E4"/><stop offset="1" stop-color="#EFDFBF"/></linearGradient>
-    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E9D7B0"/><stop offset="1" stop-color="#B8965A"/></linearGradient>
-    <linearGradient id="edgeUp" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#F2FDFF"/><stop offset=".5" stop-color="#A6E4FF"/><stop offset="1" stop-color="#5DB8FF"/></linearGradient>
-    <linearGradient id="edgeDn" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3F8DF7"/><stop offset="1" stop-color="#1231A0"/></linearGradient>
-    <linearGradient id="tableUp" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7FD3FF"/><stop offset="1" stop-color="#1F74F0"/></linearGradient>
-    <linearGradient id="tableDn" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2F7CF2"/><stop offset="1" stop-color="#0D2A94"/></linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFF6CF"/><stop offset=".35" stop-color="#FFD368"/><stop offset=".7" stop-color="#E79A25"/><stop offset="1" stop-color="#A65E0C"/></linearGradient>
-    <linearGradient id="goldV" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF3C4"/><stop offset=".45" stop-color="#F9BF49"/><stop offset="1" stop-color="#A9620F"/></linearGradient>
-    <linearGradient id="grip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A78DC"/><stop offset=".45" stop-color="#1D3C98"/><stop offset="1" stop-color="#0B1B52"/></linearGradient>
-    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.6"/></filter>
-    <path id="blade" d="M-62 0L-41 -12.4L22 -11V11L-41 12.4Z"/>
-    <path id="guard" d="M20 -8C20.5 -14 18 -19 14.5 -23.5C13 -26 15 -29.2 18.2 -28.6C25.5 -27 29.5 -17 30 -8V8C29.5 17 25.5 27 18.2 28.6C15 29.2 13 26 14.5 23.5C18 19 20.5 14 20 8Z"/>
-    <path id="hilt" d="M29 -5.4Q38 -7.4 47 -5.2V5.2Q38 7.4 29 5.4Z"/>
-  </defs>
-  <rect x="3" y="3" width="122" height="122" rx="28" fill="url(#bg)"/>
-  <rect x="3.6" y="3.6" width="120.8" height="120.8" rx="27.4" fill="none" stroke="url(#rim)" stroke-width="1.2"/>
-  <rect x="5" y="5" width="118" height="118" rx="26" fill="none" stroke="#FFFFFF" stroke-opacity=".8" stroke-width="1.2"/>
-  <g transform="translate(66 69) rotate(45)" fill="#5B4522" opacity=".38" filter="url(#soft)">
-    <use href="#blade"/><use href="#guard"/><use href="#hilt"/><circle cx="54" r="9"/>
-  </g>
-  <g transform="translate(64 64) rotate(45)">
-    <g fill="#0A1A50" stroke="#0A1A50" stroke-width="4"><use href="#blade"/><use href="#guard"/><use href="#hilt"/><circle cx="54" r="9"/></g>
-    <!-- 剑刃：外圈倒角 + 中间台面，台面再切成交错的三角面 -->
-    <path d="M-62 0L-41 -12.4L22 -11V0Z" fill="url(#edgeUp)"/>
-    <path d="M-62 0L-41 12.4L22 11V0Z" fill="url(#edgeDn)"/>
-    <path d="M-41 -12.4L-36 -6.2L-20 -11.9Z" fill="#D9F6FF"/>
-    <path d="M-20 -11.9L-12 -6L2 -11.4Z" fill="#8AD8FF"/>
-    <path d="M2 -11.4L10 -5.6L22 -11Z" fill="#7CCBFF"/>
-    <path d="M-41 12.4L-36 6.2L-20 11.9Z" fill="#2A6BE6"/>
-    <path d="M-20 11.9L-12 6L2 11.4Z" fill="#3F8BF5"/>
-    <path d="M2 11.4L10 5.6L22 11Z" fill="#1B47C0"/>
-    <path d="M-50 0L-36 -6.2L22 -5.5V0Z" fill="url(#tableUp)"/>
-    <path d="M-50 0L-36 6.2L22 5.5V0Z" fill="url(#tableDn)"/>
-    <path d="M-50 0L-36 -6.2L-27 0Z" fill="#C9F1FF"/>
-    <path d="M-27 0L-12 -6L-3 0Z" fill="#A5E4FF"/>
-    <path d="M-3 0L10 -5.6L17 0Z" fill="#5FB4FF"/>
-    <path d="M-50 0L-36 6.2L-27 0Z" fill="#4E9DFF"/>
-    <path d="M-27 0L-12 6L-3 0Z" fill="#1A4CCB"/>
-    <path d="M-3 0L10 5.6L17 0Z" fill="#2460DE"/>
-    <path d="M-62 0L-50 0L-36 -6.2L22 -5.5M-50 0L-36 6.2L22 5.5" fill="none" stroke="#EAFBFF" stroke-opacity=".55" stroke-width=".7"/>
-    <path d="M-62 0L-20 -.9L21 0L-20 .9Z" fill="#FFFFFF" fill-opacity=".92"/>
-    <path d="M-56 -2.9L-41 -11.6L20 -10.3" fill="none" stroke="#FFFFFF" stroke-opacity=".85" stroke-width="1"/>
-    <!-- 剑柄：深蓝皮革缠金丝，两端金箍 -->
-    <use href="#hilt" fill="url(#grip)"/>
-    <path d="M32.5 -6L35.5 6.2M36.8 -6.4L39.8 6.2M41.1 -6.3L44.1 5.8" fill="none" stroke="#FFD676" stroke-width="1.5"/>
-    <path d="M44.5 -6.2H47.5V6.2H44.5Z" fill="url(#goldV)"/>
-    <!-- 护手 -->
-    <use href="#guard" fill="url(#gold)"/>
-    <path d="M21.6 -8C22 -15 20 -20.5 16.3 -25.2M21.6 8C22 15 20 20.5 16.3 25.2" fill="none" stroke="#FFFBE6" stroke-width="1.3" stroke-opacity=".95"/>
-    <path d="M28.3 -8C27.8 -16 24.5 -24 18.8 -26.6M28.3 8C27.8 16 24.5 24 18.8 26.6" fill="none" stroke="#8A4A08" stroke-width="1" stroke-opacity=".55"/>
-    <!-- 护手宝石 -->
-    <circle cx="25" r="8" fill="url(#goldV)" stroke="#7A430A" stroke-width=".9"/>
-    <circle cx="25" r="5.6" fill="#0E2C96"/>
-    <g transform="translate(25 0) rotate(-45)">
-      <path d="M-2.1 -5.1H2.1L5.1 -2.1V2.1L2.1 5.1H-2.1L-5.1 2.1V-2.1Z" fill="#2E7DF4"/>
-      <path d="M-5.1 2.1V-2.1L-2.1 -5.1H2.1L0 0Z" fill="#7CCBFF"/>
-      <path d="M-5.1 -2.1L-2.1 -5.1L0 0Z" fill="#E6FAFF"/>
-      <path d="M5.1 -2.1V2.1L2.1 5.1L0 0Z" fill="#1741BC"/>
-      <path d="M-2.5 -2.5H2.5V2.5H-2.5Z" fill="#58ADFF"/>
-      <path d="M-2.5 2.5V-2.5H2.5Z" fill="#C4F0FF"/>
-    </g>
-    <!-- 剑首 -->
-    <circle cx="54" r="9" fill="url(#goldV)"/>
-    <circle cx="54" r="8.2" fill="none" stroke="#FFFBE6" stroke-opacity=".7" stroke-width=".9"/>
-    <circle cx="54" r="5.4" fill="#0E2C96" stroke="#7A430A" stroke-width=".9"/>
-    <g transform="translate(54 0) rotate(-45)">
-      <path d="M0 -4.6L4.6 0L0 4.6L-4.6 0Z" fill="#2E7DF4"/>
-      <path d="M0 -4.6L0 0H-4.6Z" fill="#D9F6FF"/>
-      <path d="M0 -4.6L4.6 0H0Z" fill="#74C6FF"/>
-      <path d="M0 4.6L4.6 0H0Z" fill="#1741BC"/>
-    </g>
-  </g>
-  <path d="M43 27Q44 34 51 35Q44 36 43 43Q42 36 35 35Q42 34 43 27Z" fill="#FFFFFF"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" stroke-linejoin="round" stroke-linecap="round">
+<defs>
+<linearGradient id="bg" x2="80%" y2="100%"><stop offset="0%" stop-color="#3A68A8"/><stop offset="50%" stop-color="#234680"/><stop offset="100%" stop-color="#193463"/></linearGradient>
+<linearGradient id="rim" x2="0%" y2="100%"><stop offset="0%" stop-color="#3A68A8"/><stop offset="100%" stop-color="#193463"/></linearGradient>
+<linearGradient id="metal" x2="0%" y2="100%"><stop offset="0%" stop-color="#A7500B"/><stop offset="25%" stop-color="#FFDC85"/><stop offset="50%" stop-color="#FFFFD7"/><stop offset="75%" stop-color="#F8AE38"/><stop offset="100%" stop-color="#FFDC85"/></linearGradient>
+<linearGradient id="guard" x2="100%" y2="0%"><stop offset="0%" stop-color="#FFFFD7"/><stop offset="33%" stop-color="#FFDC85"/><stop offset="67%" stop-color="#F8AE38"/><stop offset="100%" stop-color="#A7500B"/></linearGradient>
+<linearGradient id="ring" x2="80%" y2="100%"><stop offset="0%" stop-color="#FFFFD7"/><stop offset="50%" stop-color="#FFDC85"/><stop offset="100%" stop-color="#A7500B"/></linearGradient>
+<linearGradient id="facet" x2="100%" y2="0%"><stop offset="0%" stop-color="#EDFFFF"/><stop offset="25%" stop-color="#83E9FF"/><stop offset="50%" stop-color="#2999FF"/><stop offset="75%" stop-color="#83E9FF"/><stop offset="100%" stop-color="#2999FF"/></linearGradient>
+<linearGradient id="shadow" x2="100%" y2="0%"><stop offset="0%" stop-color="#2999FF"/><stop offset="25%" stop-color="#142790"/><stop offset="50%" stop-color="#2452DA"/><stop offset="75%" stop-color="#2999FF"/><stop offset="100%" stop-color="#142790"/></linearGradient>
+<linearGradient id="gem" x2="80%" y2="100%"><stop offset="0%" stop-color="#83E9FF"/><stop offset="50%" stop-color="#2999FF"/><stop offset="100%" stop-color="#142790"/></linearGradient>
+<linearGradient id="arc" x2="80%" y2="100%"><stop offset="0%" stop-color="#83E9FF"/><stop offset="33%" stop-color="#EDFFFF"/><stop offset="67%" stop-color="#2999FF"/><stop offset="100%" stop-color="#83E9FF"/></linearGradient>
+<linearGradient id="arcMetal" x2="80%" y2="100%"><stop offset="0%" stop-color="#F8AE38"/><stop offset="25%" stop-color="#FFDC85"/><stop offset="50%" stop-color="#FFFFD7"/><stop offset="75%" stop-color="#F8AE38"/><stop offset="100%" stop-color="#FFDC85"/></linearGradient>
+</defs>
+<rect x="2" y="2" width="124" height="124" rx="28" fill="url(#rim)"/>
+<rect x="3.5" y="3.5" width="121" height="121" rx="26.5" fill="url(#bg)"/>
+<rect x="4" y="4" width="120" height="120" rx="26" fill="none" stroke="white" stroke-opacity=".14"/>
+<g transform="translate(64 64) scale(1.065) translate(-64 -64) translate(21 23) rotate(45)">
+<path d="M0 0 L17 -8 H84 V8 H17Z" fill="url(#shadow)" />
+<path d="M0 0 L17 -8 H84 V0Z" fill="url(#facet)" />
+<path d="M0 0 L17 -8 L25 0Z" fill="#EDFFFF" />
+<path d="M0 0 L17 8 L25 0Z" fill="#2999FF" />
+<path d="M17 -8 L25 0 L46 -8Z" fill="#83E9FF" />
+<path d="M17 8 L25 0 L46 8Z" fill="#2452DA" />
+<path d="M25 0 L46 -8 L39 0Z" fill="#2999FF" />
+<path d="M39 0 L46 8 L25 0Z" fill="#142790" />
+<path d="M39 0 L61 -8 L70 0Z" fill="#EDFFFF" opacity=".5"/>
+<path d="M39 0 L61 8 L70 0Z" fill="#83E9FF" opacity=".46"/>
+<path d="M61 -8 L70 0 L82 -8Z" fill="#83E9FF" />
+<path d="M61 8 L70 0 L82 8Z" fill="#2452DA" />
+<path d="M0 0 L17 -8 H83 L80 -6.4 H18Z" fill="#EDFFFF" />
+<path d="M0 0 L17 8 H83 L80 6.6 H18Z" fill="#83E9FF" />
+<path d="M0 0 L38 -1 L83 0 L38 1Z" fill="#EDFFFF" />
+<g transform="translate(46 -7) scale(0.84)">
+<path d="M0 -10 Q.6 -.8 8 0 Q.6 .8 0 10 Q-.6 .8 -8 0 Q-.6 -.8 0 -10" fill="white" />
+</g>
+<path d="M84 0 H108" fill="none" stroke="url(#metal)" stroke-width="9.5" />
+<path d="M89 -4 H105 V4 H89Z" fill="url(#shadow)" />
+<path d="M91 -4 l3 8" fill="none" stroke="#FFDC85" stroke-width="1.45" />
+<path d="M95 -4 l3 8" fill="none" stroke="#FFDC85" stroke-width="1.45" />
+<path d="M99 -4 l3 8" fill="none" stroke="#FFDC85" stroke-width="1.45" />
+<path d="M79 -17.6 L86 -19 L89 -16 L89 16 L86 19 L79 17.6 L78 15 L80 0 L78 -15Z" fill="url(#guard)" stroke="#A7500B" stroke-width="1"/>
+<path d="M79 -17.6 L86 -19 L89 -16 L82 -14 L82 14 L89 16 L86 19 L79 17.6 L78 15 L80 0 L78 -15Z" fill="url(#metal)" />
+<path d="M79 -17.6 L86 -19 L82 -14 L78 -15Z" fill="#FFFFD7" />
+<path d="M79 17.6 L86 19 L82 14 L78 15Z" fill="#F8AE38" />
+<circle cx="84" cy="0" r="8" fill="url(#ring)"/>
+<circle cx="84" cy="0" r="5.84" fill="#A7500B"/>
+<circle cx="84" cy="0" r="4.88" fill="url(#gem)"/>
+<g transform="translate(84 0) scale(0.8)">
+<path d="M-6 0 L0 -6 L6 0 L0 6Z" fill="#2999FF" />
+<path d="M-6 0 L0 -6 L0 0Z" fill="#EDFFFF" />
+<path d="M6 0 L0 6 L0 0Z" fill="#142790" />
+<path d="M6 0 L0 -6 L0 0Z" fill="#83E9FF" />
+</g>
+<circle cx="109" cy="0" r="8.2" fill="url(#ring)"/>
+<circle cx="109" cy="0" r="5.986" fill="#A7500B"/>
+<circle cx="109" cy="0" r="5.002" fill="url(#gem)"/>
+<g transform="translate(109 0) scale(0.82)">
+<path d="M-6 0 L0 -6 L6 0 L0 6Z" fill="#2999FF" />
+<path d="M-6 0 L0 -6 L0 0Z" fill="#EDFFFF" />
+<path d="M6 0 L0 6 L0 0Z" fill="#142790" />
+<path d="M6 0 L0 -6 L0 0Z" fill="#83E9FF" />
+</g>
+</g>
 </svg>
