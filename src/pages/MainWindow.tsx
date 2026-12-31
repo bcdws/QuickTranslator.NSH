@@ -16,7 +16,7 @@ export function MainWindow(props: { onOpenSettings: () => void }) {
     void content.play(motion.labelIn);
   });
   return (
-    <View class="flex-1 bg-background">
+    <View class="flex-1">
       <View class="px-4 pt-3">
         <Tabs
           variant="segmented"

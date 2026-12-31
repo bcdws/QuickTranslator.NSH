@@ -5,14 +5,17 @@
 import { Text, View, type JSX } from "nsh";
 import { TitleBar } from "nsh/base";
 import type { ResizeEdge } from "nsh/types";
+import { PaperGrain } from "./Texture";
 
 /** 隐藏系统标题栏的窗口：用法 <Window titleBar={HIDDEN_TITLE_BAR}><WindowFrame title="设置">…</WindowFrame></Window> */
 export const HIDDEN_TITLE_BAR = { style: "hidden" as const, height: 32 };
 
+/** 整个窗口是一张纸：底色和纸纹由这里铺满（含标题栏），页面自己不再画底色 */
 export function WindowFrame(props: { title: string; children?: JSX.Element }) {
   return (
     <View class="flex-1 bg-background">
-      <TitleBar class="h-8 flex-row items-center border-b border-border bg-background px-3">
+      <PaperGrain />
+      <TitleBar class="h-8 flex-row items-center border-b border-border px-3">
         <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
           {props.title}
         </Text>

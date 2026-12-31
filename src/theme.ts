@@ -46,6 +46,7 @@ const PINK_COLORS: Record<string, string> = {
   "ink-muted": "#8a5a6e",
   rule: "#3b1d2a1a",
   grid: "#3b1d2a0a",
+  grain: "#a8325f00",
 };
 
 const PINK: Theme = {

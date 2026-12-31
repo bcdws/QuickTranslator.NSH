@@ -40,7 +40,7 @@ export function StarDetailPage() {
   });
 
   return (
-    <View class="flex-1 bg-background">
+    <View class="flex-1">
       <If when={star()} else={<Empty icon="star" title="这个词已不在收藏中" />}>
         {(s) => (
           <>

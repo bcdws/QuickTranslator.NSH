@@ -91,7 +91,7 @@ export function ReviewPage() {
   const progress = () => `${Math.min(index() + 1, queue().length)} / ${queue().length}`;
 
   return (
-    <View class="flex-1 bg-background">
+    <View class="flex-1">
       <If
         when={queue().length}
         else={<Empty icon="circleCheck" title="暂时没有需要复习的单词" description="收藏的单词会按记忆情况安排复习时间" />}

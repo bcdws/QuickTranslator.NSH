@@ -117,7 +117,7 @@ function SettingsContent() {
   }
 
   return (
-    <View class="flex-1 flex-row bg-background">
+    <View class="flex-1 flex-row">
       <View class="w-44 border-r border-border p-2">
         <SideTabs
           accessibilityLabel="设置分区"

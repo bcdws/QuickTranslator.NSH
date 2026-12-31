@@ -10,7 +10,7 @@ export { glassClass, glassStyle, nativeGlass } from "./material";
 export { createToaster, type Toaster, type ToastMessage } from "./Toast";
 export * as motion from "./motion";
 export { DragBar, HIDDEN_TITLE_BAR, ResizeEdges, WindowFrame } from "./WindowChrome";
-export { PaperGrid } from "./Texture";
+export { PaperGrain, PaperGrid } from "./Texture";
 export { ListRow } from "./ListRow";
 export { WordWrapText } from "./WordWrapText";
 export { confirm } from "./confirm";

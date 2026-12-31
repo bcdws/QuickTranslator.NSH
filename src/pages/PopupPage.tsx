@@ -7,7 +7,7 @@
 import { createMotion, effect, signal, Scroll, Text, View } from "nsh";
 import { currentWindow, Window } from "nsh/desktop";
 import type { Bounds } from "nsh/types";
-import { DragBar, Icon, IconButton, PaperGrid, ResizeEdges, motion } from "../ui";
+import { DragBar, Icon, IconButton, PaperGrain, PaperGrid, ResizeEdges, motion } from "../ui";
 import { READING_SERIF } from "../ui/fonts";
 import { PrimarySections, aiTextOf } from "../components/DefinitionView";
 import { parseAiSenses } from "../senses";
@@ -161,7 +161,8 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
       class={`${fitted() ? "" : "flex-1 "}overflow-hidden rounded-[14px] border border-input bg-paper`}
       style={fitted() ? { ...enter.style, minWidth: MIN_WIDTH, maxWidth: POPUP_MAX_WIDTH[longText() ? "text" : "word"][settings().popupWidth] } : enter.style}
     >
-      {/* 标题栏：纯纸色，不铺格子，下面一条细线和正文分开 */}
+      <PaperGrain />
+      {/* 标题栏：只有纸纹，不铺格子，下面一条细线和正文分开 */}
       <View class="border-b border-border" onLayout={(e) => barHeight.set(e.bounds.size.height)}>
         <DragBar>
           {/* 长文本 / 段落不显示原文：收藏按钮挪到标题栏 */}

@@ -51,9 +51,9 @@
         "radius-sm": "0.25rem"
       },
       "light": {
-        "background": "#f4efe5",
+        "background": "#f9f3e6",
         "foreground": "#2b2925",
-        "card": "#fcf9f3",
+        "card": "#fffcf4",
         "card-foreground": "#2b2925",
         "popover": "#fcf9f3",
         "popover-foreground": "#2b2925",
@@ -62,7 +62,7 @@
         "secondary": "#3b352d12",
         "secondary-foreground": "#2b2925",
         "muted": "#3b352d0d",
-        "muted-foreground": "#7d7568",
+        "muted-foreground": "#6c6355",
         "accent": "#3b352d0d",
         "accent-foreground": "#2b2925",
         "destructive": "#b8432f",
@@ -86,11 +86,12 @@
         "stage-learning": "#8a5a2b",
         "stage-mastered": "#a87412",
         "star": "#c48a1a",
-        "paper": "#fbf8f2",
+        "paper": "#fdf7ea",
         "ink": "#2b2925",
-        "ink-muted": "#857d71",
+        "ink-muted": "#6f6658",
         "rule": "#2b29251a",
-        "grid": "#2b29250a"
+        "grid": "#2b29250a",
+        "grain": "#7a532426"
       },
       "dark": {
         "background": "#181715",
@@ -132,7 +133,8 @@
         "ink": "#ebe6dc",
         "ink-muted": "#a19a8e",
         "rule": "#ebe6dc1c",
-        "grid": "#ebe6dc09"
+        "grid": "#ebe6dc09",
+        "grain": "#ebe6dc00"
       }
     }
   }

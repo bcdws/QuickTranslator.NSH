@@ -25,7 +25,7 @@ namespace QuickTranslator.Shot
 
         private static readonly UiTheme Light = new UiTheme
         {
-            Surface = Hex(0xFCF9F3FF), Foreground = Hex(0x2B2925FF), Muted = Hex(0x7D7568FF), Border = Hex(0x3B352D21), Fill = Hex(0x3B352D14),
+            Surface = Hex(0xFCF9F3FF), Foreground = Hex(0x2B2925FF), Muted = Hex(0x6C6355FF), Border = Hex(0x3B352D21), Fill = Hex(0x3B352D14),
             Primary = Hex(0x3B352DFF), OnPrimary = Hex(0xFBF8F2FF), Highlight = Hex(0x8A5A2BFF), Destructive = Hex(0xB8432FFF), Shadow = Hex(0x3B2A1AFF),
         };
         private static readonly UiTheme Dark = new UiTheme

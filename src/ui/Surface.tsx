@@ -4,6 +4,7 @@ import { Text, View, type JSX } from "nsh";
 import { Progress } from "nsh/base";
 import { Icon, type IconName, type IconTone } from "./Icon";
 import { glassClass, glassStyle } from "./material";
+import { PaperGrain } from "./Texture";
 import { TAG_FONT } from "./fonts";
 
 export type SurfaceVariant = "glass" | "card" | "inset";
@@ -33,6 +34,8 @@ export function Surface(props: {
       class={`${SURFACE[props.variant ?? "card"]} ${glass() ? glassClass() : ""} ${pad()} ${props.class ?? ""}`}
       style={glass() ? glassStyle() : undefined}
     >
+      {/* 内嵌是半透明的填充，底下的纸纹已经透出来 */}
+      {(props.variant ?? "card") === "inset" ? null : <PaperGrain class="rounded-(--radius-lg)" />}
       {props.children}
     </View>
   );
@@ -180,7 +183,11 @@ export function Group(props: { title?: string; footer?: string; trailing?: JSX.E
           {props.trailing}
         </View>
       </If>
-      <View class="overflow-hidden rounded-(--radius-lg) bg-card">{props.children}</View>
+      <View class="overflow-hidden rounded-(--radius-lg) bg-card">
+        <PaperGrain />
+        {/* 单独一层：Row 靠 first: 判断自己是不是第一行 */}
+        <View>{props.children}</View>
+      </View>
       <If when={props.footer}>
         <Text class="px-3 text-xs text-muted-foreground">{props.footer}</Text>
       </If>

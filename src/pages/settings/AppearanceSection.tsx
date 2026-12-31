@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { settings, updateSettings, type PopupFontSize, type PopupWidth, type ThemeName } from "../../settings";
 import { THEME_OPTIONS } from "../../theme";
-import { Group, PaperGrid, Row, SectionTitle, Segmented } from "../../ui";
+import { Group, PaperGrain, PaperGrid, Row, SectionTitle, Segmented } from "../../ui";
 import { READING_SERIF } from "../../ui/fonts";
 import { POPUP_FONT, POPUP_MAX_WIDTH, popupLineHeight } from "../../ui/popupStyle";
 
@@ -46,6 +46,7 @@ export function AppearanceSection() {
       <View class="gap-2">
         <Text class="px-3 text-xs font-medium text-muted-foreground">弹框预览</Text>
         <View testID="popup-preview" class="w-full self-center overflow-hidden rounded-(--radius-lg) bg-paper p-4 inset-ring inset-ring-input" style={{ maxWidth: width() }}>
+          <PaperGrain />
           <PaperGrid />
           <Text class="text-ink" style={{ fontFamily: READING_SERIF, fontSize: 22, lineHeight: 30 }}>autumn</Text>
           <Text class="text-ink-muted" style={{ fontFamily: READING_SERIF, fontSize: 13, lineHeight: 18 }}>/ˈɔːtəm/</Text>
