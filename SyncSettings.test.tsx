@@ -58,10 +58,10 @@ test("通过测试后仓库变为公开，自动与手动同步都只检查仓�
   isPrivate = false;
   await app.press("id:sync-apply");
   await app.clock!.fastForward(2000);
-  await app.waitUntil(() => app.texts("id:sync-status").some((t) => t.includes("公开仓库")));
+  await app.waitUntil(() => app.accessibility("id:sync-status")?.name.includes("公开仓库") ?? false);
   expect(requests(app).map((r) => r.url)).toEqual([api, api]);
   await app.press("id:sync-now");
-  await app.waitUntil(() => app.texts("id:sync-status").some((t) => t.includes("公开仓库")));
+  await app.waitUntil(() => app.accessibility("id:sync-status")?.name.includes("公开仓库") ?? false);
   expect(requests(app).map((r) => r.url)).toEqual([api, api, api]);
 });
 
@@ -114,7 +114,7 @@ test("关闭自动同步时取消已经排队的词库变更和定期同步", as
   await app.waitFor(`text:可以同步到私有仓库 ${repo}`);
   await app.press("id:sync-apply");
   await app.clock!.fastForward(2000);
-  await app.waitUntil(() => app.texts("id:sync-status").some((t) => t.startsWith("上次同步")));
+  await app.waitUntil(() => app.accessibility("id:sync-status")?.name.startsWith("上次同步") ?? false);
   const count = requests(app).length;
   await app.type("id:query-input", "example");
   await app.press("id:query-button");

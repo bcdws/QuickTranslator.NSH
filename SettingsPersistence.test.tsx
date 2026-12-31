@@ -140,7 +140,7 @@ test("损坏配置必须先确认重建，备份失败不覆盖，成功才写�
   state.failBackup = true;
   app.onDialog(() => "备份并重建");
   await app.press("id:settings-rebuild");
-  await app.waitUntil(() => app.texts("id:settings-read-error").some((s) => s.includes("无法备份")));
+  await app.waitUntil(() => app.accessibility("id:settings-read-error")?.name.includes("无法备份") ?? false);
   expect(settingsWrites(writes).length).toBe(0);
   state.failBackup = false;
   await app.press("id:settings-rebuild");
