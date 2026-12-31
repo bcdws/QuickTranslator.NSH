@@ -97,7 +97,7 @@ test("已有词库会加载；再次收藏后写盘不丢原有收藏", async ()
   await app.waitFor("id:star-row-apple");
 
   await star(app, "banana");
-  await app.wait(900);
+  await app.waitUntil(() => !!lastLib(writes)?.stars.some((s) => s.word === "banana"));
   const saved = lastLib(writes);
   expect(saved).toBeTruthy();
   const words = saved!.stars.map((s) => s.word).sort();
@@ -112,7 +112,7 @@ test("词库文件损坏：启动不覆盖，收藏时先备份 .bak 再写新�
   expect(libWrites(writes).length).toBe(0);
 
   await star(app, "banana");
-  await app.wait(900);
+  await app.waitUntil(() => !!lastLib(writes)?.stars.some((s) => s.word === "banana"));
 
   const bak = writes.find((w) => w.path.endsWith("library.json.bak"));
   expect(bak?.text).toBe(broken);
@@ -128,7 +128,7 @@ test("删除收藏 500ms 后落盘，记录进 deleted", async () => {
   await app.press("id:star-row-apple");
   await app.keyboard.press("delete");
   await app.waitFor("id:star-row-apple", { state: "gone" });
-  await app.wait(900);
+  await app.waitUntil(() => lastLib(writes)?.stars.length === 0);
   const saved = lastLib(writes) as unknown as { stars: { word: string }[]; deleted: Record<string, number> };
   expect(saved).toBeTruthy();
   expect(saved.stars.length).toBe(0);

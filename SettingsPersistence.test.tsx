@@ -81,7 +81,8 @@ test("文件不存在才算第一次运行，并写出默认设置", async () =>
     Object.assign(new Error("ENOENT: no such file or directory"), { code: "ENOENT" }),
   );
   const app = await launch(modules);
-  await app.wait(600);
+  await app.waitUntil(() => settingsWrites(writes).length > 0);
+  await app.wait(600); // 只写一次，不会再写
   const saved = settingsWrites(writes);
   expect(saved.length).toBe(1);
   expect(JSON.parse(saved[0].text).ai.model).toBe("kimi-latest-8k");
@@ -103,7 +104,7 @@ test("输入模型草稿不写入，应用后才保存", async () => {
   await app.wait(500);
   expect(settingsWrites(writes).length).toBe(1);
   await app.press("id:ai-apply");
-  await app.wait(700);
+  await app.waitUntil(() => settingsWrites(writes).length > 1); // 防抖后才写盘，机器忙时会更久
   const last = settingsWrites(writes).at(-1);
   expect(last).toBeTruthy();
   const saved = JSON.parse(last!.text);
