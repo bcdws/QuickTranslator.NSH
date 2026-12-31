@@ -1,8 +1,9 @@
 // 划词弹框：像一页纸——暖白纸色、墨色正文、衬线词头，没有卡片和多余的框。
 // 单词 / 短语：词头（收藏 + 原文 + 发音）、音标 + 标音（中文词语为拼音）；所在句子不显示，只作为上下文发给 AI；长文本 / 段落：不显示原文，只显示译文（收藏、发音挪到标题栏）。
 //
-// 尺寸：窗口跟随内容（sizeToContent），在 [最小, 最大] 之间尽量包住内容、不留空白；
-// 内容只比最大高度多出 SLACK 以内时直接把弹框放高这么一点，不出纵向滚动条；更长才滚动。
+// 尺寸：宽度固定为设置里的「宽度」，高度跟随内容（sizeToContent），在最大高度以内不留空白；
+// 内容只比最大高度多出 POPUP_SLACK 以内时直接把弹框放高这么一点，不出纵向滚动条；更长才滚动。
+// 位置和最大高度在打开时由 popupPlacement 定好，之后不再挪窗口：流式内容只让它向下长，不会左右上下跳。
 // 用户拖边缩放后，本次弹框改为用户给的大小（正文铺满、可滚动）；下次唤起仍按上面的规则。
 import { createMotion, effect, signal, Scroll, Text, View } from "nsh";
 import { currentWindow, Window } from "nsh/desktop";
@@ -15,29 +16,27 @@ import { CopyAllButton, PronounceButton, SessionInfo, StarButton } from "../comp
 import { createLookupSession } from "../session";
 import type { CaptureContext } from "../context";
 import { settings } from "../settings";
-import { POPUP_MAX_WIDTH } from "../ui/popupStyle";
+import { POPUP_MAX_HEIGHT, POPUP_MAX_WIDTH, POPUP_SLACK } from "../ui/popupStyle";
 import { isWordOrPhrase, termTypeOf } from "../lemma";
-import { placePopup } from "../popupPlacement";
 import { log, stackHere, textInfo } from "../log";
 
 export const POPUP_ID = "quick-lookup";
 
 /** 用户拖动缩放的下限 */
 export const POPUP_MIN_SIZE = { width: 260, height: 120 };
-/** 打开时的大小：内容排好前只用来定位，随即按内容收放 */
-export const POPUP_OPEN_SIZE = { width: 280, height: 140 };
-/** 跟随内容时的宽度范围：下限固定，上限是设置里的「最大宽度」档位 */
-const MIN_WIDTH = 260;
-/** 跟随内容时的最大高度：单词弹框信息多一些，长文本译文读一屏即可 */
-const MAX_HEIGHT = { word: 460, text: 380 };
-/** 内容只超出最大高度这么多时，放高弹框而不是出滚动条 */
-const SLACK = 10;
+/** 打开时的高度：内容排好后随即按内容收放 */
+export const POPUP_OPEN_HEIGHT = 140;
+/** 这段文字的弹框的宽度和最大高度（跟随内容时） */
+export function popupMaxSize(text: string): Size {
+  const kind = isWordOrPhrase(text) ? "word" : "text";
+  return { width: POPUP_MAX_WIDTH[kind][settings().popupWidth], height: POPUP_MAX_HEIGHT[kind] + POPUP_SLACK };
+}
 
 type Size = { width: number; height: number };
 const near = (a: number, b: number) => Math.abs(a - b) < 1.5;
 const sameSize = (a: Size, b: Size) => near(a.width, b.width) && near(a.height, b.height);
 
-export function PopupPage(props: { text: string; context: CaptureContext | null }) {
+export function PopupPage(props: { text: string; context: CaptureContext | null; maxHeight: number }) {
   const session = createLookupSession({ primaryOnly: true });
   /** 大段句子：正文只显示一块翻译 */
   const sentence = () => termTypeOf(session.query()) === "sentence";
@@ -93,38 +92,17 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
   const headHeight = signal(0);
   const headerHeight = () => barHeight() + headHeight();
   const contentHeight = signal(0);
-  const scrollMax = () => Math.max(80, (longText() ? MAX_HEIGHT.text : MAX_HEIGHT.word) - headerHeight());
+  const scrollMax = () => Math.max(80, props.maxHeight - POPUP_SLACK - headerHeight());
   const scrollStyle = () => {
     if (!fitted()) return {};
     const max = scrollMax();
-    return { maxHeight: contentHeight() <= max + SLACK ? max + SLACK : max };
+    return { maxHeight: contentHeight() <= max + POPUP_SLACK ? max + POPUP_SLACK : max };
   };
   effect(() => {
     if (!fitted()) win.set({ sizeToContent: false });
   });
 
-  // 内容一变，窗口大小就变：按新大小重新放到鼠标旁边（与打开时同一规则）。
-  // 用户拖动标题栏移过之后就不再挪它。
-  let userMoved = false;
-  let expected: { x: number; y: number } | null = null;
   let lastSize: Size | null = null;
-  const placeFor = (size: Size) => {
-    const c = props.context;
-    if (c?.x !== undefined && c?.y !== undefined) return placePopup(c.x, c.y, size.width, size.height);
-    const vb = win.state()?.display?.visibleBounds;
-    if (!vb) return null;
-    return {
-      x: vb.origin.x + Math.max(0, (vb.size.width - size.width) / 2),
-      y: vb.origin.y + Math.max(0, (vb.size.height - size.height) / 2),
-    };
-  };
-  const follow = (bounds: Bounds) => {
-    const p = placeFor(bounds.size);
-    if (!p || (near(p.x, bounds.origin.x) && near(p.y, bounds.origin.y))) return;
-    expected = p;
-    win.setBounds({ origin: p });
-  };
-
   // 拖边缩放：指针进入缩放热区时先暂停跟随（否则内容尺寸会把窗口拉回去）；
   // 离开时尺寸变了就是用户缩放过，本次不再跟随，没变就恢复跟随。
   let frozen: Size | null = null;
@@ -147,31 +125,19 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
   win.on("close", () => log("popup", "close", { aliveMs: Date.now() - mountedAt, pinned: pinned() }));
 
   win.on("boundsChange", ({ bounds }) => {
-    const sizeChanged = !lastSize || !sameSize(lastSize, bounds.size);
     lastSize = bounds.size;
     if (frozen) {
       if (!sameSize(bounds.size, frozen)) {
         frozen = null;
         fitted.set(false);
       }
-      return;
     }
-    if (sizeChanged) {
-      if (fitted() && !userMoved) follow(bounds);
-      return;
-    }
-    // 只有位置变了：是自己挪的就忽略，否则是用户拖动了标题栏
-    if (expected && near(expected.x, bounds.origin.x) && near(expected.y, bounds.origin.y)) {
-      expected = null;
-      return;
-    }
-    userMoved = true;
   });
 
   return (
     <View
       class={`${fitted() ? "" : "flex-1 "}overflow-hidden rounded-[14px] border border-input bg-paper`}
-      style={fitted() ? { ...enter.style, minWidth: MIN_WIDTH, maxWidth: POPUP_MAX_WIDTH[longText() ? "text" : "word"][settings().popupWidth] } : enter.style}
+      style={fitted() ? { ...enter.style, width: popupMaxSize(props.text).width } : enter.style}
     >
       <PaperGrain />
       {/* 标题栏：只有纸纹，不铺格子，下面一条细线和正文分开 */}

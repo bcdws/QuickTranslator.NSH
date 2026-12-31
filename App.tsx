@@ -116,8 +116,8 @@ async function handleShotResult(r: ShotResult) {
     notify(`已复制识别出的文字（${text.length} 个字）`);
     return;
   }
-  // 弹框放在截图区域的左下角下面
-  openPopup(text, { title: "", context: "", x: r.x, y: r.y + Math.max(0, r.h - 1) }, focusFromShot);
+  // 弹框在截图所在的屏幕居中（取截图区域的中心点判断是哪块屏幕）
+  openPopup(text, { title: "", context: "", x: r.x + r.w / 2, y: r.y + r.h / 2, center: true }, focusFromShot);
 }
 
 // ---------- 桌面集成：托盘 + 全局热键 ----------

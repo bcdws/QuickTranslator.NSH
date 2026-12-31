@@ -5,9 +5,11 @@ export interface CaptureContext {
   title: string;
   /** 所在句子（ExtractSentence 结果；段落读取失败/超时为空串） */
   context: string;
-  /** 鼠标屏幕坐标（物理像素）：弹窗定位用（下一迭代） */
+  /** 鼠标屏幕坐标（物理像素）：弹框定位用 */
   x?: number;
   y?: number;
+  /** 弹框在 x/y 所在的屏幕居中，不跟着坐标走（截图翻译） */
+  center?: boolean;
 }
 
 // ---------- 句子提取（旧版 ContextCapture.ExtractSentence 全量移植） ----------

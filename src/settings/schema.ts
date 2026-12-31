@@ -76,7 +76,7 @@ export interface Settings {
   reviewReminder: boolean;
   /** 记录调试日志到数据目录 logs/（排查取词、查询、AI 请求的问题；不记录密钥和查询原文） */
   debugLog: boolean;
-  /** 查词弹框的字号与最大宽度（弹框按内容收放，宽度档位是上限） */
+  /** 查词弹框的字号与宽度（宽度固定为所选档位，高度随内容） */
   popupFontSize: PopupFontSize;
   popupWidth: PopupWidth;
   /** 翻译源显示顺序，兼容旧版保存的顺序 */

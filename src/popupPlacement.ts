@@ -2,34 +2,49 @@
 // 先按所在显示器的 scaleFactor 反推逻辑坐标，再以鼠标所在屏幕的中线判断方向：
 // 鼠标在左半屏时弹框落在鼠标右侧，鼠标在右半屏时落在鼠标左侧（不挡住正在读原文的一侧），
 // 位置都以鼠标为准再 +5px；
-// 纵向仍靠鼠标下沿展开，放不下就翻到上方，始终限制在鼠标所在屏幕的工作区内（不遮挡任务栏）。
+// 纵向放在鼠标下方，高度以剩余空间为限（超出滚动）；下方不够 COMPACT_HEIGHT 才放到上方。
+// 截图翻译（和没有坐标时）在屏幕居中。
+// 位置只在打开时按弹框的最终宽度和最大高度算一次：流式内容变长时窗口只向下长，左上角不动。
 import { displays } from "nsh/desktop";
+import type { CaptureContext } from "./context";
 
 const MARGIN = 5;
+/** 鼠标下方至少要有这么高才放下面；放到上方时也以它为最大高度，内容短时不至于离鼠标太远 */
+const COMPACT_HEIGHT = 300;
+
+type PopupAnchor = Pick<CaptureContext, "x" | "y" | "center">;
+/** 左上角，以及从那里往下最多能长多高 */
+export interface Placement { x: number; y: number; maxHeight: number }
 
 type Rect = { origin: { x: number; y: number }; size: { width: number; height: number } };
 
 /** 纯几何：把弹框放到工作区里、相对中线与鼠标的哪一侧。可单测。 */
-export function placeInWorkArea(lx: number, ly: number, w: number, h: number, vb: Rect): { x: number; y: number } {
-  const mid = vb.origin.x + vb.size.width / 2;
+export function placeInWorkArea(lx: number, ly: number, w: number, maxHeight: number, vb: Rect): Placement {
   const right = vb.origin.x + vb.size.width;
-  const bottom = vb.origin.y + vb.size.height;
-  const leftHalf = lx < mid;
+  const top = vb.origin.y + MARGIN;
+  const bottom = vb.origin.y + vb.size.height - MARGIN;
 
-  // 先判断方向：鼠标在左半屏 → 出现在鼠标右侧；右半屏 → 出现在鼠标左侧；再按鼠标 ± 5px
-  let x = leftHalf ? lx + MARGIN : lx - w - MARGIN;
-  let y = ly + MARGIN;
-  if (y + h > bottom) y = ly - h - MARGIN;
-  if (y < vb.origin.y) y = vb.origin.y + MARGIN;
+  // 先判断方向：鼠标在左半屏 → 出现在鼠标右侧；右半屏 → 出现在鼠标左侧；再收进工作区（小屏 / 大窗口）
+  const wanted = lx < vb.origin.x + vb.size.width / 2 ? lx + MARGIN : lx - w - MARGIN;
+  const x = Math.max(vb.origin.x + MARGIN, Math.min(wanted, right - w - MARGIN));
 
-  // 兜底：放不下（小屏/大窗口）时收进工作区
-  if (x < vb.origin.x) x = vb.origin.x + MARGIN;
-  if (x + w > right) x = Math.max(vb.origin.x + MARGIN, right - w - MARGIN);
-  if (y + h > bottom) y = Math.max(vb.origin.y + MARGIN, bottom - h - MARGIN);
-  return { x, y };
+  const compact = Math.min(maxHeight, COMPACT_HEIGHT);
+  const below = Math.max(top, ly + MARGIN);
+  if (bottom - below >= compact) return { x, y: below, maxHeight: Math.min(maxHeight, bottom - below) };
+  return { x, y: Math.max(top, Math.min(ly - MARGIN, bottom) - compact), maxHeight: compact };
 }
 
-export function placePopup(px: number, py: number, w: number, h: number): { x: number; y: number } {
+/** 纯几何：居中。y 按最大高度算，和当前内容多高无关。可单测。 */
+export function centerInWorkArea(w: number, maxHeight: number, vb: Rect): Placement {
+  return {
+    x: Math.round(vb.origin.x + Math.max(0, (vb.size.width - w) / 2)),
+    y: Math.round(vb.origin.y + Math.max(0, (vb.size.height - maxHeight) / 2)),
+    maxHeight,
+  };
+}
+
+/** 物理像素坐标 → 逻辑坐标，以及它所在屏幕的工作区 */
+function locate(px: number, py: number): { lx: number; ly: number; vb?: Rect } {
   let lx = 0;
   let ly = 0;
   let found = false;
@@ -58,7 +73,16 @@ export function placePopup(px: number, py: number, w: number, h: number): { x: n
       ly >= dd.bounds.origin.y &&
       ly < dd.bounds.origin.y + dd.bounds.size.height
   );
-  const vb = (d?.visibleBounds ?? d?.bounds) as Rect | undefined;
-  if (!vb) return { x: lx + MARGIN, y: ly + MARGIN };
-  return placeInWorkArea(lx, ly, w, h, vb);
+  return { lx, ly, vb: d?.visibleBounds ?? d?.bounds };
+}
+
+/** 弹框该放的位置；at 没有坐标时在主屏幕居中，没有屏幕信息时为 null */
+export function placePopup(at: PopupAnchor | null, w: number, maxHeight: number): Placement | null {
+  if (at?.x === undefined || at.y === undefined || at.center) {
+    const primary = displays().find((d) => d.primary) ?? displays()[0];
+    const vb = (at?.x !== undefined && at.y !== undefined ? locate(at.x, at.y).vb : undefined) ?? primary?.visibleBounds ?? primary?.bounds;
+    return vb ? centerInWorkArea(w, maxHeight, vb) : null;
+  }
+  const { lx, ly, vb } = locate(at.x, at.y);
+  return vb ? placeInWorkArea(lx, ly, w, maxHeight, vb) : { x: lx + MARGIN, y: ly + MARGIN, maxHeight };
 }
