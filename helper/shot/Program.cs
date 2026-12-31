@@ -3,21 +3,22 @@
 //   - 鼠标下的窗口 / 控件自动高亮（Tab 在「控件」和「整个窗口」之间切换），单击选中，拖动自己画框；
 //   - 放大镜显示坐标和像素颜色（C 复制颜色，Shift 切换 RGB / HEX），方向键逐像素移动光标；
 //   - 选好后 8 个手柄调大小、拖动移动；工具栏：矩形、椭圆、箭头、画笔、记号笔、马赛克、文字、序号，撤销 / 重做，
-//     翻译、识别文字、贴图、保存、复制；
+//     滚动截图、翻译、识别文字、贴图、保存、复制；
+//   - 滚动截图：回到真实桌面，边滚动边把选区里的画面拼成长图（Scroll.cs、Stitcher.cs）；
 //   - 贴图：截图钉在屏幕最上层，拖动、滚轮缩放、Ctrl+滚轮调透明度，右键菜单。
 // 翻译 / 识别文字：截图区域用本地 PP-OCRv5 模型（ONNX Runtime，见 Ocr.cs）识别，文字交给主程序的查词弹框；
 // 主程序设置为「AI 识图」时不跑本地 OCR，只把截图存到数据目录，主程序发给模型。
 //
 // 编译（只需系统自带的 .NET Framework csc，见 helper/build.ps1）。
-// 用法：shot.exe --hotkey alt+w --ocr local
+// 用法：shot.exe --hotkey alt+w --ocr local --theme system
 // 协议：stdout 每行一个 JSON 事件（UTF-8）：
 //   {"event":"ready"}
 //   {"event":"hotkey","ok":true|false,"hotkey":"alt+w","request":1}   注册结果。录制时回传请求号，常规配置为 0。
-//   {"event":"shot","state":"open"|"cancel"|"done","action":..}  截图界面打开 / 取消 / 完成（记日志用）
+//   {"event":"shot","state":"open"|"scroll"|"cancel"|"done","action":..}  截图界面打开 / 开始滚动截图 / 取消 / 完成（记日志用）
 //   {"event":"result","action":"translate"|"ocr","image":"shots/last.png","x":..,"y":..,"w":..,"h":..,
 //      "text":..（本地 OCR 的结果）, "ocrError":..（本地 OCR 不可用）}   x/y/w/h 是截图区域的屏幕物理像素
 //   {"event":"focus","ok":..} / {"event":"error","message":..,"stack":..}
-// stdin 每行一条命令：shot（开始截图）、config hotkey=<键> ocr=<local|ai> [request=<编号>]、focus <URL 编码的窗口标题>、quit。
+// stdin 每行一条命令：shot（开始截图）、config hotkey=<键> ocr=<local|ai> theme=<system|light|dark|pink> [request=<编号>]、focus <URL 编码的窗口标题>、quit。
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -34,6 +35,7 @@ namespace QuickTranslator.Shot
         private static Mutex _mutex;
         private static HostWindow _host;
         private static OverlayForm _overlay;
+        private static ScrollSession _scroll;
 
         /// <summary>识别方式：local = 本地 PP-OCRv5 模型；ai = 不在本进程识别，交给主程序</summary>
         internal static string OcrMode = "local";
@@ -92,6 +94,7 @@ namespace QuickTranslator.Shot
             {
                 if (args[i] == "--hotkey") hotkey = args[i + 1];
                 else if (args[i] == "--ocr") OcrMode = args[i + 1] == "ai" ? "ai" : "local";
+                else if (args[i] == "--theme") UiTheme.Name = args[i + 1];
             }
 
             _host = new HostWindow();
@@ -164,6 +167,7 @@ namespace QuickTranslator.Shot
                 Native.ForceForeground(_overlay.Handle);
                 return;
             }
+            if (_scroll != null) return; // 正在滚动截图
             try
             {
                 var overlay = new OverlayForm();
@@ -179,6 +183,25 @@ namespace QuickTranslator.Shot
             {
                 _overlay = null;
                 EmitError("shot", e);
+            }
+        }
+
+        /// <summary>截图界面关掉后，对同一块区域开始滚动截图</summary>
+        internal static void StartScroll(Rectangle region)
+        {
+            try
+            {
+                var session = new ScrollSession(region);
+                _scroll = session;
+                session.Closed += () => { if (_scroll == session) _scroll = null; };
+                session.Start();
+                Emit("{\"event\":\"shot\",\"state\":\"scroll\",\"w\":" + region.Width + ",\"h\":" + region.Height + "}");
+            }
+            catch (Exception e)
+            {
+                if (_scroll != null) _scroll.Close();
+                _scroll = null;
+                EmitError("scroll", e);
             }
         }
 
@@ -198,7 +221,8 @@ namespace QuickTranslator.Shot
                     const string rel = "shots/last.png";
                     copy.Save(Path.Combine("shots", "last.png"), System.Drawing.Imaging.ImageFormat.Png);
                     string text = null, ocrError = null;
-                    if (OcrMode == "local")
+                    // 很长的滚动截图发给模型会被压缩到看不清字：一律在本地分段识别
+                    if (OcrMode == "local" || copy.Height > Ocr.TallHeight)
                     {
                         try { text = Ocr.Recognize(copy); }
                         catch (Exception e) { ocrError = e.Message; }
@@ -257,6 +281,7 @@ namespace QuickTranslator.Shot
                 if (key == "hotkey") hotkey = value;
                 else if (key == "request") int.TryParse(value, out request);
                 else if (key == "ocr") OcrMode = value == "ai" ? "ai" : "local";
+                else if (key == "theme") UiTheme.Name = value;
             }
             if (hotkey != null) ApplyHotkey(hotkey, request);
         }

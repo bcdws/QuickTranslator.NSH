@@ -1,7 +1,7 @@
-// 截图助手 shot.exe 的进程管理（截图翻译 / 标注 / 贴图，交互参照 PixPin，见 helper/shot/Program.cs）。
+// 截图助手 shot.exe 的进程管理（截图翻译 / 滚动截图 / 标注 / 贴图，交互参照 PixPin，见 helper/shot/Program.cs）。
 // 和取词 helper 分开：「暂停取词」不影响截图，贴图窗口也不会因为改了取词设置而消失。
 // 链路与 helperProc 相同：asset:/ 里的 exe 写到 ${dataDir}/shot.exe，cmd.exe /c 启动（cwd = dataDir）。
-// 协议：stdout 每行一个 JSON 事件；stdin 写命令（shot / config hotkey=.. ocr=.. / focus <标题> / quit）。
+// 协议：stdout 每行一个 JSON 事件；stdin 写命令（shot / config hotkey=.. ocr=.. theme=.. / focus <标题> / quit）。
 // 本地 OCR 的模型与运行库（helper/ocr/，helper/build.ps1 下载）写到 ${dataDir}/ocr/，shot.exe 从 exe 旁边的 ocr 加载。
 // 全局快捷键由 shot.exe 自己注册（RegisterHotKey）：收到快捷键的进程才有权把截图界面切到最前面。
 import { spawn, run, type ChildProcess } from "process";
@@ -26,7 +26,7 @@ export interface ShotResult {
   action: ShotAction;
   /** 截图在数据目录里的相对路径（AI 识图时读它） */
   image: string;
-  /** 本地 OCR（PP-OCRv5）的结果；设置为 AI 识图时没有 */
+  /** 本地 OCR（PP-OCRv5）的结果；设置为 AI 识图时没有（很长的滚动截图除外，一律本地识别） */
   text?: string;
   /** 本地 OCR 失败的原因（如系统没装 OCR 语言包） */
   ocrError?: string;
@@ -145,7 +145,7 @@ export const shotHotkey = createHotkeyRegistration(
 );
 
 function configLine() {
-  return `config hotkey=${shotHotkey.active()} ocr=${settings().shot.ocr} request=${shotHotkey.request()}`;
+  return `config hotkey=${shotHotkey.active()} ocr=${settings().shot.ocr} theme=${settings().theme} request=${shotHotkey.request()}`;
 }
 
 function logEvent(evt: Record<string, unknown>) {
@@ -291,7 +291,7 @@ function startShotProcess() {
       if (seq !== startSeq) return;
       const s = settings().shot;
       const hotkey = shotHotkey.active();
-      const child = spawn("cmd.exe", ["/c", "shot.exe", "--hotkey", hotkey, "--ocr", s.ocr], { lines: true, stdin: "pipe" });
+      const child = spawn("cmd.exe", ["/c", "shot.exe", "--hotkey", hotkey, "--ocr", s.ocr, "--theme", settings().theme], { lines: true, stdin: "pipe" });
       current = child;
       child.on("stdout", (line: string) => {
         if (current !== child) return;
@@ -345,7 +345,7 @@ function startShotProcess() {
 }
 
 /**
- * 启动截图助手；快捷键、OCR 方式变化时发 config 命令即时生效（不重启进程，贴图窗口不受影响）。
+ * 启动截图助手；快捷键、OCR 方式、主题变化时发 config 命令即时生效（不重启进程，贴图窗口不受影响）。
  */
 export function watchShotSettings() {
   startShotProcess();

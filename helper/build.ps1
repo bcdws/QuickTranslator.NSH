@@ -1,6 +1,6 @@
 # 编译两个原生助手（只需系统自带的 .NET Framework 4 csc，不用装任何 SDK），并准备本地 OCR 文件：
 #   helper.exe  鼠标取词（Helper.cs）
-#   shot.exe    截图翻译 / 标注 / 贴图（shot\*.cs）
+#   shot.exe    截图翻译 / 滚动截图 / 标注 / 贴图（shot\*.cs）
 #   ocr\        截图识字用的 PP-OCRv5 mobile 模型（RapidOCR 转的 ONNX）+ ONNX Runtime + VC++ 运行库
 #               第一次运行时下载并校验 SHA-256，之后跳过；不入库（.gitignore）
 # 用法：pwsh helper\build.ps1（CI 与本地相同）

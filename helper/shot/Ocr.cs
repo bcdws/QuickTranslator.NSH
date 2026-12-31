@@ -89,14 +89,63 @@ namespace QuickTranslator.Shot
             lock (EngineLock)
             {
                 EnsureLoaded();
-                using (var bgr = Bgr.From(source))
-                {
-                    var boxes = Detect(bgr);
-                    var pieces = RecognizeBoxes(bgr, boxes);
-                    _unloadTimer.Change(IdleUnloadMs, Timeout.Infinite);
-                    return Layout(pieces);
-                }
+                var pieces = new List<Piece>();
+                foreach (var part in Split(source))
+                    using (var crop = part.Height == source.Height ? null : source.Clone(part, source.PixelFormat))
+                    using (var bgr = Bgr.From(crop ?? source))
+                        foreach (var piece in RecognizeBoxes(bgr, Detect(bgr)))
+                        {
+                            var box = piece.Box;
+                            box.Y += part.Y;
+                            pieces.Add(new Piece { Box = box, Text = piece.Text });
+                        }
+                _unloadTimer.Change(IdleUnloadMs, Timeout.Infinite);
+                return Layout(pieces);
             }
+        }
+
+        /// <summary>超过这个高度（滚动截图）就分段识别：整张缩到 DetMaxSide 以内字会小得认不出</summary>
+        public const int TallHeight = 2400;
+        private const int PartHeight = 1400, PartSearch = 400;
+
+        /// <summary>长图切成几段，切口选在附近最「平」的一行（行间空白），不切断文字</summary>
+        private static List<Rectangle> Split(Bitmap source)
+        {
+            var parts = new List<Rectangle>();
+            int top = 0;
+            if (source.Height > TallHeight)
+                while (source.Height - top > PartHeight + PartSearch)
+                {
+                    int cut = QuietRow(source, top + PartHeight - PartSearch, top + PartHeight);
+                    parts.Add(new Rectangle(0, top, source.Width, cut - top));
+                    top = cut;
+                }
+            parts.Add(new Rectangle(0, top, source.Width, source.Height - top));
+            return parts;
+        }
+
+        private static int QuietRow(Bitmap source, int from, int to)
+        {
+            int stride, w = source.Width, h = to - from;
+            byte[] px;
+            using (var band = source.Clone(new Rectangle(0, from, w, h), PixelFormat.Format24bppRgb)) px = ReadBytes(band, out stride);
+            var busy = new long[h];
+            for (int y = 0; y < h; y++)
+                for (int x = 1; x < w; x++)
+                {
+                    int d = Math.Abs(px[y * stride + x * 3 + 1] - px[y * stride + x * 3 - 2]);
+                    if (d > 12) busy[y] += d;
+                }
+            // 取最长一段「平」行的中间，长度相同时取靠下的
+            long quiet = long.MaxValue;
+            foreach (var b in busy) quiet = Math.Min(quiet, b);
+            int best = h - 1, bestRun = 0, run = 0;
+            for (int y = 0; y < h; y++)
+            {
+                run = busy[y] <= quiet + 24 ? run + 1 : 0;
+                if (run >= bestRun && run > 0) { bestRun = run; best = y - run / 2; }
+            }
+            return from + best;
         }
 
         // ---------- 图片数据：24 位 BGR 连续字节 ----------

@@ -21,6 +21,7 @@ namespace QuickTranslator.Shot
             public string Id;
             public string Tip;
             public Rectangle R;
+            public bool Disabled;
         }
 
         internal static readonly Color Accent = Color.FromArgb(24, 144, 255);
@@ -68,7 +69,11 @@ namespace QuickTranslator.Shot
         private Rectangle _lastSelVis, _lastMagVis, _lastBarVis;
         private string _flash;
         private readonly Timer _flashTimer = new Timer { Interval = 1200 };
-        private static readonly bool HasMdl2 = CheckFont("Segoe MDL2 Assets");
+        private readonly UiTheme _theme = UiTheme.Resolve();
+        private readonly List<float> _separators = new List<float>();
+        // 悬停底色淡入淡出（120ms）；系统关了动画时直接到位
+        private readonly Dictionary<string, float> _hoverFade = new Dictionary<string, float>();
+        private readonly Timer _fadeTimer = new Timer { Interval = 15 };
 
         public OverlayForm()
         {
@@ -104,6 +109,7 @@ namespace QuickTranslator.Shot
                 try { BeginInvoke((Action)(() => { if (_phase == Phase.Detect && _drag == DragKind.None) { UpdateHover(); Repaint(); } })); }
                 catch { }
             };
+            _fadeTimer.Tick += (s, e) => StepFade();
             _flashTimer.Tick += (s, e) => { _flashTimer.Stop(); _flash = null; Repaint(mag: true); };
         }
 
@@ -129,6 +135,7 @@ namespace QuickTranslator.Shot
         {
             base.OnFormClosed(e);
             _flashTimer.Dispose();
+            _fadeTimer.Dispose();
             _shot.Dispose();
             _dim.Dispose();
             if (_mosaic != null) _mosaic.Dispose();
@@ -159,12 +166,6 @@ namespace QuickTranslator.Shot
                 }
                 return shot;
             }
-        }
-
-        private static bool CheckFont(string name)
-        {
-            try { using (var f = new Font(name, 10)) return f.Name == name; }
-            catch { return false; }
         }
 
         // ---------- 坐标 ----------
@@ -265,7 +266,8 @@ namespace QuickTranslator.Shot
         {
             if (!ShowBar) return Rectangle.Empty;
             var r = U(U(_barRect, _propRect), _tipRect);
-            r.Inflate(2, 2);
+            int shadow = S(Ui.ShadowSize) + S(2) + 2;
+            r.Inflate(shadow, shadow);
             return r;
         }
 
@@ -337,8 +339,7 @@ namespace QuickTranslator.Shot
             }
             // 尺寸
             var label = LabelRect(r);
-            using (var bg = new SolidBrush(Color.FromArgb(210, 20, 20, 22)))
-                FillRounded(g, bg, label, S(3));
+            Ui.FillRounded(g, Color.FromArgb(210, 20, 20, 22), label, S(4));
             using (var font = new Font(AnnotRenderer.FontName, 12 * _scale, GraphicsUnit.Pixel))
             using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
@@ -369,30 +370,6 @@ namespace QuickTranslator.Shot
                 new Point(r.Left, r.Bottom), new Point(cx, r.Bottom), new Point(r.Right, r.Bottom),
             };
             foreach (var p in pts) yield return new Rectangle(p.X - half, p.Y - half, hs, hs);
-        }
-
-        private static void FillRounded(Graphics g, Brush brush, Rectangle r, int radius)
-        {
-            if (radius <= 0) { g.FillRectangle(brush, r); return; }
-            using (var path = RoundedPath(r, radius))
-            {
-                var mode = g.SmoothingMode;
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.FillPath(brush, path);
-                g.SmoothingMode = mode;
-            }
-        }
-
-        private static GraphicsPath RoundedPath(Rectangle r, int radius)
-        {
-            int d = radius * 2;
-            var path = new GraphicsPath();
-            path.AddArc(r.X, r.Y, d, d, 180, 90);
-            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-            path.CloseFigure();
-            return path;
         }
 
         // ---------- 放大镜 ----------
@@ -484,7 +461,7 @@ namespace QuickTranslator.Shot
             new[] { "|" },
             new[] { "undo", "撤销  Ctrl+Z" }, new[] { "redo", "重做  Ctrl+Y" },
             new[] { "|" },
-            new[] { "translate", "翻译  Ctrl+T" }, new[] { "ocr", "识别文字并复制  Ctrl+Shift+C" },
+            new[] { "scroll", "滚动截图  Ctrl+L" }, new[] { "translate", "翻译  Ctrl+T" }, new[] { "ocr", "识别文字并复制  Ctrl+Shift+C" },
             new[] { "pin", "贴到屏幕上  Ctrl+P" }, new[] { "save", "保存  Ctrl+S" },
             new[] { "|" },
             new[] { "cancel", "退出  Esc" }, new[] { "copy", "复制  Enter / 双击" },
@@ -512,11 +489,11 @@ namespace QuickTranslator.Shot
             _barRect = _propRect = _tipRect = Rectangle.Empty;
             if (_sel.IsEmpty) return;
             _scale = ScaleAt(new Point(_sel.Right - 1, _sel.Bottom - 1));
-            int bs = S(30), gap = S(2), pad = S(5), sep = S(9), margin = S(6);
+            _separators.Clear();
+            int bs = S(Ui.ButtonSize), gap = S(Ui.Gap), pad = S(Ui.Pad), sep = S(Ui.SeparatorWidth), margin = S(8);
 
-            int width = pad * 2, count = 0;
-            foreach (var it in BarItems) { if (it[0] == "|") width += sep; else { width += bs; count++; } }
-            width += gap * (count - 1);
+            int width = pad * 2 - gap;
+            foreach (var it in BarItems) width += it[0] == "|" ? sep - gap : bs + gap;
             int height = bs + pad * 2;
 
             var mon = MonitorAt(new Point(_sel.Right - 1, _sel.Bottom - 1));
@@ -536,16 +513,20 @@ namespace QuickTranslator.Shot
             int cx = x + pad;
             foreach (var it in BarItems)
             {
-                if (it[0] == "|") { cx += sep; continue; }
-                _buttons.Add(new Btn { Id = it[0], Tip = it[1], R = new Rectangle(cx, y + pad, bs, bs) });
+                if (it[0] == "|") { _separators.Add(cx - gap + sep / 2f); cx += sep - gap; continue; }
+                var btn = new Btn { Id = it[0], Tip = it[1], R = new Rectangle(cx, y + pad, bs, bs) };
+                if (btn.Id == "undo") btn.Disabled = _annots.Count == 0;
+                else if (btn.Id == "redo") btn.Disabled = _redo.Count == 0;
+                else if (btn.Id == "scroll" && ScrollBlocked != null) { btn.Disabled = true; btn.Tip = ScrollBlocked; }
+                _buttons.Add(btn);
                 cx += bs + gap;
             }
 
             if (_tool != Tool.None)
             {
                 int pw = pad * 2 + 3 * bs + 2 * gap + sep + Palette.Length * bs + (Palette.Length - 1) * gap;
-                int py = below ? _barRect.Bottom + S(4) : _barRect.Top - S(4) - height;
-                if (py + height > mon.Bottom || py < mon.Top) py = below ? _barRect.Top - S(4) - height : _barRect.Bottom + S(4);
+                int py = below ? _barRect.Bottom + S(6) : _barRect.Top - S(6) - height;
+                if (py + height > mon.Bottom || py < mon.Top) py = below ? _barRect.Top - S(6) - height : _barRect.Bottom + S(6);
                 int px = Math.Max(mon.Left, Math.Min(_barRect.Left, mon.Right - pw));
                 _propRect = new Rectangle(px, py, pw, height);
                 int ix = px + pad;
@@ -560,17 +541,25 @@ namespace QuickTranslator.Shot
                 _hoverBtn = hb;
                 if (hb != null && !string.IsNullOrEmpty(hb.Tip))
                 {
-                    using (var font = new Font(AnnotRenderer.FontName, 12 * _scale, GraphicsUnit.Pixel))
-                    {
-                        var size = TextRenderer.MeasureText(hb.Tip, font);
-                        int tw = size.Width + S(12), th = S(24);
-                        var owner = _propRect.Contains(hb.R) ? _propRect : _barRect;
-                        int ty = owner.Bottom + S(4);
-                        if (ty + th > mon.Bottom || (owner == _barRect && !_propRect.IsEmpty && _propRect.Top > _barRect.Top)) ty = owner.Top - S(4) - th;
-                        int tx = Math.Max(mon.Left, Math.Min(hb.R.X + hb.R.Width / 2 - tw / 2, mon.Right - tw));
-                        _tipRect = new Rectangle(tx, ty, tw, th);
-                    }
+                    var size = Ui.TipSize(hb.Tip, _scale);
+                    int tw = size.Width, th = size.Height;
+                    var owner = _propRect.Contains(hb.R) ? _propRect : _barRect;
+                    int ty = owner.Bottom + S(6);
+                    if (ty + th > mon.Bottom || (owner == _barRect && !_propRect.IsEmpty && _propRect.Top > _barRect.Top)) ty = owner.Top - S(6) - th;
+                    int tx = Math.Max(mon.Left, Math.Min(hb.R.X + hb.R.Width / 2 - tw / 2, mon.Right - tw));
+                    _tipRect = new Rectangle(tx, ty, tw, th);
                 }
+            }
+        }
+
+        /// <summary>现在不能滚动截图的原因；可以时为 null</summary>
+        private string ScrollBlocked
+        {
+            get
+            {
+                if (_annots.Count > 0) return "滚动截图不带标注，请先撤销标注";
+                if (_sel.Width < ScrollSession.MinWidth || _sel.Height < ScrollSession.MinHeight) return "选区太小，无法滚动截图";
+                return null;
             }
         }
 
@@ -581,114 +570,67 @@ namespace QuickTranslator.Shot
             return null;
         }
 
-        private void DrawBar(Graphics g)
+        private void StepFade()
         {
-            using (var bg = new SolidBrush(Color.FromArgb(246, 32, 32, 34)))
+            float step = SystemInformation.UIEffectsEnabled ? _fadeTimer.Interval / 120f : 1;
+            bool busy = false;
+            var target = _hoverBtn == null || _hoverBtn.Disabled ? null : _hoverBtn.Id;
+            if (target != null && !_hoverFade.ContainsKey(target)) _hoverFade[target] = 0;
+            foreach (var id in new List<string>(_hoverFade.Keys))
             {
-                FillRounded(g, bg, _barRect, S(6));
-                if (!_propRect.IsEmpty) FillRounded(g, bg, _propRect, S(6));
+                float v = _hoverFade[id] + (id == target ? step : -step);
+                if (v <= 0) { _hoverFade.Remove(id); continue; }
+                _hoverFade[id] = Math.Min(1, v);
+                if (id != target || v < 1) busy = true;
             }
-            var fg = Color.FromArgb(232, 232, 232);
-            foreach (var b in _buttons)
-            {
-                bool active = ToolOf(b.Id) == _tool && _tool != Tool.None
-                    || b.Id == "s" + _sizeIdx || b.Id == "c" + _colorIdx;
-                bool hover = _hoverBtn != null && _hoverBtn.Id == b.Id;
-                if (active && b.Id[0] != 'c')
-                    using (var br = new SolidBrush(Color.FromArgb(220, Accent))) FillRounded(g, br, b.R, S(4));
-                else if (hover)
-                    using (var br = new SolidBrush(Color.FromArgb(48, 255, 255, 255))) FillRounded(g, br, b.R, S(4));
-                bool disabled = (b.Id == "undo" && _annots.Count == 0) || (b.Id == "redo" && _redo.Count == 0);
-                var color = disabled ? Color.FromArgb(90, fg) : (active ? Color.White : fg);
-                if (b.Id == "copy") color = Color.FromArgb(80, 200, 120);
-                if (b.Id == "cancel") color = Color.FromArgb(240, 110, 100);
-                DrawIcon(g, b.Id, b.R, color, active);
-            }
-            if (!_tipRect.IsEmpty && _hoverBtn != null)
-            {
-                using (var bg = new SolidBrush(Color.FromArgb(240, 20, 20, 22))) FillRounded(g, bg, _tipRect, S(4));
-                using (var font = new Font(AnnotRenderer.FontName, 12 * _scale, GraphicsUnit.Pixel))
-                    TextRenderer.DrawText(g, _hoverBtn.Tip, font, _tipRect, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            }
+            if (!busy) _fadeTimer.Stop();
+            Repaint(bar: true);
         }
 
-        private void DrawIcon(Graphics g, string id, Rectangle r, Color color, bool active)
+        private void DrawBar(Graphics g)
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float s = _scale;
-            float ox = r.X + (r.Width - 16 * s) / 2f, oy = r.Y + (r.Height - 16 * s) / 2f;
-            Func<float, float, PointF> P = (x, y) => new PointF(ox + x * s, oy + y * s);
-            using (var pen = new Pen(color, 1.6f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-            using (var brush = new SolidBrush(color))
+            Ui.Panel(g, _theme, _barRect, _scale);
+            foreach (float x in _separators) Ui.Separator(g, _theme, x, _barRect, _scale);
+            if (!_propRect.IsEmpty)
             {
-                switch (id)
-                {
-                    case "rect": g.DrawRectangle(pen, ox + 1.5f * s, oy + 3 * s, 13 * s, 10 * s); break;
-                    case "ellipse": g.DrawEllipse(pen, ox + 1 * s, oy + 2 * s, 14 * s, 12 * s); break;
-                    case "arrow": AnnotRenderer.DrawArrow(g, P(2, 14), P(14.5f, 1.5f), color, 1.6f * s); break;
-                    case "pen": g.DrawBezier(pen, P(1.5f, 13), P(5, 0), P(10, 18), P(14.5f, 3)); break;
-                    case "marker":
-                        using (var thick = new Pen(Color.FromArgb(150, color), 5 * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                            g.DrawLine(thick, P(3, 13), P(13, 3));
-                        break;
-                    case "mosaic":
-                        for (int i = 0; i < 4; i++)
-                            for (int j = 0; j < 4; j++)
-                                using (var cb = new SolidBrush(Color.FromArgb((i + j) % 2 == 0 ? 255 : 80, color)))
-                                    g.FillRectangle(cb, ox + (i * 4) * s, oy + (j * 4) * s, 4 * s, 4 * s);
-                        break;
-                    case "serial":
-                        g.DrawEllipse(pen, ox + 1 * s, oy + 1 * s, 14 * s, 14 * s);
-                        DrawCenteredText(g, "1", r, color, 10.5f * s, FontStyle.Bold);
-                        break;
-                    case "text": DrawCenteredText(g, "A", r, color, 16 * s, FontStyle.Regular); break;
-                    case "translate": DrawCenteredText(g, "译", r, color, 15 * s, FontStyle.Bold); break;
-                    case "ocr": DrawCenteredText(g, "字", r, color, 15 * s, FontStyle.Bold); break;
-                    case "undo": Glyph(g, "", "↶", r, color); break;
-                    case "redo": Glyph(g, "", "↷", r, color); break;
-                    case "pin": Glyph(g, "", "钉", r, color); break;
-                    case "save": Glyph(g, "", "存", r, color); break;
-                    case "cancel": Glyph(g, "", "×", r, color); break;
-                    case "copy": Glyph(g, "", "✓", r, color); break;
-                    case "s0": case "s1": case "s2":
-                    {
-                        float rad = new[] { 2.2f, 3.6f, 5.2f }[id[1] - '0'] * s;
-                        float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
-                        g.FillEllipse(brush, cx - rad, cy - rad, rad * 2, rad * 2);
-                        break;
-                    }
-                    default:
-                        if (id[0] == 'c')
-                        {
-                            int idx = id[1] - '0';
-                            float rad = 7.5f * s;
-                            float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
-                            using (var cb = new SolidBrush(Palette[idx])) g.FillEllipse(cb, cx - rad, cy - rad, rad * 2, rad * 2);
-                            if (idx == _colorIdx)
-                                using (var ring = new Pen(Color.White, 2 * s)) g.DrawEllipse(ring, cx - rad - 2.5f * s, cy - rad - 2.5f * s, rad * 2 + 5 * s, rad * 2 + 5 * s);
-                            else if (Palette[idx].GetBrightness() < 0.2f)
-                                using (var ring = new Pen(Color.FromArgb(120, 255, 255, 255), 1)) g.DrawEllipse(ring, cx - rad, cy - rad, rad * 2, rad * 2);
-                        }
-                        break;
-                }
+                Ui.Panel(g, _theme, _propRect, _scale);
+                Ui.Separator(g, _theme, _propRect.X + S(Ui.Pad) + 3 * S(Ui.ButtonSize) + 2 * S(Ui.Gap) + S(Ui.SeparatorWidth) / 2f, _propRect, _scale);
             }
+            foreach (var b in _buttons)
+            {
+                float hover;
+                _hoverFade.TryGetValue(b.Id, out hover);
+                bool swatch = b.Id.Length == 2 && b.Id[0] == 'c', dot = b.Id.Length == 2 && b.Id[0] == 's';
+                bool active = _tool != Tool.None && ToolOf(b.Id) == _tool || dot && b.Id[1] - '0' == _sizeIdx;
+                var color = Ui.ButtonBack(g, _theme, b.R, _scale, hover, active, b.Id == "copy", b.Disabled, b.Id == "cancel");
+                if (swatch) DrawSwatch(g, b.R, b.Id[1] - '0');
+                else if (dot) FillCircle(g, color, b.R, new[] { 2.2f, 3.6f, 5.2f }[b.Id[1] - '0'] * _scale);
+                else Ui.Icon(g, b.Id, b.R, color, _scale);
+            }
+            if (!_tipRect.IsEmpty && _hoverBtn != null) Ui.Tip(g, _theme, _tipRect, _hoverBtn.Tip, _scale);
+        }
+
+        private static void FillCircle(Graphics g, Color color, Rectangle r, float radius)
+        {
+            float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var b = new SolidBrush(color)) g.FillEllipse(b, cx - radius, cy - radius, radius * 2, radius * 2);
             g.SmoothingMode = SmoothingMode.None;
         }
 
-        private void Glyph(Graphics g, string mdl2, string fallback, Rectangle r, Color color)
+        private void DrawSwatch(Graphics g, Rectangle r, int idx)
         {
-            if (HasMdl2)
+            float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, rad = 7 * _scale;
+            FillCircle(g, Palette[idx], r, rad);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            // 细边让白色、黑色在同色面板上也看得见；选中的再加一圈
+            using (var edge = new Pen(Color.FromArgb(60, _theme.Foreground), Math.Max(1, _scale))) g.DrawEllipse(edge, cx - rad, cy - rad, rad * 2, rad * 2);
+            if (idx == _colorIdx)
             {
-                using (var font = new Font("Segoe MDL2 Assets", 15 * _scale, GraphicsUnit.Pixel))
-                    TextRenderer.DrawText(g, mdl2, font, r, color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                float ring = rad + 3 * _scale;
+                using (var pen = new Pen(_theme.Foreground, 1.6f * _scale)) g.DrawEllipse(pen, cx - ring, cy - ring, ring * 2, ring * 2);
             }
-            else DrawCenteredText(g, fallback, r, color, 15 * _scale, FontStyle.Regular);
-        }
-
-        private static void DrawCenteredText(Graphics g, string text, Rectangle r, Color color, float px, FontStyle style)
-        {
-            using (var font = new Font(AnnotRenderer.FontName, px, style, GraphicsUnit.Pixel))
-                TextRenderer.DrawText(g, text, font, r, color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            g.SmoothingMode = SmoothingMode.None;
         }
 
         private void OnButton(string id)
@@ -714,6 +656,7 @@ namespace QuickTranslator.Shot
                 case "undo": Undo(); break;
                 case "redo": Redo(); break;
                 case "cancel": Cancel(); break;
+                case "scroll": StartScroll(); break;
                 default: Finish(id); break; // translate / ocr / pin / save / copy
             }
         }
@@ -789,7 +732,7 @@ namespace QuickTranslator.Shot
                 return;
             }
             var btn = ButtonAt(e.Location);
-            if (btn != null) { OnButton(btn.Id); return; }
+            if (btn != null) { if (!btn.Disabled) OnButton(btn.Id); return; }
             if (_barRect.Contains(e.Location) || _propRect.Contains(e.Location)) return;
             int edges = EdgesAt(e.Location);
             if (edges != 0)
@@ -924,6 +867,7 @@ namespace QuickTranslator.Shot
                         if ((hb == null ? null : hb.Id) != (_hoverBtn == null ? null : _hoverBtn.Id))
                         {
                             _hoverBtn = hb;
+                            _fadeTimer.Start();
                             Repaint(bar: true);
                         }
                     }
@@ -1061,6 +1005,9 @@ namespace QuickTranslator.Shot
                     break;
                 case Keys.S:
                     if (ctrl && _phase == Phase.Selected) { Finish("save"); return true; }
+                    break;
+                case Keys.L:
+                    if (ctrl && _phase == Phase.Selected) { StartScroll(); return true; }
                     break;
                 case Keys.P:
                     if (ctrl && _phase == Phase.Selected) { Finish("pin"); return true; }
@@ -1280,6 +1227,16 @@ namespace QuickTranslator.Shot
             }
             Program.Emit("{\"event\":\"shot\",\"state\":\"done\",\"action\":\"" + action + "\",\"w\":" + _sel.Width + ",\"h\":" + _sel.Height + "}");
             Close();
+        }
+
+        /// <summary>关掉冻结画面，对选区开始滚动截图</summary>
+        private void StartScroll()
+        {
+            CommitText();
+            if (ScrollBlocked != null) return;
+            var region = new Rectangle(ToScreen(_sel.Location), _sel.Size);
+            Close();
+            Program.StartScroll(region);
         }
 
         private void Cancel()

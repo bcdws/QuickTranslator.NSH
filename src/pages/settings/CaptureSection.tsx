@@ -136,14 +136,14 @@ export function CaptureSection() {
           </View>
         </Row>
       </Group>
-      <Group title="截图" footer="截图时拖动框选，按 Tab 切换窗口和控件，按 Esc 取消。">
+      <Group title="截图" footer="截图时拖动框选，按 Tab 切换窗口和控件，按 Esc 取消。选好区域后按 Ctrl + L 滚动截图。">
         <HotkeyRow />
         <Row
           stacked
           label="识别文字"
           description={settings().shot.ocr === "local"
             ? "本地离线识别中、英、日文，截图不会上传。"
-            : "截图将上传至已配置的 AI 服务，模型需支持识图。"}
+            : "截图将上传至已配置的 AI 服务，模型需支持识图。很长的滚动截图仍在本地识别。"}
         >
           <Segmented
             testID="shot-ocr"

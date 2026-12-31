@@ -23,16 +23,24 @@ namespace QuickTranslator.Shot
         private readonly ContextMenuStrip _menu;
         private readonly ToolStripMenuItem _topItem;
 
-        public PinForm(Bitmap image, Point screenLocation)
+        /// <param name="fit">长图：比屏幕高时缩小到放得下</param>
+        public PinForm(Bitmap image, Point screenLocation, bool fit = false)
         {
             _image = image;
+            if (fit)
+            {
+                var area = Screen.FromPoint(screenLocation).WorkingArea;
+                _zoom = Math.Max(0.1f, Math.Min(1f, area.Height * 0.9f / image.Height));
+                int h = ZoomedSize(_zoom).Height;
+                screenLocation.Y = Math.Max(area.Top, Math.Min(screenLocation.Y, area.Bottom - h));
+            }
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             TopMost = true;
             KeyPreview = true;
             Text = "Quick Translator 贴图";
-            Bounds = new Rectangle(screenLocation, image.Size);
+            Bounds = new Rectangle(screenLocation, ZoomedSize(_zoom));
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
 
             _menu = new ContextMenuStrip { ShowImageMargin = false };
@@ -69,7 +77,7 @@ namespace QuickTranslator.Shot
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
-            Bounds = new Rectangle(Location, _image.Size); // 物理像素 1:1，正好盖在截图的位置上
+            Bounds = new Rectangle(Location, ZoomedSize(_zoom)); // 物理像素 1:1，正好盖在截图的位置上（长图按屏幕高度缩小）
             Activate();
         }
 
@@ -165,12 +173,17 @@ namespace QuickTranslator.Shot
             SetZoom(_zoom * (float)Math.Pow(1.1, steps), e.Location);
         }
 
+        private Size ZoomedSize(float zoom)
+        {
+            return new Size(Math.Max(8, (int)Math.Round(_image.Width * zoom)), Math.Max(8, (int)Math.Round(_image.Height * zoom)));
+        }
+
         /// <summary>缩放，保持鼠标下的那一点不动</summary>
         private void SetZoom(float zoom, Point anchor)
         {
             zoom = Math.Max(0.1f, Math.Min(5f, zoom));
             if (Math.Abs(zoom - 1f) < 0.04f) zoom = 1f;
-            var size = new Size(Math.Max(8, (int)Math.Round(_image.Width * zoom)), Math.Max(8, (int)Math.Round(_image.Height * zoom)));
+            var size = ZoomedSize(zoom);
             float fx = Width > 0 ? anchor.X / (float)Width : 0.5f, fy = Height > 0 ? anchor.Y / (float)Height : 0.5f;
             var screenAnchor = PointToScreen(anchor);
             _zoom = zoom;

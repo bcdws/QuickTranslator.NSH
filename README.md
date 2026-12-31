@@ -35,6 +35,7 @@ DC.Translator（.NET Framework 4.8）。界面全部由应用自己的 `src/ui` 
 | 开机启动、单实例、托盘驻留、第一次运行引导 | ✅ | 程序与托盘采用深蓝底、金色护手的蓝宝石剑图标 |
 | 收藏云同步（旧版 Cloudflare Worker + 账号） | ✅ 改为 GitHub | 在「数据与同步」中测试并应用私有仓库配置。收藏、查词记录、复习进度和删除操作都会同步 |
 | 截图翻译 / 识别文字（旧版 PP-OCR + ONNX） | ✅ 截图助手 + PP-OCRv5 | `helper/shot/`，交互参照 PixPin：冻屏后自动识别窗口 / 控件、拖动框选、放大镜取色、8 个手柄微调；文字用内置 PP-OCRv5 mobile 模型（ONNX Runtime，离线，中英日混排）或 AI 识图，结果进查词弹框或复制 |
+| 滚动截图（新增） | ✅ | 选好区域后点工具栏的「滚动截图」或按 Ctrl+L：手动滚动（上下都行）或自动滚动，画面实时拼成长图并预览，吸顶 / 吸底栏只保留一份；可复制、保存、贴图、翻译、识别文字 |
 | 截图标注、贴图、保存（新增） | ✅ | 矩形、椭圆、箭头、画笔、记号笔、马赛克、文字、序号，撤销 / 重做；贴图可拖动、滚轮缩放、Ctrl+滚轮调透明度 |
 | 中英双语界面 | ➖ 未移植 | 界面只有中文 |
 | 在线升级（旧版 Velopack + R2） | ✅ 改为 GitHub Releases | 启动后与每 6 小时检查，验签后下载替换并重启；托盘与「关于」可手动检查 |
@@ -71,7 +72,7 @@ src/lookup.ts / session.ts   并发查询编排、原形、查询次数、收藏
 src/review.ts / reminder.ts  间隔重复调度、连续天数、复习提醒
 src/theme.ts                 主题切换（粉色为整套令牌）
 helper/Helper.cs             鼠标钩子助手（C#，系统自带 csc 编译）
-helper/shot/                 截图助手：冻屏框选、窗口识别、标注、贴图、本地 OCR（C#，直接调 ONNX Runtime C API）
+helper/shot/                 截图助手：冻屏框选、窗口识别、标注、滚动截图、贴图、本地 OCR（C#，直接调 ONNX Runtime C API）
 helper/build.ps1             编译两个助手；下载并校验 OCR 模型与 ONNX Runtime 到 helper/ocr/（不入库）
 src/shotProc.ts              截图助手的进程管理、快捷键配置、AI 识图提示词
 ```
