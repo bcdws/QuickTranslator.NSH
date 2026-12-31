@@ -19,7 +19,7 @@ permissions:
   contents: write
 
 env:
-  NSH_VERSION: v0.11.1
+  NSH_VERSION: v0.12.0
 
 jobs:
   windows:
@@ -66,7 +66,7 @@ jobs:
       - name: 打包
         shell: pwsh
         run: |
-          # 保留 windows-latest 自带的 Rust 工具链，让 nsh package 生成只包含应用所需功能的 runner。
+          # NSH 0.12 起直接链接预编译 runner（只含应用用到的部分），不再现场编译，几秒完成。
           nsh package App.tsx --target windows -o dist
 
       - name: 更新说明
