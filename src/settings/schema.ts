@@ -25,8 +25,6 @@ export interface AiSettings {
   sentencePrompt: string;
   /** 回答的长度上限（推理模型的思考也算在内），旧版 GptMaxTokens，默认 2000 */
   maxTokens: number;
-  /** 额外参数（JSON 对象，原样合并到请求体），旧版 GptExtraParams */
-  extraParams: string;
 }
 
 export interface SyncSettings {
@@ -115,7 +113,6 @@ export const DEFAULT_SETTINGS: Settings = {
     prompt: DEFAULT_AI_PROMPT,
     sentencePrompt: DEFAULT_SENTENCE_PROMPT,
     maxTokens: 2000,
-    extraParams: "",
   },
   baidu: { appId: "", secretKey: "" },
   youdao: { appKey: "", appSecret: "" },
@@ -174,7 +171,6 @@ export function readSettings(value: unknown): Settings {
       prompt: migrateWordPrompt(str(ai.prompt, D.ai.prompt, false), D.ai.prompt),
       sentencePrompt: str(ai.sentencePrompt, D.ai.sentencePrompt, false),
       maxTokens: num(ai.maxTokens, 100, 64000, D.ai.maxTokens),
-      extraParams: str(ai.extraParams, ""),
     },
     baidu: trimmed(raw.baidu, "appId", "secretKey"),
     youdao: trimmed(raw.youdao, "appKey", "appSecret"),

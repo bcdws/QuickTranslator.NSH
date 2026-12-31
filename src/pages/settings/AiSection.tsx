@@ -1,5 +1,5 @@
 import { cleanup, computed, signal, Text, View, type JSX, type Signal } from "nsh";
-import { parseExtraParams, testAiConnection } from "../../ai";
+import { testAiConnection } from "../../ai";
 import { DEFAULT_AI_PROMPT, DEFAULT_SENTENCE_PROMPT, patchSettings, settings, type AiSettings } from "../../settings";
 import { clearUsage, usageFilePath, usageSummary, PURPOSE_LABEL, type AiPurpose, type TokenUsage } from "../../store/usage";
 import { Button, Field, Group, Row, SectionTitle, Segmented, Surface, TextArea, TextField, confirm } from "../../ui";
@@ -75,7 +75,6 @@ export function createAiDraft() {
       prompt: v.prompt.trim() ? "" : "请填写单词提示词或恢复默认",
       sentencePrompt: v.sentencePrompt.trim() ? "" : "请填写句子提示词或恢复默认",
       maxTokens: /^\d+$/.test(v.maxTokens.trim()) && n >= 100 && n <= 64000 ? "" : "请输入 100 到 64000 之间的整数",
-      extraParams: parseExtraParams(v.extraParams) ? "" : "请填写有效的 JSON 对象或留空",
     };
   });
   const valid = () => !Object.values(errors()).some(Boolean);
@@ -146,19 +145,16 @@ function PromptField(props: { draft: AiSectionProps["draft"]; kind: PromptKey })
 
 type FormKey = Exclude<keyof AiForm, PromptKey>;
 
-/** 一项配置：标签 + 单行输入（给了 lines 时是多行）+ 说明或错误 */
+/** 一项配置：标签 + 单行输入 + 说明或错误 */
 function AiField(props: AiConfigProps & {
-  name: FormKey; testID: string; label: string; description?: string; placeholder?: string; secret?: boolean; lines?: [min: number, max: number];
+  name: FormKey; testID: string; label: string; description?: string; placeholder?: string; secret?: boolean;
 }) {
   const d = props.draft;
   const error = () => (d.errors() as Partial<Record<FormKey, string>>)[props.name];
-  const input = () => ({
-    testID: props.testID, accessibilityLabel: props.label, mono: true, invalid: !!error(), placeholder: props.placeholder,
-    value: d.value()[props.name], onChange: (text: string) => d.set({ [props.name]: text }),
-  });
   return (
     <Field label={props.label} error={error()} description={props.description}>
-      {props.lines ? <TextArea {...input()} minLines={props.lines[0]} maxLines={props.lines[1]} /> : <TextField {...input()} secret={props.secret} />}
+      <TextField testID={props.testID} accessibilityLabel={props.label} mono secret={props.secret} invalid={!!error()} placeholder={props.placeholder}
+        value={d.value()[props.name]} onChange={(text) => d.set({ [props.name]: text })} />
     </Field>
   );
 }
@@ -206,10 +202,8 @@ function AiConfig(props: AiConfigProps) {
           <PromptField draft={d} kind="prompt" />
           <PromptField draft={d} kind="sentencePrompt" />
         </Fold>
-        <Fold title="高级设置" action="展开" testID="ai-advanced-toggle" open={d.advancedOpen} error={errors().maxTokens || errors().extraParams}>
+        <Fold title="高级设置" action="展开" testID="ai-advanced-toggle" open={d.advancedOpen} error={errors().maxTokens}>
           <AiField draft={d} name="maxTokens" testID="max-tokens-input" label="最大 Token" description="回答长度上限包含思考过程，建议不低于 2000。" />
-          <AiField draft={d} name="extraParams" testID="extra-params-input" label="额外参数" lines={[2, 8]}
-            placeholder={'{"thinking":{"type":"disabled"}}'} description="JSON 中的同名字段会覆盖请求参数。一般留空即可。" />
         </Fold>
       </Group>
     </View>

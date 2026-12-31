@@ -1,6 +1,5 @@
 // OpenAI 兼容 chat/completions 流式调用（旧版 Services/ChatGptService.cs）：
 // - max_tokens 来自设置（推理模型的思考也算在内，默认 2000）；
-// - 设置中的「额外参数」（JSON 对象）合并到请求体顶层，同名字段以额外参数为准；
 // - 带 stream_options.include_usage 获取用量；服务不认识这个参数时去掉重试一次并记住该地址，用量改为按字数估算；
 // - 业务调用记入用量统计（store/usage），独立的连接测试除外。
 import { settings, type AiSettings } from "./settings";
@@ -36,17 +35,6 @@ let usageOptionRejected = "";
 
 export const aiConfigured = () => !!settings().ai.endpoint.trim();
 
-/** 解析「额外参数」：空串为 {}；不是 JSON 对象时返回 null（设置页据此提示） */
-export function parseExtraParams(text: string): Record<string, unknown> | null {
-  if (!text.trim()) return {};
-  try {
-    const v = JSON.parse(text);
-    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-}
-
 type Connection = Pick<AiSettings, "endpoint" | "apiKey" | "model">;
 
 export const chat = (opts: ChatOptions): Promise<string> => requestChat(opts, settings().ai);
@@ -55,7 +43,7 @@ export const chat = (opts: ChatOptions): Promise<string> => requestChat(opts, se
 export async function testAiConnection(connection: Connection, signal: AbortSignal): Promise<void> {
   const response = await requestChat(
     { system: "Reply with OK.", user: "Test", purpose: "test", temperature: 0.3, signal, idleTimeoutMs: 15_000 },
-    { ...connection, maxTokens: 64, extraParams: "" }
+    { ...connection, maxTokens: 64 }
   );
   if (!response.trim()) throw new Error("empty-response");
 }
@@ -86,12 +74,11 @@ async function httpError(res: Response): Promise<string> {
 
 async function requestChat(
   opts: Omit<ChatOptions, "purpose"> & { purpose: AiPurpose | "test" },
-  config: Connection & Pick<AiSettings, "maxTokens" | "extraParams">
+  config: Connection & Pick<AiSettings, "maxTokens">
 ): Promise<string> {
-  const { endpoint, apiKey, model, maxTokens, extraParams } = config;
+  const { endpoint, apiKey, model, maxTokens } = config;
   if (!endpoint.trim()) throw new Error("ai-not-configured");
   const url = endpoint.trim().replace(/\/+$/, "") + "/chat/completions";
-  const extra = parseExtraParams(extraParams) ?? {};
   const rid = ++requestCounter;
   const started = Date.now();
   const note = (event: string, data?: LogData) => log("ai", event, { rid, ms: Date.now() - started, ...data });
@@ -134,7 +121,6 @@ async function requestChat(
         temperature: opts.temperature,
         max_tokens: maxTokens,
         ...(withUsage ? { stream_options: { include_usage: true } } : {}),
-        ...extra,
       }),
       signal: ctrl.signal,
     });
@@ -152,7 +138,7 @@ async function requestChat(
   }
 
   async function stream(): Promise<string> {
-    const withUsage = usageOptionRejected !== url && !("stream_options" in extra);
+    const withUsage = usageOptionRejected !== url;
     let res = await send(withUsage);
     if (!res.ok) {
       const error = await httpError(res);

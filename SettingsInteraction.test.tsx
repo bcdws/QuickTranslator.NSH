@@ -56,11 +56,11 @@ test("窗口关闭可返回编辑，也可以明确丢弃多个分区的草稿",
   expect(app.value("id:baidu-appid")).toBe("");
 });
 
-test("AI 提示词与高级参数默认折叠，重置可撤销，非法 JSON 不可应用", async () => {
+test("AI 提示词与高级设置默认折叠，重置可撤销，最大 Token 无效时不可应用", async () => {
   const app = await launch();
   await app.press("id:nav-ai");
   expect(app.count("id:prompt-input")).toBe(0);
-  expect(app.count("id:extra-params-input")).toBe(0);
+  expect(app.count("id:max-tokens-input")).toBe(0);
   await app.press("id:ai-prompts-toggle");
   const original = app.value("id:prompt-input");
   await app.clear("id:prompt-input");
@@ -70,14 +70,15 @@ test("AI 提示词与高级参数默认折叠，重置可撤销，非法 JSON �
   await app.press("id:ai-reset-prompt");
   expect(app.value("id:prompt-input")).toBe("local template");
   await app.press("id:ai-advanced-toggle");
-  await app.type("id:extra-params-input", "{");
+  await app.clear("id:max-tokens-input");
+  await app.type("id:max-tokens-input", "abc");
   await app.press("text:用量统计");
   await app.press("text:配置");
-  expect(app.value("id:extra-params-input")).toBe("{");
+  expect(app.value("id:max-tokens-input")).toBe("abc");
   expect(app.enabled("id:ai-apply")).toBe(false);
   await app.press("id:ai-cancel");
   expect(app.value("id:prompt-input")).toBe(original);
-  expect(app.value("id:extra-params-input")).toBe("");
+  expect(app.value("id:max-tokens-input")).toBe("2000");
 });
 
 test("从应用菜单退出时可以取消并保留草稿", async () => {

@@ -16,7 +16,7 @@ DC.Translator（.NET Framework 4.8）。界面全部由应用自己的 `src/ui` 
 | 取到网址 / 文件路径不翻译 | ✅ | 整段是网址或盘符路径时不弹框，也不打开 |
 | 全局热键翻译剪贴板（旧版 Ctrl+Win+NumPad3） | ➖ 已去掉 | 改用截图翻译的快捷键（默认 Alt+W，设置里按下组合键录制） |
 | 多翻译源：有道、百度（APP ID + 密钥）、AI（OpenAI 兼容） | ✅ | 普通源每次随机选一个（有道或百度）翻译，不再同时请求、谁快用谁；20 个词以内、500 个字符以内的文本交给普通源，更长的只调用 AI；有道可填智云 appKey/secret 用官方接口，音标、例句、词性义项来自有道词典 |
-| AI 流式输出、提示词变量、最大 Token、额外参数 | ✅ | `{word}{context}{title}`；额外参数为 JSON |
+| AI 流式输出、提示词变量、最大 Token | ✅ | `{word}{context}{title}` |
 | 单词原形（AI 第一行）、按原形收藏与记录 | ✅ | 标题栏显示「原形 run」 |
 | 查词弹框：定位到鼠标、拖动、缩放、固定、复制、收藏、字号、宽度 | ✅ | |
 | 弹框原文可编辑、选中部分查询 / 收藏（整段作上下文） | ✅ | |
@@ -67,7 +67,7 @@ src/settings/                配置结构、热键、提示词和旧版本迁移
 src/components/              结果卡、收藏 / 复制按钮、例句区、高亮句子
 src/store/                   词库（收藏、查词记录、复习进度）、AI 用量、窗口导航
 src/providers.ts             翻译源（有道、百度、AI）
-src/ai.ts                    OpenAI 兼容流式调用（用量、额外参数、stream_options 回退）
+src/ai.ts                    OpenAI 兼容流式调用（用量、stream_options 回退）
 src/lookup.ts / session.ts   并发查询编排、原形、查询次数、收藏
 src/review.ts / reminder.ts  间隔重复调度、连续天数、复习提醒
 src/theme.ts                 主题切换（粉色为整套令牌）
