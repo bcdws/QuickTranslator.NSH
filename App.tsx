@@ -29,6 +29,7 @@ import { loadUsage } from "./src/store/usage";
 import {
   capturePaused,
   focusAppWindow,
+  refreshIconsAfterUpdate,
   setCapturePaused,
   setHelperCallbacks,
   watchHelperSettings,
@@ -282,6 +283,7 @@ Promise.all([loadSettings(), loadLibrary(), loadUsage()]).finally(() => {
   log("app", "start", { version: appInfo().version, firstRun: isFirstRun() });
   watchTheme();
   watchHelperSettings();
+  void refreshIconsAfterUpdate();
   watchShotSettings();
   startReviewReminders(openReview);
   startUpdateChecks();

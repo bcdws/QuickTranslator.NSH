@@ -2,7 +2,7 @@
   "name": "quick-translator",
   "id": "com.dc.quicktranslator",
   "version": "2.9.4",
-  "icon": "assets/app-128.png",
+  "icon": "assets/app-icon.svg",
   "updater": {
     "github": "bcdws/QuickTranslator.NSH",
     "publicKey": "fFjmZt64pAmbppFWptVs1C4zM0zqI1XrcVDHIkE+4Sw="

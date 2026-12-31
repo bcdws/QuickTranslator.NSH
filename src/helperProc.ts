@@ -14,7 +14,7 @@
 //   - 启动失败兜底：taskkill 清掉一切残留 helper.exe 后重试一次（旧进程钩子是错键位的根源）。
 import { spawn, run, type ChildProcess } from "process";
 import { writeFile, readFile } from "fs/promises";
-import { computed, effect, signal, untracked } from "nsh";
+import { appInfo, computed, effect, signal, Storage, untracked } from "nsh";
 import { settings, type MouseButtonName } from "./settings";
 import helperUrl from "../helper/helper.exe?url";
 import { log, textInfo } from "./log";
@@ -248,6 +248,31 @@ export function focusAppWindow(title: string) {
     current.write(`focus ${encodeURIComponent(title)}\n`);
   } catch (e) {
     log("helper", "focus-write-failed", { error: String((e as Error)?.message ?? e) });
+  }
+}
+
+// ---------- 更新后刷新图标缓存 ----------
+const ICONS_KEY = "icons:refreshedVersion";
+
+/**
+ * 版本变化后的第一次启动（在线升级、安装器覆盖都算）：让 helper 通知任务栏、开始菜单和桌面
+ * 丢掉旧图标缓存。成功才记下版本，失败下次启动再试；暂停取词时也照常执行。
+ */
+export async function refreshIconsAfterUpdate(): Promise<void> {
+  const version = appInfo().version;
+  if (!version) return;
+  try {
+    if ((await Storage.getItem(ICONS_KEY)) === version) return;
+    // 写盘与 helper 的启动共用一条串行链，避免同时写 helper.exe
+    const ready = startChain.catch(() => {}).then(ensureHelperBinary);
+    startChain = ready;
+    await ready;
+    const r = await run("cmd.exe", ["/c", "helper.exe", "--refresh-icons"], { timeoutMs: 15_000 });
+    if (r.code !== 0) throw new Error(r.stdout.trim() || `exit ${r.code}`);
+    await Storage.setItem(ICONS_KEY, version);
+    log("helper", "icons-refreshed", { version, result: r.stdout.trim() });
+  } catch (e) {
+    log("helper", "icons-refresh-failed", { version, error: String((e as Error)?.message ?? e) });
   }
 }
 

@@ -19,9 +19,11 @@
 //   {"event":"skipped","reason":..} / {"event":"error","message":..} 安装钩子失败或回调异常。
 // 交互：stdin 保持打开；stdin EOF 或收到 "quit" 行时退出（NSH spawn kill 兜底）；
 //      "focus <URL 编码的窗口标题>" 把主程序刚打开的窗口切到前台，回 {"event":"focus","ok":..}。
+// 一次性模式：helper.exe --refresh-icons 通知任务栏等重新读取程序图标后立即退出（见 IconCache），不装钩子。
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -686,6 +688,9 @@ namespace QuickTranslator.Helper
 
         private static int Main(string[] args)
         {
+            // 一次性任务：不听 stdin、不抢互斥体，和正在取词的 helper 互不影响
+            if (args.Length == 1 && args[0] == "--refresh-icons") return IconCache.Refresh();
+
             // 先听 stdin：等互斥体期间主程序也能让本进程退出
             WatchStdin();
 
@@ -776,6 +781,109 @@ namespace QuickTranslator.Helper
 
         [DllImport("user32.dll")]
         private static extern IntPtr DispatchMessage(ref NativeMessage lpMsg);
+    }
+
+    /// <summary>
+    /// 程序更新后让任务栏、开始菜单、桌面换上新图标。Windows 按文件路径缓存图标，
+    /// 原地替换 exe 后路径没变，会一直显示旧图标；这里通知系统丢掉缓存重新读取，不重启资源管理器。
+    /// </summary>
+    internal static class IconCache
+    {
+        private const string AppName = "quick-translator"; // nsh.json 的 name，也是打包后的 exe 名
+        private const int SHCNE_UPDATEITEM = 0x00002000, SHCNE_ASSOCCHANGED = 0x08000000;
+        private const uint SHCNF_IDLIST = 0x0000, SHCNF_PATHW = 0x0005, SHCNF_FLUSH = 0x1000;
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern void SHChangeNotify(int eventId, uint flags, string item1, IntPtr item2);
+
+        [DllImport("shell32.dll")]
+        private static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
+
+        public static int Refresh()
+        {
+            try
+            {
+                var items = RunningExes();
+                items.AddRange(Shortcuts());
+                // 先逐个通知 exe 和指向它的快捷方式（任务栏固定项按快捷方式缓存），再让系统整体重读图标
+                foreach (var path in items) SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSH, path, IntPtr.Zero);
+                SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSH, IntPtr.Zero, IntPtr.Zero);
+                bool rebuilt = RunIe4uinit();
+                Program.Emit("{\"event\":\"icons-refreshed\",\"items\":" + items.Count
+                    + ",\"ie4uinit\":" + (rebuilt ? "true" : "false") + "}");
+                return 0;
+            }
+            catch (Exception e)
+            {
+                Program.Emit("{\"event\":\"error\",\"message\":\"" + Program.JsonEscape("icons: " + e.Message) + "\"}");
+                return 1;
+            }
+        }
+
+        private static List<string> RunningExes()
+        {
+            var found = new List<string>();
+            foreach (var p in Process.GetProcessesByName(AppName))
+            {
+                using (p)
+                {
+                    try
+                    {
+                        var path = p.MainModule.FileName;
+                        if (!found.Contains(path, StringComparer.OrdinalIgnoreCase)) found.Add(path);
+                    }
+                    catch (Exception) { /* 刚退出或没有权限 */ }
+                }
+            }
+            return found;
+        }
+
+        /// <summary>开始菜单、桌面、任务栏固定项里指向本程序的快捷方式</summary>
+        private static IEnumerable<string> Shortcuts()
+        {
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var dirs = new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+                Path.Combine(appData, @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"),
+            };
+            foreach (var dir in dirs)
+            {
+                string[] files;
+                try { files = Directory.GetFiles(dir, "*.lnk"); }
+                catch (Exception) { continue; } // 目录不存在
+                foreach (var file in files) if (PointsToApp(file)) yield return file;
+            }
+        }
+
+        // .lnk 里的目标路径以 ANSI 或 UTF-16 明文存放：去掉 \0 后找 exe 名即可，用户改过快捷方式的名字也认得出
+        private static bool PointsToApp(string lnk)
+        {
+            try
+            {
+                var text = Encoding.ASCII.GetString(File.ReadAllBytes(lnk)).Replace("\0", "");
+                return text.IndexOf(AppName + ".exe", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>系统自带的图标缓存刷新工具；没有或失败不影响上面的通知</summary>
+        private static bool RunIe4uinit()
+        {
+            try
+            {
+                var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ie4uinit.exe"), "-show")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                using (var p = Process.Start(info)) return p.WaitForExit(5000) && p.ExitCode == 0;
+            }
+            catch (Exception) { return false; }
+        }
     }
 
     /// <summary>
