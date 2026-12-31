@@ -1,7 +1,8 @@
 // 从 SVG 生成程序与托盘图标：node assets/render-app-icon.mjs（用本机的 Chrome 或 Edge 无头渲染，不装依赖）
 //   app-icon.svg        48px 及以上，也是 nsh.json 的打包图标
 //   app-icon-small.svg  40px 及以下：剑更粗、切面更少，缩小后仍看得出是剑
-// 输出 app-32.png（托盘）、app-128.png（预览）、app.ico（16–256 全部尺寸）。
+// 输出 app-32.png（托盘）、app-128.png（预览）、app.ico（16–256 全部尺寸），
+// 以及 app-logo.svg（主窗口标题栏：小图标去掉蓝色底板）。
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,6 +33,9 @@ function render(size) {
   if (bytes.readUInt32BE(16) !== size || bytes.readUInt32BE(20) !== size) throw new Error(`${size}px 渲染尺寸不对`);
   return bytes;
 }
+
+const small = readFileSync(join(here, "app-icon-small.svg"), "utf8");
+writeFileSync(join(here, "app-logo.svg"), small.replace(/^\s*(<!--.*-->|<linearGradient id="bg".*|<rect .*)\r?\n/gm, ""));
 
 try {
   const sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];

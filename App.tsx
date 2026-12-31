@@ -172,7 +172,7 @@ Menu.setApplicationMenu([
 
 // ---------- 应用根 ----------
 /** 应用窗口：居中打开、记住位置和大小，内容区自带标题栏。关闭只是隐藏 */
-function AppWindow(props: WindowProps & { title: string; size: [number, number]; min: [number, number] }) {
+function AppWindow(props: WindowProps & { title: string; logo?: boolean; size: [number, number]; min: [number, number] }) {
   return (
     <Window
       taskbar
@@ -183,7 +183,7 @@ function AppWindow(props: WindowProps & { title: string; size: [number, number];
       minSize={{ width: props.min[0], height: props.min[1] }}
       {...props}
     >
-      <WindowFrame title={props.title}>{props.children}</WindowFrame>
+      <WindowFrame title={props.title} logo={props.logo}>{props.children}</WindowFrame>
     </Window>
   );
 }
@@ -194,6 +194,7 @@ function AppRoot() {
       <AppWindow
         id="main"
         title="Quick Translator"
+        logo
         size={[460, 620]}
         min={[360, 420]}
         open={mainOpen()}

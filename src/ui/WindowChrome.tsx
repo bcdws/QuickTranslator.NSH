@@ -2,20 +2,27 @@
 // - WindowFrame：普通窗口隐藏系统标题栏后自绘的纸色标题栏（系统标题栏不跟随主题，亮色下是纯白）；
 //   最小化 / 最大化 / 关闭按钮仍是系统按钮，由 NSH 按平台样式绘制在右侧（macOS 是左侧红绿灯），TitleBar 自动给它们让位
 // - DragBar（可拖动的标题栏）与八方向缩放热区（ResizeEdges）：给无边框弹框用
-import { Text, View, type JSX } from "nsh";
+import { Image, Text, View, type JSX } from "nsh";
 import { TitleBar } from "nsh/base";
 import type { ResizeEdge } from "nsh/types";
 import { PaperGrain } from "./Texture";
+import logo from "../../assets/app-logo.svg";
 
 /** 隐藏系统标题栏的窗口：用法 <Window titleBar={HIDDEN_TITLE_BAR}><WindowFrame title="设置">…</WindowFrame></Window> */
 export const HIDDEN_TITLE_BAR = { style: "hidden" as const, height: 32 };
 
-/** 整个窗口是一张纸：底色和纸纹由这里铺满（含标题栏），页面自己不再画底色 */
-export function WindowFrame(props: { title: string; children?: JSX.Element }) {
+/** 整个窗口是一张纸：底色和纸纹由这里铺满（含标题栏），页面自己不再画底色。logo：窗口名左边显示程序图标（主窗口） */
+export function WindowFrame(props: { title: string; logo?: boolean; children?: JSX.Element }) {
   return (
     <View class="flex-1 bg-background">
       <PaperGrain />
-      <TitleBar class="h-8 flex-row items-center border-b border-border px-3">
+      <TitleBar class="h-8 flex-row items-center gap-2 border-b border-border px-3">
+        <If when={props.logo}>
+          {/* 只有剑，没有底板，外面一圈浅边框 */}
+          <View testID="window-logo" accessibilityElementsHidden class="size-5 shrink-0 items-center justify-center rounded-sm inset-ring inset-ring-input">
+            <Image src={logo} class="size-4" />
+          </View>
+        </If>
         <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
           {props.title}
         </Text>
