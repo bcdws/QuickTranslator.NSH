@@ -4,11 +4,7 @@
 import { platform, token, type ViewStyle } from "nsh";
 
 /** 系统有原生玻璃（Liquid Glass）时由系统画材质与边缘，app 不再叠底色和高光边 */
-export const nativeGlass: boolean = (() => {
-  if (platform.os !== "macos" && platform.os !== "ios") return false;
-  const major = Number.parseFloat(platform.version);
-  return Number.isFinite(major) && major >= 26;
-})();
+const nativeGlass = (platform.os === "macos" || platform.os === "ios") && Number.parseFloat(platform.version) >= 26;
 
 /**
  * 玻璃的层级：
@@ -27,19 +23,10 @@ export function glassClass(level: GlassLevel = "regular"): string {
 
 /** 玻璃的材质与投影（style）。在绑定里调用：令牌随主题变化。 */
 export function glassStyle(level: GlassLevel = "regular"): ViewStyle {
-  const shadow = token("shadow");
+  const shadow = (y: number, blur: number) => ({ x: 0, y, blur, spread: 0, color: token("shadow") });
   return {
     glassEffect: "regular",
     backdropFilter: "blur(24px) saturate(1.8)",
-    boxShadow:
-      level === "popover"
-        ? [
-            { x: 0, y: 1, blur: 2, spread: 0, color: shadow },
-            { x: 0, y: 12, blur: 32, spread: 0, color: shadow },
-          ]
-        : [
-            { x: 0, y: 1, blur: 1, spread: 0, color: shadow },
-            { x: 0, y: 6, blur: 20, spread: 0, color: shadow },
-          ],
+    boxShadow: level === "popover" ? [shadow(1, 2), shadow(12, 32)] : [shadow(1, 1), shadow(6, 20)],
   };
 }

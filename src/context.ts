@@ -1,10 +1,4 @@
-// 取词上下文（对应旧版 DC.Translator.Core/Utils/ContextCapture.cs 的后半部分）。
-// helper 在发 Ctrl+C 之前记录了窗口标题/鼠标坐标，并启动 UIA 读取选中内容所在段落；
-// 主程序拿到段落原文 + 复制出的选中文本后，在这里提取“所在句子”，并填充 AI 提示词占位符
-//（对应旧版 ChatGptService.RenderPrompt）。
-//
-// 旧版 {url} 占位符依赖 WPF 剪贴板里的 HTML 格式（clipboardManager.ReadSourceUrl），
-// NSH 的 Clipboard API 只有纯文本，故保留占位符替换但恒为空字符串。
+// 取词上下文：从 helper 读到的段落里截出选中内容「所在的句子」，并填充 AI 提示词的占位符。
 
 export interface CaptureContext {
   /** 前台窗口标题 */
@@ -22,9 +16,7 @@ export interface CaptureContext {
 const MAX_CONTEXT_LENGTH = 500;
 const CONTEXT_RADIUS = 200;
 
-function normalizeSpace(text: string): string {
-  return text ? text.replace(/\s+/g, " ").trim() : "";
-}
+const normalizeSpace = (text: string) => (text ?? "").replace(/\s+/g, " ").trim();
 
 // 句末标点：中文句号等直接断句；英文句号等后面须跟空白或位于末尾，避免把 3.14、example.com 断开
 function isSentenceEnd(text: string, i: number): boolean {
@@ -61,21 +53,11 @@ export function extractSentence(paragraph: string, selectedText: string): string
   return sentence.toLowerCase() === selected.toLowerCase() ? "" : sentence;
 }
 
-// ---------- 提示词占位符（旧版 ChatGptService.RenderPrompt:338） ----------
-
 /**
- * 替换提示词中的变量：{word} 查询内容，{context} 所在句子，{title} 窗口标题，{url} 网址。
- * 读取不到时替换为空；提示词中不含变量时原样返回。
+ * 替换提示词中的变量：{word} 查询内容，{context} 所在句子，{title} 窗口标题；读取不到时替换为空。
+ * {url} 是旧版占位符：NSH 的剪贴板只有纯文本，读不到来源网址，恒为空。
  */
-export function renderPrompt(
-  prompt: string,
-  word: string,
-  context: CaptureContext | null
-): string {
-  const c = context ?? { title: "", context: "" };
-  return prompt
-    .replaceAll("{word}", word ?? "")
-    .replaceAll("{context}", c.context ?? "")
-    .replaceAll("{title}", c.title ?? "")
-    .replaceAll("{url}", ""); // NSH 剪贴板无 HTML 格式，读不到来源网址
+export function renderPrompt(prompt: string, word: string, context: CaptureContext | null): string {
+  const values: Record<string, string | undefined> = { word, context: context?.context, title: context?.title };
+  return prompt.replace(/\{(word|context|title|url)\}/g, (_, name: string) => values[name] ?? "");
 }

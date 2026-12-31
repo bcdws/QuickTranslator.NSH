@@ -2,7 +2,8 @@
 // 有待复习的单词就发系统通知，每天最多 2 次、两次之间至少隔 3 小时；点击通知开始复习。
 import { effect, untracked, wakeCount, Notifications, Storage } from "nsh";
 import { settings } from "./settings";
-import { dueCount, localDay } from "./review";
+import { dueCount } from "./review";
+import { localDay } from "./util";
 
 const NOTIFICATION_ID = "review";
 const MAX_PER_DAY = 2;

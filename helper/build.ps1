@@ -1,6 +1,7 @@
 # 编译两个原生助手（只需系统自带的 .NET Framework 4 csc，不用装任何 SDK），并准备本地 OCR 文件：
 #   helper.exe  鼠标取词（Helper.cs）
 #   shot.exe    截图翻译 / 滚动截图 / 标注 / 贴图（shot\*.cs）
+#   两个都带上 Common.cs（行协议、stdin 命令、切窗口）和 Native.cs（Win32 声明）
 #   ocr\        截图识字用的 PP-OCRv5 mobile 模型（RapidOCR 转的 ONNX）+ ONNX Runtime + VC++ 运行库
 #               第一次运行时下载并校验 SHA-256，之后跳过；不入库（.gitignore）
 # 用法：pwsh helper\build.ps1（CI 与本地相同）
@@ -13,7 +14,8 @@ $uia = @(
   "/r:$gac\UIAutomationTypes\v4.0_4.0.0.0__31bf3856ad364e35\UIAutomationTypes.dll"
 )
 
-& $csc /nologo /target:winexe "/out:$here\helper.exe" "$here\Helper.cs" @uia
+$shared = "$here\Common.cs", "$here\Native.cs"
+& $csc /nologo /target:winexe "/out:$here\helper.exe" "$here\Helper.cs" @shared @uia
 if ($LASTEXITCODE -ne 0) { throw "helper.exe 编译失败" }
 
 $shotRefs = $uia + @(
@@ -21,7 +23,7 @@ $shotRefs = $uia + @(
   "/r:System.Windows.Forms.dll",
   "/r:System.Drawing.dll"
 )
-& $csc /nologo /target:winexe /optimize+ "/out:$here\shot.exe" (Get-ChildItem "$here\shot\*.cs").FullName @shotRefs
+& $csc /nologo /target:winexe /optimize+ "/out:$here\shot.exe" (Get-ChildItem "$here\shot\*.cs").FullName @shared @shotRefs
 if ($LASTEXITCODE -ne 0) { throw "shot.exe 编译失败" }
 
 # ---------- 本地 OCR 文件 ----------

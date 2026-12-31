@@ -1,7 +1,7 @@
 import { cleanup, signal, Text, View, type ViewRef } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { aiConfigured } from "../../ai";
-import { MOUSE_BUTTON_LABEL, formatHotkey, hotkeyFromKey, settings, updateSettings, type MouseButtonName } from "../../settings";
+import { MOUSE_BUTTON_LABEL, formatHotkey, hotkeyFromKey, patchSettings, settings, type MouseButtonName } from "../../settings";
 import { shotHotkey } from "../../shotProc";
 import { setSettingsSection } from "../../store/nav";
 import { Button, Group, IconButton, Row, SectionTitle, Segmented, Select, Slider } from "../../ui";
@@ -36,7 +36,7 @@ function HotkeyRow() {
     cancel();
     box?.blur();
     message.set("");
-    updateSettings((s) => ({ ...s, shot: { ...s.shot, hotkey: "none" } }));
+    patchSettings({ shot: { ...settings().shot, hotkey: "none" } });
   };
   // 切换分区时节点可能直接卸载，收不到 onBlur。切到其他应用也要恢复原快捷键。
   cleanup(cancel);
@@ -113,7 +113,7 @@ export function CaptureSection() {
             class="w-32"
             options={BUTTON_OPTIONS}
             value={settings().mouseButton}
-            onChange={(v) => updateSettings((s) => ({ ...s, mouseButton: v as MouseButtonName }))}
+            onChange={(v) => patchSettings({ mouseButton: v as MouseButtonName })}
           />
         </Row>
         <Row stacked label="长按时长" description="可调范围为 100–2000 毫秒。移动鼠标或使用全屏程序时不取词。">
@@ -128,7 +128,7 @@ export function CaptureSection() {
               step={50}
               onChange={(v) => preview.set(v)}
               onChangeEnd={(v) => {
-                if (v !== settings().longPressDelay) updateSettings((s) => ({ ...s, longPressDelay: v }));
+                if (v !== settings().longPressDelay) patchSettings({ longPressDelay: v });
                 preview.set(null);
               }}
             />
@@ -153,8 +153,7 @@ export function CaptureSection() {
             onChange={(v) => {
               if (v === "ai" && !aiConfigured()) return needsModel.set(true);
               needsModel.set(false);
-              const ocr = v === "ai" ? "ai" : "local";
-              updateSettings((s) => ({ ...s, shot: { ...s.shot, ocr } }));
+              patchSettings({ shot: { ...settings().shot, ocr: v === "ai" ? "ai" : "local" } });
             }}
           />
           <If when={needsModel() && !aiConfigured()}>

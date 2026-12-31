@@ -3,30 +3,16 @@
 // 标为已掌握、删除（可撤销）。旧版对应：Views/Stars.xaml + StarsViewModel。
 // 动效：筛选下划线滑动（Tabs）；首次进入前 10 行波浪上浮；行悬停底色；删除后底部轻提示滑入。
 import { computed, createMotion, keymap, signal, untracked, List, Text, View, type PressEvent } from "nsh";
-import { Menu as NativeMenu, Window } from "nsh/desktop";
+import { Menu as NativeMenu, revealPath, Window } from "nsh/desktop";
 import { speak } from "../audio";
-import {
-  Badge,
-  Button,
-  Empty,
-
-  IconButton,
-  ListRow,
-  Menu,
-  MenuItem,
-  Tabs,
-  TextField,
-  createToaster,
-  motion,
-  type IconName,
-} from "../ui";
+import { Badge, Button, Empty, IconButton, ListRow, Menu, MenuItem, Tabs, TextField, createToaster, motion, type IconName } from "../ui";
 import {
   allStars,
   frequentUnstarred,
   keyOf,
   libraryLoaded,
   libraryLoadError,
-  allLookups,
+  lookupCounts,
   masteryOfStar,
   removeStars,
   restoreStars,
@@ -36,25 +22,13 @@ import {
 import { MASTERY_LABEL, type Mastery } from "../lemma";
 import { MasteryBadge, NextReview, nextReviewText } from "../components/Mastery";
 import { lookupInMain, openDetail } from "../store/nav";
-import { exportStars, revealInExplorer, type ExportFormat } from "../export";
+import { exportStars, type ExportFormat } from "../export";
 import { READING_SERIF } from "../ui/fonts";
+import { errorText } from "../util";
 
 type MasteryFilter = "all" | Mastery | "frequent";
 type TypeFilter = "all" | "word" | "sentence";
-
-/** 有道发音（美式），和旧版一致；失败记日志 */
-export function playWord(word: string) {
-  void speak(word);
-}
-
-interface RowAction {
-  /** 稳定的 id（测试与 key 用） */
-  id: string;
-  label: string;
-  icon: IconName;
-  destructive?: boolean;
-  run: () => void;
-}
+const TYPES: [TypeFilter, string][] = [["all", "全部类型"], ["word", "单词"], ["sentence", "句子"]];
 
 export function StarsPage() {
   const filter = signal<MasteryFilter>("all");
@@ -68,42 +42,23 @@ export function StarsPage() {
   let waved = false;
   setTimeout(() => (waved = true), 800);
 
-  // 每个词的查询次数（一次遍历查词记录）
-  const lookupCounts = computed(() => {
-    const m = new Map<string, number>();
-    for (const l of allLookups()) m.set(keyOf(l.word), (m.get(keyOf(l.word)) ?? 0) + 1);
-    return m;
-  });
-
-  const matchesQuery = (s: Star) => {
-    const q = query().trim().toLowerCase();
-    return !q || s.word.toLowerCase().includes(q) || s.explain.toLowerCase().includes(q);
-  };
+  const counts = computed(() => lookupCounts());
+  const search = () => query().trim();
+  const matches = (...texts: string[]) => texts.some((t) => t.toLowerCase().includes(search().toLowerCase()));
 
   const rows = computed(() =>
     allStars().filter(
       (s) =>
         (filter() === "all" || filter() === "frequent" || masteryOfStar(s) === filter()) &&
         (typeFilter() === "all" || s.termType === typeFilter()) &&
-        matchesQuery(s)
+        matches(s.word, s.explain)
     )
   );
-  const frequent = computed(() => {
-    const q = query().trim().toLowerCase();
-    return frequentUnstarred().filter((f) => !q || f.word.toLowerCase().includes(q));
-  });
-
-  const counts = computed(() => {
-    const c = { all: 0, new: 0, learning: 0, mastered: 0 };
-    for (const s of allStars()) {
-      c.all++;
-      c[masteryOfStar(s)]++;
-    }
-    return c;
-  });
+  const frequent = computed(() => frequentUnstarred().filter((f) => matches(f.word)));
 
   // ---------- 选择 ----------
   const isSelected = (word: string) => selected().has(keyOf(word));
+  const selectedWords = () => rows().filter((s) => isSelected(s.word)).map((s) => s.word);
   const clearSelection = () => {
     selected.set(new Set());
     anchor = null;
@@ -115,15 +70,13 @@ export function StarsPage() {
       const a = list.findIndex((s) => keyOf(s.word) === anchor);
       const b = list.findIndex((s) => keyOf(s.word) === k);
       if (a >= 0 && b >= 0) {
-        const [from, to] = a < b ? [a, b] : [b, a];
-        selected.set(new Set(list.slice(from, to + 1).map((s) => keyOf(s.word))));
+        selected.set(new Set(list.slice(Math.min(a, b), Math.max(a, b) + 1).map((s) => keyOf(s.word))));
         return;
       }
     }
     if (e.modifiers.control || e.modifiers.platform) {
       const next = new Set(selected());
-      if (next.has(k)) next.delete(k);
-      else next.add(k);
+      if (!next.delete(k)) next.add(k);
       selected.set(next);
       anchor = k;
       return;
@@ -149,18 +102,18 @@ export function StarsPage() {
   const pageWidth = signal(Number.POSITIVE_INFINITY);
   const compact = () => pageWidth() < 420;
 
-  function actionsFor(star: Star): RowAction[] {
-    const mastered = masteryOfStar(star) === "mastered" && star.mastered;
-    return [
-      { id: "lookup", label: "查询", icon: "search", run: () => lookupInMain(star.word) },
-      { id: "detail", label: "详情", icon: "bookOpen", run: () => openDetail(star.word) },
-      { id: "speak", label: "发音", icon: "volume", run: () => playWord(star.word) },
-      mastered
-        ? { id: "mastered", label: "取消已掌握", icon: "rotateCcw", run: () => setMastered([star.word], false) }
-        : { id: "mastered", label: "标为已掌握（不再复习）", icon: "circleCheck", run: () => setMastered([star.word], true) },
-      { id: "delete", label: "删除", icon: "trash", destructive: true, run: () => remove([star.word]) },
-    ];
-  }
+  const actionsFor = ({ word, mastered }: Star): { id: string; label: string; icon: IconName; run: () => void }[] => [
+    { id: "lookup", label: "查询", icon: "search", run: () => lookupInMain(word) },
+    { id: "detail", label: "详情", icon: "bookOpen", run: () => openDetail(word) },
+    { id: "speak", label: "发音", icon: "volume", run: () => void speak(word) },
+    {
+      id: "mastered",
+      label: mastered ? "取消已掌握" : "标为已掌握（不再复习）",
+      icon: mastered ? "rotateCcw" : "circleCheck",
+      run: () => setMastered([word], !mastered),
+    },
+    { id: "delete", label: "删除", icon: "trash", run: () => remove([word]) },
+  ];
 
   // ---------- 键盘 ----------
   keymap.bind(
@@ -174,40 +127,39 @@ export function StarsPage() {
         else Window.get("main")?.close();
       },
       delete: () => {
-        if (selected().size) remove(untracked(rows).filter((s) => isSelected(s.word)).map((s) => s.word));
+        if (selected().size) remove(untracked(selectedWords));
       },
     },
     { when: "notEditing" }
   );
 
-  const tabOptions = () => [
-    { value: "all", label: "全部", count: counts().all },
-    { value: "new", label: MASTERY_LABEL.new, count: counts().new },
-    { value: "learning", label: MASTERY_LABEL.learning, count: counts().learning },
-    { value: "mastered", label: MASTERY_LABEL.mastered, count: counts().mastered },
-    { value: "frequent", label: "常查", count: frequent().length },
-  ];
+  const tabOptions = () => {
+    const stages = allStars().map(masteryOfStar);
+    return [
+      { value: "all", label: "全部", count: stages.length },
+      ...(["new", "learning", "mastered"] as const).map((m) => ({
+        value: m, label: MASTERY_LABEL[m], count: stages.filter((x) => x === m).length,
+      })),
+      { value: "frequent", label: "常查", count: frequent().length },
+    ];
+  };
 
-  const selectedWords = () => rows().filter((s) => isSelected(s.word)).map((s) => s.word);
-
-  function doExport(format: ExportFormat, only?: string[]) {
-    const keys = only ? new Set(only.map(keyOf)) : null;
-    const list = keys ? rows().filter((s) => keys.has(keyOf(s.word))) : rows();
+  async function doExport(format: ExportFormat, only: boolean) {
+    const list = rows().filter((s) => !only || isSelected(s.word));
     if (!list.length) return;
-    exportStars(list, format)
-      .then((path) =>
-        toaster.show(
-          { icon: "download", text: `已导出 ${list.length} 个词条`, action: { label: "打开位置", onPress: () => revealInExplorer(path) } },
-          { timeout: 6000 }
-        )
-      )
-      .catch((e: unknown) => toaster.show({ icon: "circleAlert", tone: "destructive", text: `导出失败：${String((e as Error)?.message ?? e)}` }));
+    try {
+      const path = await exportStars(list, format);
+      const reveal = () => void revealPath(path).catch(() => {});
+      toaster.show({ icon: "download", text: `已导出 ${list.length} 个词条`, action: { label: "打开位置", onPress: reveal } }, { timeout: 6000 });
+    } catch (e) {
+      toaster.show({ icon: "circleAlert", tone: "destructive", text: `导出失败：${errorText(e)}` });
+    }
   }
 
-  const exportMenu = (only?: () => string[]) => (
+  const exportMenu = (only = false) => (
     <Menu align="end" trigger={<Button size="sm" variant="ghost" icon="download" label="导出" disabled={!rows().length} />}>
-      <MenuItem label="导出为 CSV（Excel）" onSelect={() => doExport("csv", only?.())} />
-      <MenuItem label="导出为 TXT" onSelect={() => doExport("txt", only?.())} />
+      <MenuItem label="导出为 CSV（Excel）" onSelect={() => void doExport("csv", only)} />
+      <MenuItem label="导出为 TXT" onSelect={() => void doExport("txt", only)} />
     </Menu>
   );
 
@@ -237,9 +189,9 @@ export function StarsPage() {
                   />
                 }
               >
-                <MenuItem label="全部类型" checked={typeFilter() === "all"} onSelect={() => typeFilter.set("all")} />
-                <MenuItem label="单词" checked={typeFilter() === "word"} onSelect={() => typeFilter.set("word")} />
-                <MenuItem label="句子" checked={typeFilter() === "sentence"} onSelect={() => typeFilter.set("sentence")} />
+                <Each of={TYPES}>
+                  {(t) => <MenuItem label={t()[1]} checked={typeFilter() === t()[0]} onSelect={() => typeFilter.set(t()[0])} />}
+                </Each>
               </Menu>
               <IconButton
                 testID="stars-search-toggle"
@@ -287,13 +239,13 @@ export function StarsPage() {
           else={
             <If when={libraryLoaded()}>
               <If
-                when={query().trim()}
+                when={search()}
                 else={<Empty icon="star" tone="star" title="还没有收藏" description="查词时点标题栏的星标即可收藏，之后会出现在复习中" />}
               >
                 <Empty
                   icon="search"
-                  title={`没有找到「${query().trim()}」`}
-                  action={<Button size="sm" icon="search" label="查词" onPress={() => lookupInMain(query().trim())} />}
+                  title={`没有找到「${search()}」`}
+                  action={<Button size="sm" icon="search" label="查词" onPress={() => lookupInMain(search())} />}
                 />
               </If>
             </If>
@@ -342,8 +294,8 @@ export function StarsPage() {
                       <If
                         when={nextReviewText(star())}
                         else={
-                          <If when={(lookupCounts().get(keyOf(star().word)) ?? 0) > 0}>
-                            <Text class="text-xs text-muted-foreground tabular-nums">查过 {lookupCounts().get(keyOf(star().word))} 次</Text>
+                          <If when={counts().has(keyOf(star().word))}>
+                            <Text class="text-xs text-muted-foreground tabular-nums">查过 {counts().get(keyOf(star().word))} 次</Text>
                           </If>
                         }
                       >
@@ -405,7 +357,7 @@ export function StarsPage() {
           <Text class="flex-1 text-xs text-foreground">已选 {selected().size} 项</Text>
           <Button size="sm" variant="ghost" icon="circleCheck" label="标为已掌握" onPress={() => setMastered(selectedWords(), true)} />
           <Button size="sm" variant="ghost" icon="rotateCcw" label="取消已掌握" onPress={() => setMastered(selectedWords(), false)} />
-          {exportMenu(selectedWords)}
+          {exportMenu(true)}
           <Button size="sm" variant="ghost" icon="trash" label="删除" onPress={() => remove(selectedWords())} />
           <IconButton size="sm" icon="x" tone="muted" label="取消选择（Esc）" onPress={clearSelection} />
         </If>

@@ -51,7 +51,7 @@ namespace QuickTranslator.Shot
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 try { lock (EngineLock) { EnsureLoaded(); } }
-                catch (Exception e) { Program.EmitError("ocr-prewarm", e); }
+                catch (Exception e) { Host.EmitError("ocr-prewarm", e); }
             });
         }
 
@@ -158,12 +158,7 @@ namespace QuickTranslator.Shot
 
             public static Bgr From(Bitmap src)
             {
-                var bmp = new Bitmap(src.Width, src.Height, PixelFormat.Format24bppRgb);
-                using (var g = Graphics.FromImage(bmp))
-                {
-                    g.Clear(Color.White); // 透明像素按白底
-                    g.DrawImage(src, new Rectangle(0, 0, src.Width, src.Height), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel);
-                }
+                var bmp = ImageActions.Opaque(src);
                 var b = new Bgr { Width = bmp.Width, Height = bmp.Height, Bitmap = bmp };
                 b.Data = ReadBytes(bmp, out b.Stride);
                 return b;

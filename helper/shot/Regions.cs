@@ -55,10 +55,8 @@ namespace QuickTranslator.Shot
                     var c = cls.ToString();
                     if (c == "Progman" || c == "WorkerW") return true; // 桌面：落到整块屏幕
                     Native.RECT r;
-                    Rectangle rect;
-                    if (Native.DwmGetWindowAttribute(h, Native.DWMWA_EXTENDED_FRAME_BOUNDS, out r, 16) == 0) rect = r.ToRectangle();
-                    else if (Native.GetWindowRect(h, out r)) rect = r.ToRectangle();
-                    else return true;
+                    if (Native.DwmGetWindowAttribute(h, Native.DWMWA_EXTENDED_FRAME_BOUNDS, out r, 16) != 0 && !Native.GetWindowRect(h, out r)) return true;
+                    var rect = r.ToRectangle();
                     if (rect.Width < 4 || rect.Height < 4) return true;
                     uint pid;
                     Native.GetWindowThreadProcessId(h, out pid);
@@ -72,11 +70,7 @@ namespace QuickTranslator.Shot
         /// <summary>屏幕坐标 p 处应该高亮的区域（屏幕坐标）</summary>
         public Rectangle Find(Point p, bool elementMode)
         {
-            WinInfo hit = null;
-            foreach (var w in _windows)
-            {
-                if (w.Rect.Contains(p)) { hit = w; break; }
-            }
+            var hit = _windows.Find(w => w.Rect.Contains(p));
             if (hit == null) return Screen.FromPoint(p).Bounds;
             var winRect = Rectangle.Intersect(hit.Rect, Screen.FromPoint(p).Bounds);
             if (winRect.IsEmpty) winRect = hit.Rect;
@@ -86,27 +80,16 @@ namespace QuickTranslator.Shot
             if (hit.Pid != _ownPid && Interlocked.Exchange(ref hit.Loading, 1) == 0) LoadElements(hit);
 
             var best = winRect;
-            long bestArea = (long)best.Width * best.Height;
-            Consider(hit.Children, p, winRect, ref best, ref bestArea);
-            Consider(hit.Elements, p, winRect, ref best, ref bestArea);
+            foreach (var rects in new[] { hit.Children, hit.Elements })
+                foreach (var raw in rects ?? new List<Rectangle>())
+                {
+                    var r = Rectangle.Intersect(raw, winRect);
+                    if (r.Width >= 6 && r.Height >= 6 && r.Contains(p) && Area(r) < Area(best)) best = r;
+                }
             return best;
         }
 
-        private static void Consider(List<Rectangle> rects, Point p, Rectangle clip, ref Rectangle best, ref long bestArea)
-        {
-            if (rects == null) return;
-            foreach (var raw in rects)
-            {
-                var r = Rectangle.Intersect(raw, clip);
-                if (r.Width < 6 || r.Height < 6 || !r.Contains(p)) continue;
-                long area = (long)r.Width * r.Height;
-                if (area < bestArea)
-                {
-                    best = r;
-                    bestArea = area;
-                }
-            }
-        }
+        private static long Area(Rectangle r) { return (long)r.Width * r.Height; }
 
         private static List<Rectangle> ReadChildren(IntPtr hwnd)
         {
@@ -132,7 +115,7 @@ namespace QuickTranslator.Shot
         /// <summary>后台读窗口里的 UI Automation 元素（浏览器、WPF、UWP 等没有子窗口的程序靠它识别控件）</summary>
         private void LoadElements(WinInfo win)
         {
-            var t = new Thread(() =>
+            Host.Background("uia", () =>
             {
                 try
                 {
@@ -155,9 +138,6 @@ namespace QuickTranslator.Shot
                 }
                 catch { }
             });
-            t.IsBackground = true;
-            t.SetApartmentState(ApartmentState.MTA);
-            t.Start();
         }
     }
 }

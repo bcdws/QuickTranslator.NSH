@@ -1,14 +1,13 @@
 // 收藏详情（旧版 Views/StarDetail.xaml）：单词、音标、发音、释义、上下文与来源、查词历史；查询 / 已掌握 / 删除。
 // 动效：内容上浮 8pt 淡入（slow）；切换到另一个词时再次播放。
 import { computed, createMotion, effect, openUrl, Scroll, Text, View } from "nsh";
-import { Button, ButtonRow, Empty, IconButton, SectionTitle, Separator, Surface, motion } from "../ui";
+import { Button, Empty, SectionTitle, Separator, Surface, motion } from "../ui";
 import { lookupsOf, removeStars, setMastered, starOf } from "../store/library";
 import { MasteryBadge, NextReview } from "../components/Mastery";
 import { closeDetail, detailWord, lookupInMain } from "../store/nav";
-import { formatTime } from "../export";
-import { playWord } from "./StarsPage";
+import { formatTime } from "../util";
 import { ExamplesSection } from "../components/Examples";
-import { READING_SERIF } from "../ui/fonts";
+import { Explain, Phonetic, SpeakButton, starInfo, Word } from "../components/WordParts";
 
 function InfoRow(props: { label: string; value: string; link?: boolean }) {
   return (
@@ -48,8 +47,8 @@ export function StarDetailPage() {
               <View class="gap-5 p-5" style={enter.style} selectable>
                 <View class="gap-1">
                   <View class="flex-row items-center gap-2">
-                    <Text class="text-foreground" style={{ fontFamily: READING_SERIF, fontSize: 26, lineHeight: 34 }}>{s().word}</Text>
-                    <IconButton size="sm" icon="volume" tone="muted" label="发音" onPress={() => playWord(s().word)} />
+                    <Word text={s().word} size={26} />
+                    <SpeakButton word={s().word} />
                     <View class="flex-1" />
                     <View class="items-end gap-1">
                       <MasteryBadge star={s()} />
@@ -57,19 +56,12 @@ export function StarDetailPage() {
                     </View>
                   </View>
                   <View class="flex-row gap-2">
-                    <If when={s().pronounce}>
-                      <Text class="text-sm text-highlight">{s().pronounce}</Text>
-                    </If>
-                    <Text class="text-xs text-muted-foreground">
-                      {s().termType === "word" ? "单词" : "句子"} · 收藏于 {formatTime(s().createdAt)}
-                    </Text>
+                    <Phonetic star={s()} />
+                    <Text class="text-xs text-muted-foreground">{starInfo(s())}</Text>
                   </View>
                 </View>
 
-                <View class="gap-2">
-                  <SectionTitle title="释义" />
-                  <Text class="text-sm text-foreground">{s().explain || "（没有释义）"}</Text>
-                </View>
+                <Explain star={s()} />
 
                 <ExamplesSection word={s().word} revealAll />
 
@@ -89,24 +81,20 @@ export function StarDetailPage() {
                 <View class="gap-2">
                   <SectionTitle title={`查词历史（${history().length} 次）`} />
                   <If when={history().length} else={<Text class="text-xs text-muted-foreground">还没有查词记录</Text>}>
-                    <View class="gap-2">
                       <Each of={history().slice(0, 30)} key={(l) => l.id}>
                         {(l) => (
                           <View class="gap-0.5">
-                            <Text class="text-xs text-muted-foreground">
-                              {formatTime(l().createdAt)}
-                            </Text>
+                            <Text class="text-xs text-muted-foreground">{formatTime(l().createdAt)}</Text>
                             <Text class="text-xs text-foreground">{l().context || "（没有记录原句）"}</Text>
                           </View>
                         )}
                       </Each>
-                    </View>
                   </If>
                 </View>
               </View>
             </Scroll>
             <Separator />
-            <ButtonRow class="h-12 justify-end px-4">
+            <View class="h-12 flex-row items-center justify-end gap-2 px-4">
               <Button
                 variant="ghost"
                 icon="trash"
@@ -131,7 +119,7 @@ export function StarDetailPage() {
                   closeDetail();
                 }}
               />
-            </ButtonRow>
+            </View>
           </>
         )}
       </If>

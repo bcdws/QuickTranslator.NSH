@@ -9,6 +9,7 @@
 // 用法：log("lookup", "run", { gen: 3, providers: "youdao,ai" })
 //   → 2026-12-01 15:20:01.123 #k3f9 [lookup] run gen=3 providers=youdao,ai
 import { readdir, readFile, unlink, writeFile, mkdir } from "fs/promises";
+import { errorText, localDay, pad } from "./util";
 
 export type LogScope = "app" | "helper" | "shot" | "popup" | "lookup" | "ai" | "settings";
 export type LogData = Record<string, string | number | boolean | null | undefined>;
@@ -29,12 +30,8 @@ let dirty = false;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let writing: Promise<void> = Promise.resolve();
 
-const pad = (n: number, w = 2) => String(n).padStart(w, "0");
-function dayOf(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
 function stamp(d: Date): string {
-  return `${dayOf(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+  return `${localDay(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
 }
 
 /** 值写成一段：字符串含空白或引号时加引号，过长截断，换行写成 \n */
@@ -52,11 +49,9 @@ export function formatValue(v: LogData[string]): string {
 export const INSTANCE = Math.random().toString(36).slice(2, 6);
 
 export function formatLine(when: Date, scope: LogScope, event: string, data?: LogData): string {
-  const fields = data
-    ? Object.entries(data)
-        .filter(([, v]) => v !== undefined)
-        .map(([k, v]) => `${k}=${formatValue(v)}`)
-    : [];
+  const fields = Object.entries(data ?? {})
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `${k}=${formatValue(v)}`);
   return [stamp(when), `#${INSTANCE}`, `[${scope}]`, event, ...fields].join(" ");
 }
 
@@ -73,17 +68,13 @@ export function log(scope: LogScope, event: string, data?: LogData): void {
 
 /** 记一个错误：消息 + 精简调用栈 */
 export function logError(scope: LogScope, event: string, error: unknown, data?: LogData): void {
-  const e = error as Error;
-  log(scope, event, { ...data, error: String(e?.message ?? error), stack: shortStack(e?.stack) });
+  log(scope, event, { ...data, error: errorText(error), stack: shortStack((error as Error)?.stack) });
 }
 
 /** 当前调用栈（去掉 log 自己那几层），排查「谁调用了这里」 */
-export function stackHere(): string {
-  return shortStack(new Error().stack, 1);
-}
+export const stackHere = () => shortStack(new Error().stack, 1);
 
-function shortStack(stack: string | undefined, skip = 0): string {
-  if (!stack) return "";
+function shortStack(stack = "", skip = 0): string {
   return stack
     .split("\n")
     .map((l) => l.trim())
@@ -109,7 +100,7 @@ export function textInfo(text: string | undefined | null): string {
 // ---------- 文件 ----------
 
 function appendToFile(now: Date, line: string) {
-  const day = dayOf(now);
+  const day = localDay(now);
   if (day !== fileDay) {
     fileDay = day;
     fileText = "";
@@ -149,7 +140,7 @@ export function flushLog(): Promise<void> {
 }
 
 async function pruneOldFiles(now: Date) {
-  const cutoff = dayOf(new Date(now.getTime() - KEEP_DAYS * 86_400_000));
+  const cutoff = localDay(new Date(now.getTime() - KEEP_DAYS * 86_400_000));
   const names = await readdir(LOG_DIR).catch(() => [] as string[]);
   for (const name of names) {
     const m = /^debug-(\d{4}-\d{2}-\d{2})\.log$/.exec(name);
@@ -170,7 +161,7 @@ export async function setDebugLogging(on: boolean): Promise<void> {
     return;
   }
   const now = new Date();
-  fileDay = dayOf(now);
+  fileDay = localDay(now);
   fileTruncated = false;
   const existing = await readFile(`${LOG_DIR}/debug-${fileDay}.log`, "utf8").catch(() => "");
   const merged = mergeRecent(existing, ring, fileDay);
@@ -189,11 +180,6 @@ export function mergeRecent(existing: string, recent: string[], day: string): { 
   return { text, added: add.length };
 }
 
-export function debugLogging(): boolean {
-  return enabled;
-}
-
-/** 内存里最近的记录（测试与「复制最近日志」用） */
-export function recentLog(): string[] {
-  return [...ring];
-}
+export const debugLogging = () => enabled;
+/** 内存里最近的记录（测试用） */
+export const recentLog = () => [...ring];

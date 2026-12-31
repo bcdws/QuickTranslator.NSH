@@ -1,27 +1,21 @@
 // 复习窗口（旧版 Views/Review.xaml + ReviewViewModel）：
 // 卡片显示单词、取词时的原句（单词高亮）和出处；空格显示释义，1 / 2 / 3 评「忘了 / 模糊 / 记得」。
 // 动效：换卡时新卡上浮 16pt 淡入（slow）；显示释义时释义区上浮 4pt 淡入（base）；本轮完成图标弹一下。
-import { computed, createMotion, keymap, openUrl, signal, Scroll, Text, View, type MotionSpec } from "nsh";
+import { computed, createMotion, keymap, openUrl, signal, Scroll, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import { Button, ButtonRow, Empty, Icon, IconButton, Kbd, ProgressBar, SectionTitle, Separator, Surface, motion } from "../ui";
+import { Button, Empty, Icon, Kbd, ProgressBar, SectionTitle, Separator, Surface, motion } from "../ui";
 import { MasteryBadge } from "../components/Mastery";
 import { HighlightText } from "../components/HighlightText";
 import { ExamplesSection, requestExamples } from "../components/Examples";
 import { canGenerateExamples, examplesAvailable } from "../examples";
 import { dueCount, dueStars, reviewStats, submitReview, type ReviewGrade } from "../review";
 import { lookupsOf, starOf, type Star } from "../store/library";
-import { formatTime } from "../export";
-import { playWord } from "./StarsPage";
-import { READING_SERIF } from "../ui/fonts";
+import { Explain, Phonetic, SpeakButton, starInfo, Word } from "../components/WordParts";
 
 export const REVIEW_WINDOW_ID = "review";
 
 /** 卡片上的原句与出处：最近一次带上下文的查词记录，没有时用收藏时保存的上下文 */
-function sourceOf(star: Star): { context: string; title: string } {
-  const withContext = lookupsOf(star.word).filter((l) => l.context).at(-1);
-  if (withContext) return { context: withContext.context, title: withContext.title };
-  return { context: star.context, title: star.title };
-}
+const sourceOf = (star: Star): { context: string; title: string } => lookupsOf(star.word).filter((l) => l.context).at(-1) ?? star;
 
 // 评分按钮：忘了 / 模糊 是灰色填充，记得是实心主按钮（本页唯一的主操作）
 const GRADES: { grade: ReviewGrade; label: string; key: string; variant: "secondary" | "primary" }[] = [
@@ -31,7 +25,7 @@ const GRADES: { grade: ReviewGrade; label: string; key: string; variant: "second
 ];
 
 /** 换卡：上浮 16pt 淡入 */
-const nextCard: MotionSpec = { ...motion.riseIn(), keyframes: { opacity: [0, 1], translateY: [motion.distance.item, 0] } };
+const nextCard = { ...motion.riseIn(), keyframes: { opacity: [0, 1], translateY: [16, 0] } };
 
 export function ReviewPage() {
   const queue = signal<string[]>(dueStars().map((s) => s.word));
@@ -68,10 +62,7 @@ export function ReviewPage() {
   function grade(g: ReviewGrade) {
     const s = current();
     if (!s) return;
-    if (!revealed()) {
-      show();
-      return;
-    }
+    if (!revealed()) return show();
     submitReview(s.word, g);
     revealed.set(false);
     index.update((i) => i + 1);
@@ -81,12 +72,8 @@ export function ReviewPage() {
 
   // 空格：焦点在按钮上时默认会「按下」那个按钮；forFocus 让复习的空格优先
   keymap.bind("space", () => show(), { forFocus: true });
-  keymap.bind({
-    "1": () => grade("forgot"),
-    "2": () => grade("vague"),
-    "3": () => grade("remembered"),
-    t: () => revealAll.update((v) => !v),
-  });
+  for (const g of GRADES) keymap.bind(g.key, () => grade(g.grade));
+  keymap.bind("t", () => revealAll.update((v) => !v));
 
   const progress = () => `${Math.min(index() + 1, queue().length)} / ${queue().length}`;
 
@@ -133,14 +120,10 @@ export function ReviewPage() {
                 <View class="gap-5 p-6" style={card.style}>
                   <View class="items-center gap-1">
                     <View class="flex-row items-center gap-2">
-                      <Text testID="review-word" class="text-foreground" style={{ fontFamily: READING_SERIF, fontSize: 28, lineHeight: 36 }}>
-                        {s().word}
-                      </Text>
-                      <IconButton size="sm" icon="volume" tone="muted" label="发音" onPress={() => playWord(s().word)} />
+                      <Word testID="review-word" text={s().word} size={28} />
+                      <SpeakButton word={s().word} />
                     </View>
-                    <If when={s().pronounce}>
-                      <Text class="text-sm text-highlight">{s().pronounce}</Text>
-                    </If>
+                    <Phonetic star={s()} />
                   </View>
 
                   <If when={sourceOf(s()).context}>
@@ -148,9 +131,7 @@ export function ReviewPage() {
                       <View class="gap-1.5">
                         <HighlightText text={sourceOf(s()).context} word={s().word} />
                         <If when={sourceOf(s()).title}>
-                          <Text class="text-xs text-muted-foreground">
-                            来自 {sourceOf(s()).title}
-                          </Text>
+                          <Text class="text-xs text-muted-foreground">来自 {sourceOf(s()).title}</Text>
                         </If>
                       </View>
                     </Surface>
@@ -166,16 +147,12 @@ export function ReviewPage() {
                     }
                   >
                     <View class="gap-4" style={reveal.style} selectable>
-                      <View class="gap-2">
-                        <SectionTitle title="释义" />
-                        <Text class="text-sm text-foreground">{s().explain || "（没有释义）"}</Text>
-                      </View>
+                      <Explain star={s()} />
                       <ExamplesSection word={s().word} revealAll={revealAll()} />
                       <View class="gap-1">
                         <SectionTitle title="收藏信息" />
                         <Text class="text-xs text-muted-foreground">
-                          {s().termType === "word" ? "单词" : "句子"} · 收藏于 {formatTime(s().createdAt)} · 查过{" "}
-                          {lookupsOf(s().word).length} 次
+                          {starInfo(s())} · 查过 {lookupsOf(s().word).length} 次
                         </Text>
                         <If when={s().url}>
                           <Button
@@ -195,7 +172,7 @@ export function ReviewPage() {
             </If>
           </Scroll>
           <Separator />
-          <ButtonRow class="h-14 px-4">
+          <View class="h-14 flex-row items-center gap-2 px-4">
             <Each of={GRADES}>
               {(g) => (
                 <Button
@@ -209,7 +186,7 @@ export function ReviewPage() {
                 />
               )}
             </Each>
-          </ButtonRow>
+          </View>
         </If>
       </If>
     </View>

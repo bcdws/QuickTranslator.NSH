@@ -1,67 +1,41 @@
 import { cleanup, signal, Text, View } from "nsh";
-import { formatTime, openFolder } from "../../export";
-import { dataDir, settings, updateSettings, type SyncSettings } from "../../settings";
+import { openFolder } from "../../export";
+import { dataDir, patchSettings, settings, type SyncSettings } from "../../settings";
 import { sameTarget, syncConfigured, syncNow, syncStatus, testSyncTarget, type SyncStatus } from "../../sync";
 import { parseRepo } from "../../sync/github";
 import { Badge, Button, confirm, Group, Row, SectionTitle, Switch, TextField } from "../../ui";
+import { errorText, formatTime } from "../../util";
+import { createConnectionTest, TestResult } from "./connectionTest";
 
 /** 草稿随设置窗口保留。测试连接只读仓库信息，应用后才会切换同步目标。 */
 export function createSyncDraft() {
   const edit = signal<SyncSettings | null>(null);
   const value = () => edit() ?? settings().sync;
   const dirty = () => !sameTarget(value(), settings().sync) || value().auto !== settings().sync.auto;
-  const testing = signal(false);
-  const result = signal<{ ok: boolean; text: string } | null>(null);
-  let pending: AbortController | undefined;
+  const connection = createConnectionTest(
+    async (signal) => `可以同步到私有仓库 ${await testSyncTarget(value(), signal)}`,
+    errorText
+  );
+  const { testing, result } = connection;
 
-  function stopTest() {
-    pending?.abort();
-    pending = undefined;
-    testing.set(false);
-  }
-  function invalidate() {
-    stopTest();
-    result.set(null);
-  }
   function reset() {
-    invalidate();
+    connection.clear();
     edit.set(null);
   }
   function change(patch: Partial<SyncSettings>) {
     const next = { ...value(), ...patch };
-    if (!sameTarget(next, value())) invalidate();
+    if (!sameTarget(next, value())) connection.clear();
     edit.set(next);
     if (!dirty()) edit.set(null);
   }
   const canTest = () => !testing() && !!parseRepo(value().repo) && !!value().token.trim();
-  async function test() {
-    if (!canTest()) return;
-    const controller = new AbortController();
-    pending = controller;
-    testing.set(true);
-    result.set(null);
-    try {
-      const name = await testSyncTarget(value(), controller.signal);
-      if (!controller.signal.aborted) result.set({ ok: true, text: `可以同步到私有仓库 ${name}` });
-    } catch (e) {
-      if (!controller.signal.aborted) result.set({ ok: false, text: String((e as Error)?.message ?? e) });
-    } finally {
-      if (pending === controller) {
-        pending = undefined;
-        testing.set(false);
-      }
-    }
-  }
   // 已有连接即使掉线，也应允许随时关闭自动同步。
   const stopping = () => settings().sync.auto && !value().auto && sameTarget(value(), settings().sync);
   const canApply = () => dirty() && !testing() && (stopping() || !!result()?.ok);
   function apply() {
     if (!canApply()) return;
     const { repo, token, branch, auto } = value();
-    updateSettings((s) => ({
-      ...s,
-      sync: { repo: parseRepo(repo) ?? "", token: token.trim(), branch: branch.trim(), auto },
-    }));
+    patchSettings({ sync: { repo: parseRepo(repo) ?? "", token: token.trim(), branch: branch.trim(), auto } });
     reset();
   }
   async function disconnect() {
@@ -71,11 +45,11 @@ export function createSyncDraft() {
       confirmLabel: "断开",
       destructive: true,
     })) {
-      updateSettings((s) => ({ ...s, sync: { repo: "", token: "", branch: "", auto: false } }));
+      patchSettings({ sync: { repo: "", token: "", branch: "", auto: false } });
       reset();
     }
   }
-  return { value, dirty, reset, change, testing, result, test, stopTest, canTest, canApply, apply, disconnect };
+  return { ...connection, value, dirty, reset, change, canTest, canApply, apply, disconnect };
 }
 
 function syncStatusText(s: SyncStatus): string {
@@ -93,7 +67,7 @@ function syncStatusText(s: SyncStatus): string {
 
 export function DataSection(props: { draft: ReturnType<typeof createSyncDraft> }) {
   const d = props.draft;
-  cleanup(d.stopTest);
+  cleanup(d.stop);
   const sync = d.value;
   const invalidRepo = () => !!sync().repo.trim() && !parseRepo(sync().repo);
   const syncing = () => syncStatus().state === "syncing";
@@ -149,12 +123,9 @@ export function DataSection(props: { draft: ReturnType<typeof createSyncDraft> }
               <Button testID="sync-cancel" size="sm" variant="ghost" label="取消" onPress={d.reset} />
             </If>
           </View>
-          <If when={d.result()} else={
-            <If when={!d.testing() && !d.canApply() && (d.dirty() || !syncConfigured())}>
-              <Text class="text-xs text-muted-foreground">先测试连接，再应用设置。测试时不会读写词库。</Text>
-            </If>
-          }>
-            {(r) => <Text testID="sync-test-result" class={`text-xs ${r().ok ? "text-success" : "text-destructive"}`}>{r().text}</Text>}
+          <TestResult testID="sync-test-result" result={d.result()} />
+          <If when={!d.result() && !d.testing() && !d.canApply() && (d.dirty() || !syncConfigured())}>
+            <Text class="text-xs text-muted-foreground">先测试连接，再应用设置。测试时不会读写词库。</Text>
           </If>
         </Row>
       </Group>

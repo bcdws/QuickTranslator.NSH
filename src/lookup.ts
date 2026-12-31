@@ -8,14 +8,15 @@ import {
   dictionaryExtras,
   mergeExtras,
   type DictInfo,
+  type Provider,
   type ProviderId,
   type ProviderResult,
 } from "./providers";
 import type { CaptureContext } from "./context";
 import { isSingleWord, splitLemma } from "./lemma";
 import { maskLinks } from "./links";
-import type { SenseGroup } from "./senses";
-import { log, stackHere, textInfo } from "./log";
+import { log, stackHere, textInfo, type LogData } from "./log";
+import { errorText } from "./util";
 
 /** 查询实例编号：日志里区分弹框和主窗口、新旧弹框 */
 let lookupCounter = 0;
@@ -38,187 +39,121 @@ export interface Slot {
   startedAt?: number;
 }
 
-export interface Lookup {
-  slots: () => Slot[];
-  /** 普通源（这次随机选中的那个）：弹框只显示它和 AI */
-  primary: () => Slot | null;
-  /** 有道词典的音标、例句、义项、原形：和选中哪个普通源无关，查单词时总会有 */
-  dictionary: () => DictInfo | null;
-  /** 单词原形：模型第一行给出的，否则词典给出的（只在查单个英文单词时） */
-  lemma: () => string | null;
-  /** 开始查询；返回的 Promise 在 AI 源结束（成功、失败或未配置）时完成 */
-  run: (text: string, context?: CaptureContext | null) => Promise<void>;
-  /** 取消进行中的查询（弹框关闭） */
-  cancel: () => void;
-}
+export type Lookup = ReturnType<typeof createLookup>;
 
-export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
+export function createLookup(options?: { primaryOnly?: boolean }) {
   const slots = signal<Slot[]>([]);
+  /** 单词原形：模型第一行给出的，否则词典给出的（只在查单个英文单词时） */
   const lemma = signal<string | null>(null);
+  /** 有道词典的音标、例句、义项、原形：和选中哪个普通源无关，查单词时总会有 */
   const dictionary = signal<DictInfo | null>(null);
-  /** 本次查询的普通源（随机选中的那个）：弹框只显示它 */
-  const primaryId = signal<ProviderId | null>(null);
+  /** 每次查询、取消都加一：旧查询迟到的结果据此作废 */
   let generation = 0;
-  /** 进行中的 AI 请求：新查询或取消时中止，迟到的增量不再写回已关闭的窗口 */
+  /** 进行中的 AI 请求：新查询或取消时中止 */
   let inFlight: AbortController | null = null;
   /** 日志里的查询编号：弹框 p3、主窗口 m2 */
   const lk = `${options?.primaryOnly ? "p" : "m"}${++lookupCounter}`;
 
-  const patch = (gen: number, id: ProviderId, fn: (s: Slot) => Slot) => {
-    if (gen !== generation) {
-      // 新的查询已开始或已取消：旧结果作废（只记结束状态，流式增量不刷日志）
-      const next = fn({ id, status: "loading" });
-      if (next.status !== "loading") log("lookup", "stale-result", { lk, gen, current: generation, provider: id, status: next.status });
-      return;
-    }
-    slots.update((rs) => rs.map((r) => (r.id === id ? fn(r) : r)));
-  };
-
-  function run(text: string, context?: CaptureContext | null): Promise<void> {
+  /** 开始查询；返回的 Promise 在 AI 源结束（成功、失败或未配置）时完成 */
+  async function run(text: string, context?: CaptureContext | null): Promise<void> {
     const trimmed = text.trim();
-    if (!trimmed) return Promise.resolve();
-    if (inFlight) log("lookup", "abort-previous", { lk, gen: generation });
+    if (!trimmed) return;
     inFlight?.abort();
-    const controller = new AbortController();
-    inFlight = controller;
+    const controller = (inFlight = new AbortController());
     const gen = ++generation;
+    const started = Date.now();
+    const current = () => gen === generation;
+    const note = (event: string, data?: LogData) => log("lookup", event, { lk, gen, ms: Date.now() - started, ...data });
+    const patch = (id: ProviderId, change: Partial<Slot>) => {
+      if (current()) slots.update((rs) => rs.map((r) => (r.id === id ? { ...r, ...change } : r)));
+      else if (change.status) note("stale-result", { current: generation, provider: id, status: change.status });
+    };
+
     const wantLemma = isSingleWord(trimmed);
     lemma.set(null);
     dictionary.set(null);
     const providers = activeProviders(trimmed);
-    primaryId.set(providers.find((p) => p.id !== "ai")?.id ?? null);
-    const started = Date.now();
-    slots.set(providers.map((p) => ({ id: p.id, status: "loading" as const, startedAt: started })));
-    let aiDone: Promise<void> = Promise.resolve();
+    slots.set(providers.map((p) => ({ id: p.id, status: "loading", startedAt: started })));
     // 句子里的网址 / 路径换成 {0}{1}… 再送翻译，结果回来换回原文：翻译源不会改动它们
     const { masked, restore, links } = maskLinks(trimmed);
-    log("lookup", "run", { lk, gen, text: textInfo(trimmed), providers: providers.map((p) => p.id).join(","), links: links.length || undefined });
-    const restoreLines = (v: ProviderResult): ProviderResult => ({
-      ...v,
-      lines: v.lines.map((l) => ({ ...l, text: restore(l.text) })),
-    });
+    note("run", { text: textInfo(trimmed), providers: providers.map((p) => p.id).join(","), links: links.length || undefined });
 
-    // 单词的词典信息（音标、双语例句、按词性的义项、原形）：与普通源、AI 并行；
-    // 晚到时补进已显示的结果（选中的普通源如果是百度，词典信息同样要显示）
-    const dict = wantLemma ? dictionaryExtras(trimmed) : Promise.resolve(null);
-    dict
-      .then((info) => {
-        if (gen !== generation) return;
+    const done = (id: ProviderId, value: ProviderResult) => {
+      const lines = value.lines.map((l) => ({ ...l, text: restore(l.text) }));
+      if (current()) note("ok", { provider: id, lines: lines.length, chars: lines.reduce((n, l) => n + l.text.length, 0) });
+      patch(id, { status: "ok", value: { ...value, lines } });
+    };
+    const fail = (id: ProviderId, e: unknown) => {
+      const error = errorText(e);
+      if (current()) note("fail", { provider: id, error });
+      patch(id, { status: "error", error });
+    };
+
+    // 词典信息与普通源、AI 并行；晚到时补进已显示的结果（选中的普通源是百度时也要显示）
+    if (wantLemma)
+      void dictionaryExtras(trimmed).then((info) => {
+        if (!current()) return;
         dictionary.set(info);
-        if (info?.lemma) lemma.set(info.lemma);
-        log("lookup", "dict", {
-          lk,
-          gen,
-          ms: Date.now() - started,
-          phonetic: !!info?.phonetic,
-          phoneticOf: info?.phoneticOf ? "lemma" : undefined,
-          examples: info?.examples?.length ?? 0,
-          senseGroups: info?.senses?.length ?? 0,
-          lemma: info?.lemma ? "lemma" : undefined,
+        if (info.lemma) lemma.set(info.lemma);
+        note("dict", {
+          phonetic: !!info.phonetic, borrowed: !!info.phoneticOf, lemma: !!info.lemma,
+          examples: info.examples?.length ?? 0, senseGroups: info.senses?.length ?? 0,
         });
-        // 已经到达的普通源结果：把词典信息并进去（弹框从 slots 里取）
-        slots.update((rs) =>
-          rs.map((r) => (r.status === "ok" && r.id !== "ai" ? { ...r, value: r.value ? mergeExtras(r.value, info) : r.value } : r))
-        );
-      })
-      .catch(() => {});
+        slots.update((rs) => rs.map((r) => (r.id !== "ai" && r.value ? { ...r, value: mergeExtras(r.value, info) } : r)));
+      });
 
-    for (const p of providers) {
-      const done = (value: ProviderResult) => {
-        if (gen === generation)
-          log("lookup", "ok", {
-            lk,
-            gen,
-            provider: p.id,
-            ms: Date.now() - started,
-            lines: value.lines.length,
-            chars: value.lines.reduce((n, l) => n + l.text.length, 0),
-            primary: p.id !== "ai" || undefined,
-          });
-        patch(gen, p.id, (r) => ({ ...r, status: "ok", value: restoreLines(value) }));
+    async function runStream(p: Provider) {
+      let raw = "";
+      let thinking = false;
+      /** 要显示的内容：单词查询去掉第一行的原形；第一行还没输出完整时先不显示 */
+      const shown = (completed: boolean): string => {
+        const split = wantLemma ? splitLemma(raw, completed) : { lemma: null, body: raw };
+        if (split?.lemma && current()) lemma.set(split.lemma); // 模型给的原形优先于词典的
+        return split?.body.trimStart() ?? "";
       };
-      const fail = (e: unknown) => {
-        const error = String((e as Error)?.message ?? e);
-        if (gen === generation) log("lookup", "fail", { lk, gen, provider: p.id, ms: Date.now() - started, error });
-        patch(gen, p.id, (r) => ({ ...r, status: "error", error }));
+      // 最多每 STREAM_FLUSH_MS 刷新一次界面：模型一秒能推几十个小块，
+      // 每块都整段重渲染会让长译文反复重建大量文字节点，内存持续上涨
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const flush = () => {
+        timer = undefined;
+        patch(p.id, { partial: restore(shown(false)) });
       };
-
-      if (p.stream) {
-        let raw = "";
-        let thinking = false;
-        // 流式增量节流：最多每 STREAM_FLUSH_MS 刷新一次界面（模型一秒能推几十个小块，
-        // 每块都整段重渲染会让长译文反复重建大量文字节点，内存持续上涨）
-        let flushTimer: ReturnType<typeof setTimeout> | null = null;
-        const flush = () => {
-          flushTimer = null;
-          const body = restore(shown(false));
-          patch(gen, p.id, (r) => ({ ...r, partial: body }));
-        };
-        const stopFlush = () => {
-          if (flushTimer) clearTimeout(flushTimer);
-          flushTimer = null;
-        };
-        const shown = (completed: boolean): string => {
-          if (!wantLemma) return raw;
-          const split = splitLemma(raw, completed);
-          if (!split) return ""; // 第一行还没完整：先不显示
-          if (split.lemma && gen === generation) lemma.set(split.lemma); // 模型给的原形优先于词典的
-          return split.body.replace(/^\s+/, "");
-        };
-        aiDone = p
-          .stream(
-            masked,
-            (delta) => {
-              raw += delta;
-              if (!flushTimer) flushTimer = setTimeout(flush, STREAM_FLUSH_MS);
-            },
-            context,
-            controller.signal,
-            {
-              onConnected: () => patch(gen, p.id, (r) => ({ ...r, connected: true })),
-              onThinking: () => {
-                if (thinking) return;
-                thinking = true;
-                log("lookup", "thinking", { lk, gen, provider: p.id, ms: Date.now() - started });
-                patch(gen, p.id, (r) => ({ ...r, thinking: true }));
-              },
-            }
-          )
-          .then(() => {
-            stopFlush();
-            const body = shown(true).trim();
-            if (!body) throw new Error("no-entry");
-            done({ lines: [{ text: body }] });
-          })
-          .catch((e) => {
-            stopFlush();
-            fail(e);
-          });
-      } else {
-        // 普通源只有一个（随机选中的那个）：翻译一到就显示；词典信息晚到时再补进同一个结果
-        let value: ProviderResult | null = null;
-        p.run(masked)
-          .then((v) => {
-            value = v;
-            const info = dictionary();
-            done(info ? mergeExtras(v, info) : v);
-          })
-          .catch(fail);
+      try {
+        await p.stream!(masked, (delta) => {
+          raw += delta;
+          timer ??= setTimeout(flush, STREAM_FLUSH_MS);
+        }, context, controller.signal, {
+          onConnected: () => patch(p.id, { connected: true }),
+          onThinking: () => {
+            if (thinking) return;
+            thinking = true;
+            note("thinking", { provider: p.id });
+            patch(p.id, { thinking: true });
+          },
+        });
+        const body = shown(true).trim();
+        if (!body) throw new Error("no-entry");
+        done(p.id, { lines: [{ text: body }] });
+      } catch (e) {
+        fail(p.id, e);
+      } finally {
+        clearTimeout(timer);
       }
     }
-    return aiDone;
+
+    for (const p of providers)
+      if (!p.stream) void p.run(masked).then((v) => done(p.id, mergeExtras(v, current() ? dictionary() : null))).catch((e) => fail(p.id, e));
+    await Promise.all(providers.filter((p) => p.stream).map(runStream));
   }
 
   return {
     slots: () => slots(),
-    primary: () => {
-      if (!options?.primaryOnly) return null;
-      const id = primaryId();
-      return id ? (slots().find((s) => s.id === id) ?? null) : null;
-    },
+    /** 普通源（这次随机选中的那个）：弹框只显示它和 AI */
+    primary: () => (options?.primaryOnly && slots().find((s) => s.id !== "ai")) || null,
     dictionary: () => dictionary(),
     lemma: () => lemma(),
     run,
+    /** 取消进行中的查询（弹框关闭） */
     cancel: () => {
       // 带调用栈：弹框还开着却被取消（一直「查询中」）时，看是谁取消的
       log("lookup", "cancel", { lk, gen: generation, inFlight: !!inFlight, stack: stackHere() });
@@ -229,43 +164,20 @@ export function createLookup(options?: { primaryOnly?: boolean }): Lookup {
   };
 }
 
-/**
- * 收藏时用的释义：优先模型的完整回复，其次有道词典按词性的义项（比一行机翻完整），
- * 再次机翻（旧版 DefinitionViewModel 的回退顺序）。
- */
-export function bestExplain(slots: Slot[], dict?: DictInfo | null): string {
-  const order: ProviderId[] = ["ai", "youdao", "baidu"];
-  for (const id of order) {
+/** 结果 → 文本：每行「词性 释义」 */
+export const linesText = (value?: ProviderResult, limit = Infinity) =>
+  (value?.lines ?? []).slice(0, limit).map((l) => (l.pos ? `${l.pos} ${l.text}` : l.text)).join("\n");
+
+/** 收藏时用的释义：优先模型的完整回复，其次普通源的机翻，再次有道词典按词性的义项 */
+export function bestExplain(slots: Slot[], dict: DictInfo | null): string {
+  for (const id of ["ai", "youdao", "baidu"] as const) {
     const s = slots.find((x) => x.id === id);
-    if (s?.status === "ok" && s.value?.lines.length) {
-      return s.value.lines
-        .slice(0, 8)
-        .map((l) => (l.pos ? `${l.pos} ${l.text}` : l.text))
-        .join("\n");
-    }
+    if (s?.status === "ok" && s.value?.lines.length) return linesText(s.value, 8);
   }
-  const senses = dictSenses(dict ?? null);
-  if (senses.length)
-    return senses.map((g) => (g.pos ? `${g.pos} ${g.senses.join("；")}` : g.senses.join("；"))).join("\n");
-  return "";
+  return dictSenses(dict).map((g) => `${g.pos ? `${g.pos} ` : ""}${g.senses.join("；")}`).join("\n");
 }
 
-/** 例句：有道词典的双语例句（与这次随机选中哪个普通源无关） */
-export function dictExamples(dict: DictInfo | null): { en: string; zh: string }[] {
-  return dict?.examples ?? [];
-}
-
-/** 词典按词性给出的义项（有道词典） */
-export function dictSenses(dict: DictInfo | null): SenseGroup[] {
-  return dict?.senses ?? [];
-}
-
-/** 音标（有道词典） */
-export function dictPhonetic(dict: DictInfo | null): string {
-  return dict?.phonetic ?? "";
-}
-
-/** 音标属于哪个词：变形词借用原形的音标时是原形，否则空串 */
-export function dictPhoneticOf(dict: DictInfo | null): string {
-  return dict?.phonetic ? dict.phoneticOf ?? "" : "";
-}
+/** 词典按词性给出的义项 */
+export const dictSenses = (dict: DictInfo | null) => dict?.senses ?? [];
+/** 音标 */
+export const dictPhonetic = (dict: DictInfo | null) => dict?.phonetic ?? "";

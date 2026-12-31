@@ -5,6 +5,7 @@ import { createMotion, effect, signal, untracked, Text, View } from "nsh";
 import { Button, Spinner, SectionTitle, Tip, motion } from "../ui";
 import { canGenerateExamples, examplesAvailable, generateExamples, parseExamples } from "../examples";
 import { starOf } from "../store/library";
+import { errorText } from "../util";
 
 /** 正在生成的词（跨卡片共享，避免重复请求） */
 const generating = signal<Set<string>>(new Set());
@@ -16,7 +17,7 @@ export function requestExamples(word: string, explain: string): void {
   generating.update((s) => new Set(s).add(key));
   failed.update((f) => ({ ...f, [key]: "" }));
   generateExamples(word, explain)
-    .catch((e: unknown) => failed.update((f) => ({ ...f, [key]: String((e as Error)?.message ?? e) })))
+    .catch((e: unknown) => failed.update((f) => ({ ...f, [key]: errorText(e) })))
     .finally(() =>
       generating.update((s) => {
         const n = new Set(s);

@@ -3,13 +3,13 @@
 // 按固定顺序显示；顺序不影响查询（普通源只随机选一个，弹框只显示它），所以不支持拖动排序。
 import { computed, Text, View } from "nsh";
 import { Icon, Surface } from "../ui";
-import { ResultCard, errorText, isSlotHidden, type TextScale } from "./ResultCard";
+import { ResultCard, isSlotHidden, slotError } from "./ResultCard";
 import { providerLabel, providerRank } from "../providers";
 import { settings } from "../settings";
 import type { Slot } from "../lookup";
 import { ServiceHelp } from "./ServiceHelp";
 
-export function ResultList(props: { slots: Slot[]; query: string; retry: () => void; scale?: TextScale; testPrefix?: string }) {
+export function ResultList(props: { slots: Slot[]; query: string; retry: () => void }) {
   const visible = computed(() => {
     const disabled = new Set<string>(settings().disabledProviders);
     return props.slots
@@ -24,7 +24,7 @@ export function ResultList(props: { slots: Slot[]; query: string; retry: () => v
     const list = failures();
     if (!list.length) return "";
     const labels = list.map((s) => providerLabel(s.id)).join("、");
-    const reasons = [...new Set(list.map((s) => errorText(s.error)))].join("；");
+    const reasons = [...new Set(list.map((s) => slotError(s.error)))].join("；");
     return `${labels}：${reasons}`;
   });
 
@@ -38,11 +38,7 @@ export function ResultList(props: { slots: Slot[]; query: string; retry: () => v
           <Each of={results()} key={(s) => s.id}>
             {(slot, index) => (
               <View class="border-border/60" classList={{ "border-t": index() > 0 }}>
-                <ResultCard
-                  slot={slot()}
-                  scale={props.scale}
-                  testID={props.testPrefix ? `${props.testPrefix}-${slot().id}` : undefined}
-                />
+                <ResultCard slot={slot()} testID={`result-${slot().id}`} />
               </View>
             )}
           </Each>

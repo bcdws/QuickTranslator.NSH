@@ -73,9 +73,4 @@ export function watchTheme(): void {
   effect(() => applyTheme(theme()));
 }
 
-export const THEME_OPTIONS: { value: ThemeName; label: string }[] = [
-  { value: "system", label: "跟随系统" },
-  { value: "light", label: "亮色" },
-  { value: "dark", label: "暗色" },
-  { value: "pink", label: "粉色" },
-];
+export const THEME_OPTIONS: [ThemeName, string][] = [["system", "跟随系统"], ["light", "亮色"], ["dark", "暗色"], ["pink", "粉色"]];

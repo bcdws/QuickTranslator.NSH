@@ -5,7 +5,8 @@
 // - 业务调用记入用量统计（store/usage），独立的连接测试除外。
 import { settings, type AiSettings } from "./settings";
 import { estimateTokens, recordUsage, type AiPurpose } from "./store/usage";
-import { log } from "./log";
+import { log, type LogData } from "./log";
+import { debounce, errorText } from "./util";
 
 /** 请求编号：日志里把同一次请求的几条记录串起来 */
 let requestCounter = 0;
@@ -33,9 +34,7 @@ export const AI_IDLE_TIMEOUT_MS = 30_000;
 /** 明确拒绝 stream_options 的接口地址 */
 let usageOptionRejected = "";
 
-export function aiConfigured(): boolean {
-  return !!settings().ai.endpoint.trim();
-}
+export const aiConfigured = () => !!settings().ai.endpoint.trim();
 
 /** 解析「额外参数」：空串为 {}；不是 JSON 对象时返回 null（设置页据此提示） */
 export function parseExtraParams(text: string): Record<string, unknown> | null {
@@ -50,9 +49,7 @@ export function parseExtraParams(text: string): Record<string, unknown> | null {
 
 type Connection = Pick<AiSettings, "endpoint" | "apiKey" | "model">;
 
-export function chat(opts: ChatOptions): Promise<string> {
-  return requestChat(opts, settings().ai);
-}
+export const chat = (opts: ChatOptions): Promise<string> => requestChat(opts, settings().ai);
 
 /** 测试只使用草稿中的连接参数。固定短消息，避免带出用户提示词、查询历史或自定义 messages。 */
 export async function testAiConnection(connection: Connection, signal: AbortSignal): Promise<void> {
@@ -63,6 +60,30 @@ export async function testAiConnection(connection: Connection, signal: AbortSign
   if (!response.trim()) throw new Error("empty-response");
 }
 
+/** 一行 SSE 里的内容；心跳、[DONE]、不完整的行返回 null */
+function parseChunk(line: string) {
+  const payload = /^\s*data:(.*)$/s.exec(line)?.[1].trim();
+  if (!payload || payload === "[DONE]") return null;
+  try {
+    const chunk = JSON.parse(payload);
+    const choice = chunk.choices?.[0]; // 可能为空数组（最后的 usage 块）
+    const delta = choice?.delta;
+    return {
+      error: chunk.error ? String(chunk.error.message ?? chunk.error) : undefined,
+      usage: (choice?.usage ?? chunk.usage) as { prompt_tokens?: number; completion_tokens?: number } | undefined,
+      content: typeof delta?.content === "string" ? (delta.content as string) : "",
+      thinking: !!(delta?.reasoning_content || delta?.reasoning),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function httpError(res: Response): Promise<string> {
+  const detail = await res.text().catch(() => "");
+  return `HTTP ${res.status}${detail ? `: ${detail}` : ""}`;
+}
+
 async function requestChat(
   opts: Omit<ChatOptions, "purpose"> & { purpose: AiPurpose | "test" },
   config: Connection & Pick<AiSettings, "maxTokens" | "extraParams">
@@ -71,55 +92,24 @@ async function requestChat(
   if (!endpoint.trim()) throw new Error("ai-not-configured");
   const url = endpoint.trim().replace(/\/+$/, "") + "/chat/completions";
   const extra = parseExtraParams(extraParams) ?? {};
-  const userSetsStreamOptions = "stream_options" in extra;
   const rid = ++requestCounter;
   const started = Date.now();
-  const ms = () => Date.now() - started;
-  let host = "";
-  try {
-    host = new URL(url).host;
-  } catch {
-    /* 地址不合法：fetch 会报错 */
-  }
-  log("ai", "start", { rid, purpose: opts.purpose, host, model, user: opts.user.length, system: opts.system.length, image: opts.image?.length });
+  const note = (event: string, data?: LogData) => log("ai", event, { rid, ms: Date.now() - started, ...data });
+  note("start", {
+    purpose: opts.purpose, host: URL.parse(url)?.host ?? "", model,
+    user: opts.user.length, system: opts.system.length, image: opts.image?.length,
+  });
 
-  const userContent = opts.image
-    ? [
-        { type: "text", text: opts.user },
-        { type: "image_url", image_url: { url: opts.image } },
-      ]
-    : opts.user;
-  const buildBody = (withUsage: boolean) =>
-    JSON.stringify({
-      model,
-      messages: [
-        { role: "system", content: opts.system },
-        { role: "user", content: userContent },
-      ],
-      stream: true,
-      temperature: opts.temperature,
-      max_tokens: maxTokens,
-      ...(withUsage ? { stream_options: { include_usage: true } } : {}),
-      ...extra,
-    });
   // 空闲超时：调用方的中止（弹框关闭）照常生效；另外每收到一块数据就重新计时，
-  // 超过 AI_IDLE_TIMEOUT_MS 一点数据都没有就中止，报 ai-timeout
+  // 超过 idleTimeoutMs 一点数据都没有就中止，报 ai-timeout
   const ctrl = new AbortController();
   let timedOut = false;
-  let idleTimer: ReturnType<typeof setTimeout> | null = null;
-  const touch = () => {
-    if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => {
-      timedOut = true;
-      ctrl.abort();
-    }, opts.idleTimeoutMs ?? AI_IDLE_TIMEOUT_MS);
-  };
-  const stopIdle = () => {
-    if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = null;
-  };
+  const idle = debounce(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, opts.idleTimeoutMs ?? AI_IDLE_TIMEOUT_MS);
   const callerAbort = () => {
-    log("ai", "caller-abort", { rid, ms: ms() });
+    note("caller-abort");
     ctrl.abort();
   };
   if (opts.signal?.aborted) callerAbort();
@@ -129,45 +119,52 @@ async function requestChat(
     fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
-      body: buildBody(withUsage),
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: "system", content: opts.system },
+          {
+            role: "user",
+            content: opts.image
+              ? [{ type: "text", text: opts.user }, { type: "image_url", image_url: { url: opts.image } }]
+              : opts.user,
+          },
+        ],
+        stream: true,
+        temperature: opts.temperature,
+        max_tokens: maxTokens,
+        ...(withUsage ? { stream_options: { include_usage: true } } : {}),
+        ...extra,
+      }),
       signal: ctrl.signal,
     });
 
   try {
+    idle();
     return await stream();
   } catch (e) {
-    const error = timedOut ? "ai-timeout" : String((e as Error)?.message ?? e);
-    log("ai", "fail", { rid, ms: ms(), error: opts.purpose === "test" ? "test-failed" : error, timedOut: timedOut || undefined });
-    if (timedOut) throw new Error("ai-timeout");
-    throw e;
+    const error = timedOut ? new Error("ai-timeout") : e;
+    note("fail", { error: opts.purpose === "test" ? "test-failed" : errorText(error), timedOut: timedOut || undefined });
+    throw error;
   } finally {
-    stopIdle();
+    idle.cancel();
     opts.signal?.removeEventListener("abort", callerAbort);
   }
 
   async function stream(): Promise<string> {
-    touch();
-    let withUsage = usageOptionRejected !== url && !userSetsStreamOptions;
+    const withUsage = usageOptionRejected !== url && !("stream_options" in extra);
     let res = await send(withUsage);
-    if (!res.ok && withUsage) {
-      const detail = await res.text().catch(() => "");
-      if (/stream_options/i.test(detail)) {
-        usageOptionRejected = url;
-        withUsage = false;
-        log("ai", "retry-without-usage", { rid, ms: ms() });
-        res = await send(false);
-      } else {
-        throw new Error(`HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
-      }
-    }
     if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      throw new Error(`HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
+      const error = await httpError(res);
+      if (!withUsage || !/stream_options/i.test(error)) throw new Error(error.slice(0, 210));
+      usageOptionRejected = url;
+      note("retry-without-usage");
+      res = await send(false);
+      if (!res.ok) throw new Error((await httpError(res)).slice(0, 210));
     }
     if (!res.body) throw new Error("no-body");
-    log("ai", "headers", { rid, ms: ms(), status: res.status });
+    note("headers", { status: res.status });
     opts.onConnected?.();
-    let sawThinking = false;
 
     const reader = res.body.getReader();
     // 中止（超时或弹框关闭）时直接取消读取：不指望 fetch 的 signal 一定能打断进行中的 read()
@@ -177,75 +174,47 @@ async function requestChat(
     const decoder = new TextDecoder();
     let buffer = "";
     let full = "";
+    let sawThinking = false;
     let streamError: string | undefined;
     let usage: { prompt_tokens?: number; completion_tokens?: number } | undefined;
-    const handleLine = (raw: string) => {
-      const line = raw.trim();
-      if (!line.startsWith("data:")) return;
-      const payload = line.slice(5).trim();
-      if (payload === "[DONE]") return;
-      try {
-        const chunk = JSON.parse(payload);
-        if (chunk.error) {
-          streamError = chunk.error.message ?? String(chunk.error);
-          return;
-        }
-        if (chunk.usage) usage = chunk.usage;
-        // choices 可能为空数组（最后的 usage 块、心跳块）
-        const choice = chunk.choices?.[0];
-        if (choice?.usage) usage = choice.usage;
-        const delta = choice?.delta?.content;
-        if (typeof delta === "string" && delta) {
-          if (!full) log("ai", "first-content", { rid, ms: ms() });
-          full += delta;
-          opts.onDelta?.(delta);
-        } else if (!full && (choice?.delta?.reasoning_content || choice?.delta?.reasoning)) {
-          if (!sawThinking) log("ai", "first-thinking", { rid, ms: ms() });
-          sawThinking = true;
-          opts.onThinking?.();
-        }
-      } catch {
-        // 不完整或非 JSON 行：忽略
+    const handleLine = (line: string) => {
+      const chunk = parseChunk(line);
+      if (!chunk) return;
+      if (chunk.error) return void (streamError = chunk.error);
+      usage = chunk.usage ?? usage;
+      if (chunk.content) {
+        if (!full) note("first-content");
+        full += chunk.content;
+        opts.onDelta?.(chunk.content);
+      } else if (!full && chunk.thinking) {
+        if (!sawThinking) note("first-thinking");
+        sawThinking = true;
+        opts.onThinking?.();
       }
     };
     try {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        touch();
-        buffer += decoder.decode(value, { stream: true });
-        let nl: number;
-        while ((nl = buffer.indexOf("\n")) >= 0) {
-          handleLine(buffer.slice(0, nl));
-          buffer = buffer.slice(nl + 1);
-        }
+        idle();
+        const lines = (buffer + decoder.decode(value, { stream: true })).split("\n");
+        buffer = lines.pop()!;
+        lines.forEach(handleLine);
       }
-      if (buffer) handleLine(buffer);
+      handleLine(buffer);
     } finally {
       ctrl.signal.removeEventListener("abort", cancelRead);
-      // 连接测试不计入查词等业务用量。
+      // 连接测试不计入查词等业务用量；服务没返回用量时按字数估算
       if (opts.purpose !== "test") {
-        if (usage?.prompt_tokens != null || usage?.completion_tokens != null)
-          recordUsage(opts.purpose, usage.prompt_tokens ?? 0, usage.completion_tokens ?? 0, false);
-        else
-          recordUsage(
-            opts.purpose,
-            estimateTokens(opts.system) + estimateTokens(opts.user) + 8,
-            estimateTokens(full),
-            true
-          );
+        const known = usage?.prompt_tokens != null || usage?.completion_tokens != null;
+        const prompt = known ? usage?.prompt_tokens ?? 0 : estimateTokens(opts.system) + estimateTokens(opts.user) + 8;
+        recordUsage(opts.purpose, prompt, known ? usage?.completion_tokens ?? 0 : estimateTokens(full), !known);
       }
     }
     // 读取被取消时 read() 正常结束：按中止处理，不能当成「回复完了」
     if (ctrl.signal.aborted) throw new Error("aborted");
     if (streamError) throw new Error(streamError);
-    log("ai", "done", {
-      rid,
-      ms: ms(),
-      chars: full.length,
-      promptTokens: usage?.prompt_tokens,
-      completionTokens: usage?.completion_tokens,
-    });
+    note("done", { chars: full.length, promptTokens: usage?.prompt_tokens, completionTokens: usage?.completion_tokens });
     return full;
   }
 }

@@ -3,9 +3,8 @@
 import { effect, signal, untracked, Scroll, Text, View } from "nsh";
 import { Button, Empty, TextField } from "../ui";
 import { ResultList } from "../components/ResultList";
-import { CopyButton, PronounceButton, SessionInfo, StarButton } from "../components/SessionActions";
+import { CopyAllButton, PronounceButton, SessionInfo, StarButton } from "../components/SessionActions";
 import { createLookupSession } from "../session";
-
 import { pendingMainLookup } from "../store/nav";
 import { formatHotkey, settings } from "../settings";
 
@@ -60,12 +59,12 @@ export function LookupPage() {
             <SessionInfo session={session} />
           </View>
           <StarButton session={session} />
-          <CopyButton session={session} />
+          <CopyAllButton session={session} />
           <PronounceButton session={session} />
         </View>
         <Scroll class="flex-1">
           <View class="gap-2.5 px-4 pb-4">
-            <ResultList slots={session.lookup.slots()} query={session.query()} retry={() => session.run(session.query())} testPrefix="result" />
+            <ResultList slots={session.lookup.slots()} query={session.query()} retry={() => session.run(session.query())} />
           </View>
         </Scroll>
       </If>

@@ -1,12 +1,12 @@
-import { cleanup, computed, signal, Text, View } from "nsh";
+import { cleanup, computed, signal, Text, View, type JSX, type Signal } from "nsh";
 import { parseExtraParams, testAiConnection } from "../../ai";
-import { formatTime } from "../../export";
-import { DEFAULT_AI_PROMPT, DEFAULT_SENTENCE_PROMPT, settings, updateSettings, type AiSettings } from "../../settings";
+import { DEFAULT_AI_PROMPT, DEFAULT_SENTENCE_PROMPT, patchSettings, settings, type AiSettings } from "../../settings";
 import { clearUsage, usageFilePath, usageSummary, PURPOSE_LABEL, type AiPurpose, type TokenUsage } from "../../store/usage";
 import { Button, Field, Group, Row, SectionTitle, Segmented, Surface, TextArea, TextField, confirm } from "../../ui";
+import { errorText, formatTime } from "../../util";
+import { createConnectionTest, TestResult } from "./connectionTest";
 
 type AiForm = Omit<AiSettings, "maxTokens"> & { maxTokens: string };
-type TestResult = { ok: boolean; text: string };
 type PromptKey = "prompt" | "sentencePrompt";
 
 function endpointError(text: string): string {
@@ -21,7 +21,7 @@ function endpointError(text: string): string {
 
 // 服务商的原始错误可能包含密钥或请求内容，测试结果只显示可操作的提示。
 function testError(error: unknown): string {
-  const message = String((error as Error)?.message ?? error);
+  const message = errorText(error);
   if (/^HTTP (401|403)/.test(message)) return "认证失败，请检查 API Key 和模型权限。";
   if (/^HTTP (400|404)/.test(message)) return "请求被拒绝，请检查接口地址和模型名称。";
   if (/^HTTP 429/.test(message)) return "请求受限，请检查服务额度或稍后再试。";
@@ -36,25 +36,19 @@ export function createAiDraft() {
   const saved = (): AiForm => ({ ...settings().ai, maxTokens: String(settings().ai.maxTokens) });
   const value = computed(() => pending() ?? saved());
   const dirty = () => pending() !== null;
-  const request = signal<AbortController | null>(null);
-  const result = signal<TestResult | null>(null);
   const previous = { prompt: signal<string | null>(null), sentencePrompt: signal<string | null>(null) };
-  const stopTest = () => {
-    request()?.abort();
-    request.set(null);
-  };
+  const connectionTest = createConnectionTest(async (signal) => {
+    await testAiConnection(connection(), signal);
+    return "连接成功，模型已回复。";
+  }, testError);
   const reset = () => {
-    stopTest();
-    result.set(null);
+    connectionTest.clear();
     pending.set(null);
     previous.prompt.set(null);
     previous.sentencePrompt.set(null);
   };
   const set = (patch: Partial<AiForm>) => {
-    if (patch.endpoint !== undefined || patch.apiKey !== undefined || patch.model !== undefined) {
-      stopTest();
-      result.set(null);
-    }
+    if ("endpoint" in patch || "apiKey" in patch || "model" in patch) connectionTest.clear();
     const next = { ...value(), ...patch };
     const current = saved();
     pending.set((Object.keys(next) as (keyof AiForm)[]).some((key) => next[key] !== current[key]) ? next : null);
@@ -85,30 +79,16 @@ export function createAiDraft() {
     };
   });
   const valid = () => !Object.values(errors()).some(Boolean);
-  const canTest = () => !!value().endpoint.trim() && !errors().endpoint && !errors().model && !request();
-  const test = async () => {
-    if (!canTest()) return;
-    const controller = new AbortController();
-    request.set(controller);
-    result.set(null);
-    try {
-      await testAiConnection(connection(), controller.signal);
-      if (!controller.signal.aborted) result.set({ ok: true, text: "连接成功，模型已回复。" });
-    } catch (e) {
-      if (!controller.signal.aborted) result.set({ ok: false, text: testError(e) });
-    } finally {
-      if (request() === controller) request.set(null);
-    }
-  };
+  const canTest = () => !!value().endpoint.trim() && !errors().endpoint && !errors().model && !connectionTest.testing();
   const resetOcr = () => !value().endpoint.trim() && settings().shot.ocr === "ai";
   const apply = () => {
     if (!dirty() || !valid()) return;
     const ai = { ...value(), ...connection(), maxTokens: Number(value().maxTokens) };
-    updateSettings((s) => ({ ...s, ai, shot: resetOcr() ? { ...s.shot, ocr: "local" } : s.shot }));
+    patchSettings({ ai, ...(resetOcr() && { shot: { ...settings().shot, ocr: "local" as const } }) });
     reset();
   };
   return {
-    dirty, reset, value, set, keyHint, errors, valid, canTest, test, testing: () => !!request(), stopTest, result, resetOcr, apply,
+    ...connectionTest, dirty, reset, value, set, keyHint, errors, valid, canTest, resetOcr, apply,
     promptsOpen: signal(false), advancedOpen: signal(false), previous, view: signal<"config" | "usage">("config"),
   };
 }
@@ -164,89 +144,73 @@ function PromptField(props: { draft: AiSectionProps["draft"]; kind: PromptKey })
   );
 }
 
-function AiConfig(props: Pick<AiSectionProps, "draft">) {
+type FormKey = Exclude<keyof AiForm, PromptKey>;
+
+/** 一项配置：标签 + 单行输入（给了 lines 时是多行）+ 说明或错误 */
+function AiField(props: AiConfigProps & {
+  name: FormKey; testID: string; label: string; description?: string; placeholder?: string; secret?: boolean; lines?: [min: number, max: number];
+}) {
   const d = props.draft;
-  const v = d.value;
+  const error = () => (d.errors() as Partial<Record<FormKey, string>>)[props.name];
+  const input = () => ({
+    testID: props.testID, accessibilityLabel: props.label, mono: true, invalid: !!error(), placeholder: props.placeholder,
+    value: d.value()[props.name], onChange: (text: string) => d.set({ [props.name]: text }),
+  });
+  return (
+    <Field label={props.label} error={error()} description={props.description}>
+      {props.lines ? <TextArea {...input()} minLines={props.lines[0]} maxLines={props.lines[1]} /> : <TextField {...input()} secret={props.secret} />}
+    </Field>
+  );
+}
+
+/** 可收起的一组：收起时把里面的错误显示在标题行上 */
+function Fold(props: { title: string; action: string; testID: string; open: Signal<boolean>; error?: string; children: JSX.Element }) {
+  const action = () => (props.open() ? "收起" : props.action);
+  return (
+    <>
+      <Row label={props.title} error={props.open() ? "" : props.error}>
+        <Button testID={props.testID} size="sm" variant="ghost" label={action()} accessibilityLabel={action() + props.title}
+          onPress={() => props.open.update((open) => !open)} />
+      </Row>
+      <If when={props.open()}>
+        <View class="gap-3 px-3 pb-3">{props.children}</View>
+      </If>
+    </>
+  );
+}
+
+type AiConfigProps = Pick<AiSectionProps, "draft">;
+
+function AiConfig(props: AiConfigProps) {
+  const d = props.draft;
   const errors = d.errors;
-  cleanup(d.stopTest);
+  cleanup(d.stop);
   return (
     <View class="gap-4">
       <Group>
         <View class="gap-3 p-3">
-          <Field label="接口地址" error={errors().endpoint} description="使用 OpenAI 兼容接口。留空并应用即可停用 AI。">
-            <TextField
-              testID="endpoint-input"
-              accessibilityLabel="接口地址"
-              mono
-              invalid={!!errors().endpoint}
-              value={v().endpoint}
-              onChange={(endpoint) => d.set({ endpoint })}
-              placeholder="https://api.example.com/v1"
-            />
-          </Field>
-          <Field label="API Key" description={d.keyHint()}>
-            <TextField testID="apikey-input" accessibilityLabel="API Key" mono secret value={v().apiKey} onChange={(apiKey) => d.set({ apiKey })} placeholder="sk-…" />
-          </Field>
-          <Field label="模型" error={errors().model}>
-            <TextField testID="model-input" accessibilityLabel="模型" mono invalid={!!errors().model} value={v().model} onChange={(model) => d.set({ model })} placeholder="模型名称" />
-          </Field>
+          <AiField draft={d} name="endpoint" testID="endpoint-input" label="接口地址" placeholder="https://api.example.com/v1"
+            description="使用 OpenAI 兼容接口。留空并应用即可停用 AI。" />
+          <AiField draft={d} name="apiKey" testID="apikey-input" label="API Key" placeholder="sk-…" secret description={d.keyHint()} />
+          <AiField draft={d} name="model" testID="model-input" label="模型" placeholder="模型名称" />
           <View class="flex-row items-center gap-2">
             <Button testID="ai-test" size="sm" label={d.testing() ? "测试中…" : "测试连接"} disabled={!d.canTest()} loading={d.testing()} onPress={() => void d.test()} />
             <Text class="flex-1 text-xs text-muted-foreground">使用上方配置发送一条短消息，可能产生费用。</Text>
           </View>
-          <If when={d.result()}>
-            {(r) => <Text testID="ai-test-result" class={`text-xs ${r().ok ? "text-success" : "text-destructive"}`}>{r().text}</Text>}
-          </If>
+          <TestResult testID="ai-test-result" result={d.result()} />
         </View>
       </Group>
       <Group>
-        <Row label="提示词" error={!d.promptsOpen() ? errors().prompt || errors().sentencePrompt : ""}>
-          <Button
-            testID="ai-prompts-toggle"
-            size="sm"
-            variant="ghost"
-            label={d.promptsOpen() ? "收起" : "编辑"}
-            accessibilityLabel={d.promptsOpen() ? "收起提示词" : "编辑提示词"}
-            onPress={() => d.promptsOpen.update((open) => !open)}
-          />
-        </Row>
-        <If when={d.promptsOpen()}>
-          <View class="gap-3 px-3 pb-3">
-            <Text class="text-xs text-muted-foreground">可插入 {"{word}"} 查询内容、{"{context}"} 所在句子、{"{title}"} 窗口标题。句子提示词也用于短语和段落。</Text>
-            <PromptField draft={d} kind="prompt" />
-            <PromptField draft={d} kind="sentencePrompt" />
-          </View>
-        </If>
-        <Row label="高级设置" error={!d.advancedOpen() ? errors().maxTokens || errors().extraParams : ""}>
-          <Button
-            testID="ai-advanced-toggle"
-            size="sm"
-            variant="ghost"
-            label={d.advancedOpen() ? "收起" : "展开"}
-            accessibilityLabel={d.advancedOpen() ? "收起高级设置" : "展开高级设置"}
-            onPress={() => d.advancedOpen.update((open) => !open)}
-          />
-        </Row>
-        <If when={d.advancedOpen()}>
-          <View class="gap-3 px-3 pb-3">
-            <Field label="最大 Token" error={errors().maxTokens} description="回答长度上限包含思考过程，建议不低于 2000。">
-              <TextField testID="max-tokens-input" accessibilityLabel="最大 Token" mono invalid={!!errors().maxTokens} value={v().maxTokens} onChange={(maxTokens) => d.set({ maxTokens })} />
-            </Field>
-            <Field label="额外参数" error={errors().extraParams} description="JSON 中的同名字段会覆盖请求参数。一般留空即可。">
-              <TextArea
-                testID="extra-params-input"
-                accessibilityLabel="额外参数"
-                mono
-                invalid={!!errors().extraParams}
-                value={v().extraParams}
-                onChange={(extraParams) => d.set({ extraParams })}
-                placeholder={'{"thinking":{"type":"disabled"}}'}
-                minLines={2}
-                maxLines={8}
-              />
-            </Field>
-          </View>
-        </If>
+        <Fold title="提示词" action="编辑" testID="ai-prompts-toggle" open={d.promptsOpen} error={errors().prompt || errors().sentencePrompt}>
+          <Text class="text-xs text-muted-foreground">可插入 {"{word}"} 查询内容、{"{context}"} 所在句子、{"{title}"} 窗口标题。句子提示词也用于短语和段落。</Text>
+          <PromptField draft={d} kind="prompt" />
+          <PromptField draft={d} kind="sentencePrompt" />
+        </Fold>
+        <Fold title="高级设置" action="展开" testID="ai-advanced-toggle" open={d.advancedOpen} error={errors().maxTokens || errors().extraParams}>
+          <AiField draft={d} name="maxTokens" testID="max-tokens-input" label="最大 Token" description="回答长度上限包含思考过程，建议不低于 2000。" />
+          <AiField draft={d} name="extraParams" testID="extra-params-input" label="额外参数" lines={[2, 8]}
+            placeholder={'{"thinking":{"type":"disabled"}}'} description="JSON 中的同名字段会覆盖请求参数。一般留空即可。" />
+        </Fold>
       </Group>
     </View>
   );
@@ -274,29 +238,27 @@ export function AiActions(props: AiSectionProps) {
   );
 }
 
+const number = (v: number) => v.toLocaleString("zh-CN");
+
 function UsageRow(props: { label: string; u: TokenUsage; strong?: boolean }) {
-  const n = (v: number) => v.toLocaleString("zh-CN");
-  const cell = () => `flex-1 text-right text-xs font-mono ${props.strong ? "text-foreground" : "text-muted-foreground"}`;
+  const cells = () => [props.u.requests, props.u.prompt, props.u.completion, props.u.prompt + props.u.completion];
   return (
     <View class="h-8 flex-row items-center border-b border-border px-2">
       <Text class={`flex-1 text-xs text-foreground ${props.strong ? "font-medium" : ""}`}>{props.label}</Text>
-      <Text class={cell()}>{n(props.u.requests)}</Text>
-      <Text class={cell()}>{n(props.u.prompt)}</Text>
-      <Text class={cell()}>{n(props.u.completion)}</Text>
-      <Text class={cell()}>{n(props.u.prompt + props.u.completion)}</Text>
+      <Each of={cells()}>
+        {(n) => (
+          <Text class={`flex-1 text-right text-xs font-mono ${props.strong ? "text-foreground" : "text-muted-foreground"}`}>{number(n())}</Text>
+        )}
+      </Each>
     </View>
   );
 }
 
-function purposeSummary(byPurpose: Record<AiPurpose, TokenUsage>): string {
-  return (["lookup", "examples", "ocr"] as const)
+const purposeSummary = (byPurpose: Record<AiPurpose, TokenUsage>) =>
+  (["lookup", "examples", "ocr"] as const)
     .filter((p) => byPurpose[p].requests)
-    .map((p) => {
-      const u = byPurpose[p];
-      return `${PURPOSE_LABEL[p]} ${u.requests.toLocaleString("zh-CN")} 次，${(u.prompt + u.completion).toLocaleString("zh-CN")} Token`;
-    })
+    .map((p) => `${PURPOSE_LABEL[p]} ${number(byPurpose[p].requests)} 次，${number(byPurpose[p].prompt + byPurpose[p].completion)} Token`)
     .join("；");
-}
 
 function AiUsage(props: { toast: (text: string) => void }) {
   const summary = computed(() => usageSummary());
@@ -312,10 +274,9 @@ function AiUsage(props: { toast: (text: string) => void }) {
         <Surface variant="card" padding="none" class="overflow-hidden">
           <View class="h-8 flex-row items-center border-b border-border bg-muted px-2">
             <View class="flex-1" />
-            <Text class="flex-1 text-right text-xs text-muted-foreground">调用次数</Text>
-            <Text class="flex-1 text-right text-xs text-muted-foreground">输入 Token</Text>
-            <Text class="flex-1 text-right text-xs text-muted-foreground">输出 Token</Text>
-            <Text class="flex-1 text-right text-xs text-muted-foreground">合计</Text>
+            <Each of={["调用次数", "输入 Token", "输出 Token", "合计"]}>
+              {(title) => <Text class="flex-1 text-right text-xs text-muted-foreground">{title()}</Text>}
+            </Each>
           </View>
           <UsageRow label="今天" u={summary().today} />
           <UsageRow label="近 7 天" u={summary().last7} />

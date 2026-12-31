@@ -1,10 +1,10 @@
-// Win32 声明（截图助手共用）。坐标一律是物理像素：进程在 Program.Main 里设成 Per-Monitor V2 感知。
+// Win32 声明（两个助手共用）。坐标一律是物理像素：shot.exe 在 Program.Main 里设成 Per-Monitor V2 感知。
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace QuickTranslator.Shot
+namespace QuickTranslator
 {
     internal static class Native
     {
@@ -75,7 +75,7 @@ namespace QuickTranslator.Shot
         [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFOHEADER info, uint usage, out IntPtr bits, IntPtr section, uint offset);
         [DllImport("msvcrt.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int memcmp(int[] a, int[] b, UIntPtr count);
         [DllImport("user32.dll", SetLastError = true)] private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr screen, ref POINT pos, ref SIZE size, IntPtr src, ref POINT srcPos, uint key, ref BLENDFUNCTION blend, uint flags);
-        [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, INPUT[] inputs, int size);
+        [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(int count, INPUT[] inputs, int size);
 
         [StructLayout(LayoutKind.Sequential)]
         private struct BITMAPINFOHEADER
@@ -87,7 +87,9 @@ namespace QuickTranslator.Shot
         [StructLayout(LayoutKind.Sequential)] private struct SIZE { public int W, H; }
         [StructLayout(LayoutKind.Sequential, Pack = 1)] private struct BLENDFUNCTION { public byte Op, Flags, Alpha, Format; }
         [StructLayout(LayoutKind.Sequential)] private struct MOUSEINPUT { public int X, Y, Data; public uint Flags, Time; public IntPtr Extra; }
-        [StructLayout(LayoutKind.Sequential)] private struct INPUT { public uint Type; public MOUSEINPUT Mouse; }
+        [StructLayout(LayoutKind.Sequential)] private struct KEYBDINPUT { public ushort Key, Scan; public uint Flags, Time; public IntPtr Extra; }
+        [StructLayout(LayoutKind.Explicit)] private struct INPUTUNION { [FieldOffset(0)] public MOUSEINPUT Mouse; [FieldOffset(0)] public KEYBDINPUT Keyboard; }
+        [StructLayout(LayoutKind.Sequential)] private struct INPUT { public uint Type; public INPUTUNION U; }
 
         /// <summary>抓屏幕上的一块到 32 位像素数组（宽 × 高，行间无空隙）</summary>
         public static void CaptureTo(Rectangle r, int[] pixels)
@@ -122,9 +124,18 @@ namespace QuickTranslator.Shot
         /// <summary>在鼠标当前位置滚动滚轮，notches 为负是往下</summary>
         public static void Wheel(int notches)
         {
-            var input = new[] { new INPUT { Type = 0, Mouse = new MOUSEINPUT { Data = notches * 120, Flags = 0x0800 } } };
-            SendInput(1, input, Marshal.SizeOf(typeof(INPUT)));
+            Send(new INPUT { U = new INPUTUNION { Mouse = new MOUSEINPUT { Data = notches * 120, Flags = 0x0800 } } });
         }
+
+        public static void SendCtrlC() { Send(Key(0x11, 0), Key(0x43, 0), Key(0x43, 2), Key(0x11, 2)); }
+
+        /// <param name="flags">0 按下，2 松开</param>
+        private static INPUT Key(ushort key, uint flags)
+        {
+            return new INPUT { Type = 1, U = new INPUTUNION { Keyboard = new KEYBDINPUT { Key = key, Flags = flags } } };
+        }
+
+        private static void Send(params INPUT[] inputs) { SendInput(inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT))); }
 
         /// <summary>用带透明度的位图更新分层窗口的内容、位置和大小</summary>
         public static void SetLayered(IntPtr hwnd, Bitmap bitmap, Point location)
@@ -185,15 +196,9 @@ namespace QuickTranslator.Shot
             uint fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out dummy) : 0;
             uint me = GetCurrentThreadId();
             bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
-            try
-            {
-                BringWindowToTop(hwnd);
-                SetForegroundWindow(hwnd);
-            }
-            finally
-            {
-                if (attached) AttachThreadInput(me, fgThread, false);
-            }
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+            if (attached) AttachThreadInput(me, fgThread, false);
             return GetForegroundWindow() == hwnd;
         }
     }

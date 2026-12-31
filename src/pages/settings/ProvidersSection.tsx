@@ -1,7 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { aiConfigured } from "../../ai";
 import { ordinaryEnabled as enabled, ordinaryReady, providerLabel } from "../../providers";
-import { settings, setProviderEnabled, updateSettings } from "../../settings";
+import { patchSettings, setProviderEnabled, settings } from "../../settings";
 import { setSettingsSection } from "../../store/nav";
 import { Badge, Button, Field, Group, Row, SectionTitle, Switch, TextField } from "../../ui";
 
@@ -30,9 +30,7 @@ function createCredentials(id: Ordinary) {
     if (!dirty() || incomplete()) return;
     const key = value().key.trim();
     const secret = value().secret.trim();
-    updateSettings((s) => id === "baidu"
-      ? { ...s, baidu: { appId: key, secretKey: secret } }
-      : { ...s, youdao: { appKey: key, appSecret: secret } });
+    patchSettings(id === "baidu" ? { baidu: { appId: key, secretKey: secret } } : { youdao: { appKey: key, appSecret: secret } });
     reset();
   };
   return { value, set, dirty, reset, incomplete, apply };
@@ -128,9 +126,7 @@ function OrdinaryRow(props: SectionProps & { id: Ordinary }) {
 
 export function ProvidersSection(props: SectionProps) {
   const canEnable = () => settings().disabledProviders.some(ordinaryReady);
-  const enableReady = () => updateSettings((s) => ({
-    ...s, disabledProviders: s.disabledProviders.filter((id) => !ordinaryReady(id)),
-  }));
+  const enableReady = () => patchSettings({ disabledProviders: settings().disabledProviders.filter((id) => !ordinaryReady(id)) });
   return (
     <View class="gap-5">
       <SectionTitle level="page" title="翻译服务" />

@@ -129,36 +129,38 @@ const str = (v: unknown, d: string, allowEmpty = true): string =>
 const num = (v: unknown, min: number, max: number, d: number): number =>
   typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : d;
 const bool = (v: unknown, d: boolean): boolean => (typeof v === "boolean" ? v : d);
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 /** 认识的源按保存的顺序，新增的源接在后面 */
 function coerceOrder(v: unknown): ProviderKey[] {
-  const known = new Set<string>(PROVIDER_IDS);
-  const ordered = Array.isArray(v) ? (v as unknown[]).filter((id): id is ProviderKey => known.has(id as string)) : [];
-  return [...new Set([...ordered, ...PROVIDER_IDS])];
+  const known = list(v).filter((id): id is ProviderKey => PROVIDER_IDS.includes(id as ProviderKey));
+  return [...new Set([...known, ...PROVIDER_IDS])];
 }
+
+type Raw = Record<string, unknown>;
+const obj = (v: unknown): Raw => (v && typeof v === "object" ? (v as Raw) : {});
+/** 一组字符串设置：缺的用空串，去掉首尾空白 */
+const trimmed = <K extends string>(raw: unknown, ...keys: K[]) =>
+  Object.fromEntries(keys.map((k) => [k, str(obj(raw)[k], "").trim()])) as Record<K, string>;
 
 export function readSettings(value: unknown): Settings {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("设置内容应为一个对象");
-  const raw = value as Record<string, unknown>;
-  const ai = (typeof raw.ai === "object" && raw.ai ? raw.ai : {}) as Record<string, unknown>;
-  const baidu = (typeof raw.baidu === "object" && raw.baidu ? raw.baidu : {}) as Record<string, unknown>;
-  const youdao = (typeof raw.youdao === "object" && raw.youdao ? raw.youdao : {}) as Record<string, unknown>;
-  const sync = (typeof raw.sync === "object" && raw.sync ? raw.sync : {}) as Record<string, unknown>;
-  const shot = (typeof raw.shot === "object" && raw.shot ? raw.shot : {}) as Record<string, unknown>;
+  const raw = value as Raw;
   const D = DEFAULT_SETTINGS;
+  const ai = obj(raw.ai);
+  const shot = obj(raw.shot);
+  const sync = trimmed(raw.sync, "repo", "token", "branch");
   return {
-    theme: oneOf(raw.theme, ["system", "light", "dark", "pink"] as const, D.theme),
+    theme: oneOf(raw.theme, ["system", "light", "dark", "pink"], D.theme),
     reviewReminder: bool(raw.reviewReminder, D.reviewReminder),
     debugLog: bool(raw.debugLog, D.debugLog),
     autoUpdate: bool(raw.autoUpdate, D.autoUpdate),
-    popupFontSize: oneOf(raw.popupFontSize, ["sm", "md", "lg", "xl"] as const, D.popupFontSize),
-    popupWidth: oneOf(raw.popupWidth, ["narrow", "normal", "wide"] as const, D.popupWidth),
+    popupFontSize: oneOf(raw.popupFontSize, ["sm", "md", "lg", "xl"], D.popupFontSize),
+    popupWidth: oneOf(raw.popupWidth, ["narrow", "normal", "wide"], D.popupWidth),
     providerOrder: coerceOrder(raw.providerOrder),
     // AI 始终开启，旧配置里关掉的 AI 直接忽略
-    disabledProviders: Array.isArray(raw.disabledProviders)
-      ? PROVIDER_IDS.filter((id) => id !== "ai" && (raw.disabledProviders as unknown[]).includes(id))
-      : [],
-    mouseButton: oneOf(raw.mouseButton, ["left", "right", "middle", "x1", "x2"] as const, D.mouseButton),
+    disabledProviders: PROVIDER_IDS.filter((id) => id !== "ai" && list(raw.disabledProviders).includes(id)),
+    mouseButton: oneOf(raw.mouseButton, Object.keys(MOUSE_BUTTON_LABEL) as MouseButtonName[], D.mouseButton),
     longPressDelay: num(raw.longPressDelay, 100, 2000, D.longPressDelay),
     shot: {
       hotkey: normalizeHotkey(shot.hotkey) ?? D.shot.hotkey,
@@ -174,14 +176,9 @@ export function readSettings(value: unknown): Settings {
       maxTokens: num(ai.maxTokens, 100, 64000, D.ai.maxTokens),
       extraParams: str(ai.extraParams, ""),
     },
-    baidu: { appId: str(baidu.appId, "").trim(), secretKey: str(baidu.secretKey, "").trim() },
-    youdao: { appKey: str(youdao.appKey, "").trim(), appSecret: str(youdao.appSecret, "").trim() },
-    sync: {
-      repo: str(sync.repo, "").trim(),
-      token: str(sync.token, "").trim(),
-      branch: str(sync.branch, "").trim(),
-      // 旧版即使没配置仓库也会保存 auto: true。只为已有连接延续原偏好。
-      auto: !!str(sync.repo, "").trim() && !!str(sync.token, "").trim() && bool(sync.auto, true),
-    },
+    baidu: trimmed(raw.baidu, "appId", "secretKey"),
+    youdao: trimmed(raw.youdao, "appKey", "appSecret"),
+    // 旧版即使没配置仓库也会保存 auto: true。只为已有连接延续原偏好。
+    sync: { ...sync, auto: !!sync.repo && !!sync.token && bool(obj(raw.sync).auto, true) },
   };
 }

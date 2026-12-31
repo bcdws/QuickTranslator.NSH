@@ -5,10 +5,9 @@
 // 文件损坏时保留原文，第一次写盘前先备份成 library.json.bak。
 // 信号私有，页面通过下面导出的函数读写（Coding Guides「State ownership」）。
 import { signal } from "nsh";
-import process from "process";
-import { mkdir, readFile, writeFile } from "fs/promises";
-import { dirname, join } from "path";
+import { readFile, writeFile } from "fs/promises";
 import { FREQUENT_LOOKUP_COUNT, masteryOf, termTypeOf, type Mastery, type TermType } from "../lemma";
+import { dataFile, debounce, errorText, isNotFound, writeDataFile } from "../util";
 
 export interface ReviewProgress {
   intervalMinutes: number;
@@ -59,7 +58,7 @@ export interface LibraryData {
 
 const EMPTY: LibraryData = { version: 1, stars: [], lookups: [], reviewDays: {}, deleted: {} };
 /** 查词记录上限（超过时丢弃最早的） */
-const MAX_LOOKUPS = 20000;
+export const MAX_LOOKUPS = 20000;
 
 const data = signal<LibraryData>(EMPTY);
 const loaded = signal(false);
@@ -84,12 +83,16 @@ export const starOf = (word: string): Star | undefined => {
   return data().stars.find((s) => keyOf(s.word) === k);
 };
 export const isStarred = (word: string) => !!word && !!starOf(word);
-export const allLookups = () => data().lookups;
 export const lookupsOf = (word: string): LookupRecord[] => {
   const k = keyOf(word);
   return data().lookups.filter((l) => keyOf(l.word) === k);
 };
-export const lookupCount = (word: string) => lookupsOf(word).length;
+/** 每个词的查询次数（一次遍历），键是 keyOf(word) */
+export function lookupCounts(): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const l of data().lookups) counts.set(keyOf(l.word), (counts.get(keyOf(l.word)) ?? 0) + 1);
+  return counts;
+}
 export const reviewDays = () => data().reviewDays;
 
 export function masteryOfStar(s: Star): Mastery {
@@ -115,20 +118,11 @@ export function frequentUnstarred(): { word: string; count: number; lastAt: numb
 
 // ---------- 写入 ----------
 
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let saving: Promise<void> = Promise.resolve();
-
-function libraryPath(): string | null {
-  return process.dataDir ? join(process.dataDir, "library.json") : null;
-}
-
-function scheduleSave() {
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    saving = saving.then(flush).catch((e) => console.log(`[library] 保存失败：${String((e as Error)?.message ?? e)}`));
-  }, 500);
-}
+const libraryPath = () => dataFile("library.json");
+const scheduleSave = debounce(() => {
+  saving = saving.then(flush).catch((e) => console.log(`[library] 保存失败：${errorText(e)}`));
+}, 500);
 
 async function flush(): Promise<void> {
   const path = libraryPath();
@@ -136,22 +130,17 @@ async function flush(): Promise<void> {
   // 读失败过：这次运行不知道磁盘上有什么，写下去就是整份覆盖——跳过，等下次能读时再说
   if (!trusted && corruptText === null) return;
   const backup = corruptText;
-  await mkdir(dirname(path), { recursive: true });
   if (backup !== null) {
     await writeFile(`${path}.bak`, backup).catch(() => {});
     if (corruptText === backup) corruptText = null;
   }
-  await writeFile(path, JSON.stringify(data()));
+  await writeDataFile(path, JSON.stringify(data()));
 }
 
 /** 立即落盘（退出前） */
 export function flushLibrary(): Promise<void> {
-  if (saveTimer) {
-    clearTimeout(saveTimer);
-    saveTimer = null;
-  }
-  saving = saving.then(flush).catch(() => {});
-  return saving;
+  scheduleSave.cancel();
+  return (saving = saving.then(flush).catch(() => {}));
 }
 
 const revision = signal(0);
@@ -173,53 +162,40 @@ export function applySyncedLibrary(next: LibraryData): void {
   scheduleSave();
 }
 
-const errorCode = (e: unknown) => (e as { code?: unknown } | null)?.code;
-/** 文件不存在：优先看 code；有些运行环境/测试替身只保留 message，补一个兜底 */
-const isNotFound = (e: unknown) => {
-  if (errorCode(e) === "ENOENT") return true;
-  return /ENOENT|no such file/i.test(String((e as Error)?.message ?? e));
-};
+function loadFailed(message: string) {
+  libraryLoadError.set(message);
+  console.log(`[library] ${message}`);
+}
 
 export async function loadLibrary(): Promise<void> {
   const path = libraryPath();
-  if (!path) {
-    loaded.set(true);
-    return;
-  }
+  if (path) await readLibrary(path);
+  loaded.set(true);
+}
+
+async function readLibrary(path: string): Promise<void> {
   let text: string;
   try {
     text = await readFile(path, "utf8");
   } catch (e) {
-    loaded.set(true);
-    if (isNotFound(e)) {
-      // 第一次运行：本来就没有文件，之后可以正常写
-      trusted = true;
-      return;
-    }
-    const msg = `读取词库失败：${String((e as Error)?.message ?? e)}；本次改动不会保存`;
-    libraryLoadError.set(msg);
-    console.log(`[library] ${msg}`);
+    // 第一次运行：本来就没有文件，之后可以正常写
+    if (isNotFound(e)) trusted = true;
+    else loadFailed(`读取词库失败：${errorText(e)}；本次改动不会保存`);
     return;
   }
   try {
     const raw = JSON.parse(text) as Partial<LibraryData>;
-    data.set({
-      version: 1,
-      stars: Array.isArray(raw.stars) ? raw.stars.filter((s) => s && typeof s.word === "string") : [],
-      lookups: Array.isArray(raw.lookups) ? raw.lookups.filter((l) => l && typeof l.word === "string") : [],
-      reviewDays: typeof raw.reviewDays === "object" && raw.reviewDays ? raw.reviewDays : {},
-      deleted: typeof raw.deleted === "object" && raw.deleted ? raw.deleted : {},
-    });
+    const words = <T extends { word: string }>(v: T[] | undefined) =>
+      Array.isArray(v) ? v.filter((x) => typeof x?.word === "string") : [];
+    const map = (v: Record<string, number> | undefined) => (typeof v === "object" && v ? v : {});
+    data.set({ version: 1, stars: words(raw.stars), lookups: words(raw.lookups), reviewDays: map(raw.reviewDays), deleted: map(raw.deleted) });
     trusted = true;
     libraryLoadError.set("");
   } catch (e) {
-    // 文件损坏：本次按空词库运行，但保留原文件（第一次写盘前先备份成 library.json.bak）
+    // 文件损坏：本次按空词库运行，但保留原文（第一次写盘前先备份成 library.json.bak）
     corruptText = text;
-    const msg = `词库文件损坏：${String((e as Error)?.message ?? e)}`;
-    libraryLoadError.set(msg);
-    console.log(`[library] ${msg}`);
+    loadFailed(`词库文件损坏：${errorText(e)}`);
   }
-  loaded.set(true);
 }
 
 export interface StarInput {
@@ -287,22 +263,13 @@ export function restoreStars(stars: Star[]): void {
   }));
 }
 
-export function setMastered(words: string[], mastered: boolean): void {
+/** 修改收藏的若干字段（掌握标记、例句、复习进度） */
+export function patchStars(words: string[], patch: Partial<Omit<Star, "word">>): void {
   const keys = new Set(words.map(keyOf));
-  const now = Date.now();
-  mutate((d) => ({
-    ...d,
-    stars: d.stars.map((s) => (keys.has(keyOf(s.word)) ? { ...s, mastered, updatedAt: now } : s)),
-  }));
+  const updatedAt = Date.now();
+  mutate((d) => ({ ...d, stars: d.stars.map((s) => (keys.has(keyOf(s.word)) ? { ...s, ...patch, updatedAt } : s)) }));
 }
-
-export function patchStar(word: string, patch: Partial<Omit<Star, "word">>): void {
-  const k = keyOf(word);
-  mutate((d) => ({
-    ...d,
-    stars: d.stars.map((s) => (keyOf(s.word) === k ? { ...s, ...patch, updatedAt: Date.now() } : s)),
-  }));
-}
+export const setMastered = (words: string[], mastered: boolean) => patchStars(words, { mastered });
 
 /** 记录一次查词，返回这个词累计的查询次数 */
 export function recordLookup(word: string, ctx?: { context?: string; title?: string }): number {
@@ -320,7 +287,7 @@ export function recordLookup(word: string, ctx?: { context?: string; title?: str
     const lookups = [...d.lookups, record];
     return { ...d, lookups: lookups.length > MAX_LOOKUPS ? lookups.slice(-MAX_LOOKUPS) : lookups };
   });
-  return lookupCount(w);
+  return lookupsOf(w).length;
 }
 
 export function bumpReviewDay(day: string): void {

@@ -71,9 +71,13 @@ src/ai.ts                    OpenAI 兼容流式调用（用量、额外参数�
 src/lookup.ts / session.ts   并发查询编排、原形、查询次数、收藏
 src/review.ts / reminder.ts  间隔重复调度、连续天数、复习提醒
 src/theme.ts                 主题切换（粉色为整套令牌）
+helper/Common.cs             两个助手共用：行协议输出、读命令、单实例、切回前台窗口
+helper/Native.cs             两个助手共用的 Win32 声明与模拟按键 / 滚轮
 helper/Helper.cs             鼠标钩子助手（C#，系统自带 csc 编译）
 helper/shot/                 截图助手：冻屏框选、窗口识别、标注、滚动截图、贴图、本地 OCR（C#，直接调 ONNX Runtime C API）
 helper/build.ps1             编译两个助手；下载并校验 OCR 模型与 ONNX Runtime 到 helper/ocr/（不入库）
+src/childProc.ts             助手子进程的启动、重启与逐行读写（helperProc.ts、shotProc.ts 共用）
+src/util.ts                  各处共用的小函数
 src/shotProc.ts              截图助手的进程管理、快捷键配置、AI 识图提示词
 ```
 

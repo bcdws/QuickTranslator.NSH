@@ -1,21 +1,10 @@
 import { Text, View } from "nsh";
-import { settings, updateSettings, type PopupFontSize, type PopupWidth, type ThemeName } from "../../settings";
+import { settings } from "../../settings";
 import { THEME_OPTIONS } from "../../theme";
-import { Group, PaperGrain, PaperGrid, Row, SectionTitle, Segmented } from "../../ui";
+import { Group, PaperGrain, PaperGrid, SectionTitle } from "../../ui";
 import { READING_SERIF } from "../../ui/fonts";
 import { POPUP_FONT, POPUP_MAX_WIDTH, popupLineHeight } from "../../ui/popupStyle";
-
-const FONT_OPTIONS = [
-  { value: "sm", label: "小" },
-  { value: "md", label: "标准" },
-  { value: "lg", label: "大" },
-  { value: "xl", label: "特大" },
-];
-const WIDTH_OPTIONS = [
-  { value: "narrow", label: "窄" },
-  { value: "normal", label: "标准" },
-  { value: "wide", label: "宽" },
-];
+import { SettingChoice } from "./SwitchRow";
 
 export function AppearanceSection() {
   const width = () => POPUP_MAX_WIDTH.word[settings().popupWidth];
@@ -25,23 +14,16 @@ export function AppearanceSection() {
     <View class="gap-5">
       <SectionTitle level="page" title="外观" />
       <Group>
-        <Row label="主题">
-          <Segmented testID="theme-select" accessibilityLabel="主题" options={THEME_OPTIONS}
-            value={settings().theme} onChange={(v) => updateSettings((s) => ({ ...s, theme: v as ThemeName }))} />
-        </Row>
+        <SettingChoice testID="theme-select" label="主题" name="theme" options={THEME_OPTIONS} />
       </Group>
       <Group
         title="查词弹框"
         footer={`弹框随内容调整大小。单词和短语最宽 ${width()} pt，长文本最宽 ${POPUP_MAX_WIDTH.text[settings().popupWidth]} pt。`}
       >
-        <Row label="正文字号">
-          <Segmented testID="popup-font" accessibilityLabel="弹框字号" options={FONT_OPTIONS}
-            value={settings().popupFontSize} onChange={(v) => updateSettings((s) => ({ ...s, popupFontSize: v as PopupFontSize }))} />
-        </Row>
-        <Row label="最大宽度">
-          <Segmented testID="popup-width" accessibilityLabel="弹框宽度" options={WIDTH_OPTIONS}
-            value={settings().popupWidth} onChange={(v) => updateSettings((s) => ({ ...s, popupWidth: v as PopupWidth }))} />
-        </Row>
+        <SettingChoice testID="popup-font" label="正文字号" accessibilityLabel="弹框字号" name="popupFontSize"
+          options={[["sm", "小"], ["md", "标准"], ["lg", "大"], ["xl", "特大"]]} />
+        <SettingChoice testID="popup-width" label="最大宽度" accessibilityLabel="弹框宽度" name="popupWidth"
+          options={[["narrow", "窄"], ["normal", "标准"], ["wide", "宽"]]} />
       </Group>
       <View class="gap-2">
         <Text class="px-3 text-xs font-medium text-muted-foreground">弹框预览</Text>

@@ -10,7 +10,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
+using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -40,7 +40,7 @@ namespace QuickTranslator.Shot
         private string _note; // 自动滚动停下的原因
         private bool _full, _dirty;
 
-        public event Action Closed;
+        public event Action Closed = () => { };
 
         public ScrollSession(Rectangle region)
         {
@@ -53,7 +53,7 @@ namespace QuickTranslator.Shot
             float scale = Native.ScaleAt(new Point(region.Right - 1, region.Bottom - 1));
             var screen = SystemInformation.VirtualScreen;
             _dim = new Backdrop(screen, Color.Black, 0.35, region);
-            int bw = Math.Max(2, (int)Math.Round(2 * scale));
+            int bw = Math.Max(2, Ui.Px(2, scale));
             _frame = new Backdrop(Rectangle.Inflate(region, bw, bw), OverlayForm.Accent, 1, region);
             _bar = new ScrollBarForm(region, theme, scale);
             _bar.Action += OnAction;
@@ -99,7 +99,7 @@ namespace QuickTranslator.Shot
                     _dirty = true;
                     return;
                 case "cancel":
-                    Program.Emit("{\"event\":\"shot\",\"state\":\"cancel\"}");
+                    Host.Emit("shot", "state", "cancel");
                     Close();
                     return;
             }
@@ -131,7 +131,7 @@ namespace QuickTranslator.Shot
                     case "pin": new PinForm(new Bitmap(image), _region.Location, true).Show(); break;
                     case "translate": case "ocr": Program.RecognizeAndSend(image, id, _region); break;
                 }
-                Program.Emit("{\"event\":\"shot\",\"state\":\"done\",\"action\":\"" + id + "\",\"w\":" + image.Width + ",\"h\":" + image.Height + "}");
+                Host.Emit("shot", "state", "done", "action", id, "w", image.Width, "h", image.Height);
             }
             Close();
         }
@@ -147,13 +147,12 @@ namespace QuickTranslator.Shot
             _preview.Dispose();
             _frame.Dispose();
             _dim.Dispose();
-            var handler = Closed;
-            if (handler != null) handler();
+            Closed();
         }
 
         private void Fail(Exception e)
         {
-            Program.EmitError("scroll", e);
+            Host.EmitError("scroll", e);
             Close();
         }
 
@@ -209,9 +208,7 @@ namespace QuickTranslator.Shot
         private void AutoScroll()
         {
             long now = _clock.ElapsedMilliseconds;
-            if (!_region.Contains(Cursor.Position)) { StopAuto(null); return; } // 用户把鼠标移开了
-            if (_full) { StopAuto(null); return; }
-            if (_lostSince >= 0 && now - _lostSince > LostMs) { StopAuto(null); return; }
+            if (!_region.Contains(Cursor.Position) || _full || Lost(now)) { StopAuto(null); return; } // 鼠标移开了、到上限了、接不上了
             if (now - _movedAt < SettleMs || (_wheelAt >= 0 && now - _wheelAt < SettleMs)) return;
             if (_wheelAt >= 0)
             {
@@ -234,6 +231,8 @@ namespace QuickTranslator.Shot
             Native.Wheel(-_notches);
         }
 
+        private bool Lost(long now) { return _lostSince >= 0 && now - _lostSince > LostMs; }
+
         private void StopAuto(string note)
         {
             _auto = false;
@@ -245,13 +244,9 @@ namespace QuickTranslator.Shot
         private void Publish()
         {
             long now = _clock.ElapsedMilliseconds;
-            bool lost = _lostSince >= 0 && now - _lostSince > LostMs;
-            string text;
-            bool warn = false;
-            if (_full) { text = "已到长度上限"; warn = true; }
-            else if (lost) { text = "滚动太快，请往回滚一点"; warn = true; }
-            else if (_auto) text = "正在自动滚动…";
-            else text = _note ?? (_stitcher.Height > _region.Height ? "继续滚动，或按 Enter 复制" : "滚动页面，自动拼接");
+            bool lost = Lost(now), warn = _full || lost;
+            var text = _full ? "已到长度上限" : lost ? "滚动太快，请往回滚一点" : _auto ? "正在自动滚动…"
+                : _note ?? (_stitcher.Height > _region.Height ? "继续滚动，或按 Enter 复制" : "滚动页面，自动拼接");
             Bitmap thumb;
             int height;
             lock (_gate)
@@ -347,7 +342,7 @@ namespace QuickTranslator.Shot
             Dpi = scale;
         }
 
-        protected int S(float v) { return (int)Math.Round(v * Dpi); }
+        protected int S(float v) { return Ui.Px(v, Dpi); }
 
         protected abstract Rectangle Place();
         protected abstract void Draw(Graphics g);
@@ -389,30 +384,22 @@ namespace QuickTranslator.Shot
         private readonly Rectangle _bounds; // 屏幕坐标，含投影和提示的位置
         private readonly Rectangle _panel;  // 以下是窗口内坐标
         private readonly bool _tipBelow;
-        private readonly Dictionary<string, Rectangle> _buttons = new Dictionary<string, Rectangle>();
+        private readonly Dictionary<string[], Rectangle> _buttons = new Dictionary<string[], Rectangle>(); // 键是 Items 里的那一项
         private readonly List<float> _separators = new List<float>();
-        private string _hover;
+        private string[] _hover;
         private bool _autoOn;
 
-        public event Action<string> Action;
+        public event Action<string> Action = id => { };
 
         public ScrollBarForm(Rectangle region, UiTheme theme, float scale) : base(theme, scale)
         {
-            int bs = S(Ui.ButtonSize), gap = S(Ui.Gap), pad = S(Ui.Pad), sep = S(Ui.SeparatorWidth), margin = S(14), tip = S(40);
-            int x = margin + pad;
-            foreach (var it in Items)
-            {
-                if (it[0] == "|") { _separators.Add(x - gap + sep / 2f); x += sep - gap; continue; }
-                _buttons[it[0]] = new Rectangle(x, 0, bs, bs);
-                x += bs + gap;
-            }
-            int width = x - gap + pad - margin, height = bs + pad * 2;
+            int margin = S(14), tip = S(40), height = S(Ui.ButtonSize) + S(Ui.Pad) * 2;
+            int width = Ui.Row(Items, margin, 0, scale, _separators, (it, r) => _buttons.Add(it, r));
 
             var mon = Screen.FromPoint(new Point(region.Right - 1, region.Bottom - 1)).Bounds;
             int px = Math.Max(mon.Left + S(6), Math.Min(region.Right - width, mon.Right - width - S(6)));
             int py = region.Bottom + S(10);
-            _tipBelow = true;
-            if (py + height + tip > mon.Bottom) _tipBelow = false;
+            _tipBelow = py + height + tip <= mon.Bottom;
             if (py + height + S(4) > mon.Bottom)
             {
                 py = region.Top - S(10) - height;
@@ -420,12 +407,7 @@ namespace QuickTranslator.Shot
             }
             int above = _tipBelow ? margin : tip;
             _panel = new Rectangle(margin, above, width, height);
-            foreach (var id in new List<string>(_buttons.Keys))
-            {
-                var b = _buttons[id];
-                b.Y = _panel.Y + pad;
-                _buttons[id] = b;
-            }
+            foreach (var it in new List<string[]>(_buttons.Keys)) _buttons[it] = new Rectangle(new Point(_buttons[it].X, _buttons[it].Y + above), _buttons[it].Size);
             _bounds = new Rectangle(px - margin, py - above, width + margin * 2, above + height + (_tipBelow ? tip : margin));
             Bounds = _bounds;
         }
@@ -439,25 +421,19 @@ namespace QuickTranslator.Shot
             Render();
         }
 
-        private static string TipOf(string id, bool auto)
-        {
-            if (id == "auto" && auto) return "停止自动滚动";
-            foreach (var it in Items) if (it[0] == id) return it[1];
-            return "";
-        }
-
         protected override void Draw(Graphics g)
         {
             Ui.Panel(g, Theme, _panel, Dpi);
             foreach (float x in _separators) Ui.Separator(g, Theme, x, _panel, Dpi);
             foreach (var b in _buttons)
             {
-                bool active = b.Key == "auto" && _autoOn;
-                var color = Ui.ButtonBack(g, Theme, b.Value, Dpi, _hover == b.Key ? 1 : 0, active, b.Key == "copy", false, b.Key == "cancel");
-                Ui.Icon(g, active ? "pause" : b.Key, b.Value, color, Dpi);
+                var id = b.Key[0];
+                bool active = id == "auto" && _autoOn;
+                var color = Ui.ButtonBack(g, Theme, b.Value, Dpi, _hover == b.Key ? 1 : 0, active, id == "copy", false, id == "cancel");
+                Ui.Icon(g, active ? "pause" : id, b.Value, color, Dpi);
             }
             if (_hover == null) return;
-            var tip = TipOf(_hover, _autoOn);
+            var tip = _hover[0] == "auto" && _autoOn ? "停止自动滚动" : _hover[1];
             var size = Ui.TipSize(tip, Dpi);
             var hb = _buttons[_hover];
             int tx = Math.Max(S(6), Math.Min(hb.X + hb.Width / 2 - size.Width / 2, _bounds.Width - size.Width - S(6)));
@@ -465,16 +441,12 @@ namespace QuickTranslator.Shot
             Ui.Tip(g, Theme, new Rectangle(new Point(tx, ty), size), tip, Dpi);
         }
 
-        private string HitTest(Point p)
-        {
-            foreach (var b in _buttons) if (b.Value.Contains(p)) return b.Key;
-            return null;
-        }
+        private string[] HitTest(Point p) { return _buttons.FirstOrDefault(b => b.Value.Contains(p)).Key; }
 
-        private void SetHover(string id)
+        private void SetHover(string[] item)
         {
-            if (_hover == id) return;
-            _hover = id;
+            if (_hover == item) return;
+            _hover = item;
             Render();
         }
 
@@ -484,14 +456,8 @@ namespace QuickTranslator.Shot
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            var id = e.Button == MouseButtons.Left ? HitTest(e.Location) : null;
-            if (id != null) Fire(id);
-        }
-
-        private void Fire(string id)
-        {
-            var handler = Action;
-            if (handler != null) handler(id);
+            var item = e.Button == MouseButtons.Left ? HitTest(e.Location) : null;
+            if (item != null) Action(item[0]);
         }
 
         // 焦点留在被截的程序里：Esc / Enter 用临时的全局热键接
@@ -513,7 +479,7 @@ namespace QuickTranslator.Shot
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == Native.WM_HOTKEY) { Fire(m.WParam.ToInt32() == KeyCancel ? "cancel" : "copy"); return; }
+            if (m.Msg == Native.WM_HOTKEY) { Action(m.WParam.ToInt32() == KeyCancel ? "cancel" : "copy"); return; }
             base.WndProc(ref m);
         }
     }
@@ -536,11 +502,9 @@ namespace QuickTranslator.Shot
 
         protected override int ExtraExStyle { get { return Native.WS_EX_TRANSPARENT; } }
 
-        private int Margin14 { get { return S(14); } }
-
         protected override Rectangle Place()
         {
-            int margin = Margin14, w = ImageWidth + S(16), h = (_image == null ? 0 : _image.Height + S(8)) + S(52);
+            int margin = S(14), w = ImageWidth + S(16), h = (_image == null ? 0 : _image.Height + S(8)) + S(52);
             var mon = Screen.FromPoint(new Point(_region.X + _region.Width / 2, _region.Y + _region.Height / 2)).Bounds;
             int x = _region.Right + S(10);
             if (x + w > mon.Right) x = _region.Left - S(10) - w;
@@ -561,7 +525,7 @@ namespace QuickTranslator.Shot
 
         protected override void Draw(Graphics g)
         {
-            int margin = Margin14;
+            int margin = S(14);
             var size = Place().Size;
             var panel = new Rectangle(margin, margin, size.Width - margin * 2, size.Height - margin * 2);
             Ui.Panel(g, Theme, panel, Dpi);

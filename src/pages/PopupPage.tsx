@@ -11,7 +11,7 @@ import { DragBar, Icon, IconButton, PaperGrain, PaperGrid, ResizeEdges, motion }
 import { READING_SERIF } from "../ui/fonts";
 import { PrimarySections, aiTextOf } from "../components/DefinitionView";
 import { parseAiSenses } from "../senses";
-import { CopyButton, PronounceButton, SessionInfo, StarButton } from "../components/SessionActions";
+import { CopyAllButton, PronounceButton, SessionInfo, StarButton } from "../components/SessionActions";
 import { createLookupSession } from "../session";
 import type { CaptureContext } from "../context";
 import { settings } from "../settings";
@@ -70,7 +70,19 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
   const aiParsed = () => parseAiSenses(aiTextOf(aiSlot()));
   /** 词头下一行：英文单词的音标，中文词语的拼音 */
   const headPhonetic = () => session.phonetic() || aiParsed().pinyin;
-  const headSound = () => aiParsed().sound;
+  /** 词头下一行的小字：原形、音标、标音 */
+  const Note = (p: { text: string; size?: number; serif?: boolean; sound?: boolean }) => (
+    <If when={p.text}>
+      <Text
+        testID={p.sound ? "popup-sound" : undefined}
+        accessibilityLabel={p.sound ? `标音 ${p.text}` : undefined}
+        class="text-ink-muted"
+        style={{ fontFamily: p.serif ? READING_SERIF : undefined, fontSize: p.size ?? 13, lineHeight: 18 }}
+      >
+        {p.text}
+      </Text>
+    </If>
+  );
 
   // ---------- 尺寸：跟随内容 ----------
   const win = currentWindow();
@@ -170,7 +182,7 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
             <StarButton session={session} />
           </If>
           <View class="flex-1" />
-          <CopyButton session={session} />
+          <CopyAllButton session={session} />
           {/* 单词 / 短语的发音在词头后面；长文本没有词头，发音留在标题栏 */}
           <If when={longText()}>
             <PronounceButton session={session} />
@@ -216,29 +228,12 @@ export function PopupPage(props: { text: string; context: CaptureContext | null 
               <SessionInfo session={session} showLemma={false} />
             </View>
             {/* 音标（有道词典）右边是 AI 给的标音；中文词语没有音标，显示 AI 给的拼音 */}
-            <If when={!!headPhonetic() || !!headSound()}>
+            <If when={headPhonetic() || aiParsed().sound}>
               <View class="flex-row flex-wrap items-baseline gap-x-2.5" selectable>
                 {/* 变形词借用原形的音标：前面写上原形（environment ɪnˈvaɪrənmənt） */}
-                <If when={!!headPhonetic() && !!session.phoneticOf()}>
-                  <Text class="text-ink-muted" style={{ fontSize: 12, lineHeight: 18 }}>
-                    {session.phoneticOf()}
-                  </Text>
-                </If>
-                <If when={!!headPhonetic()}>
-                  <Text class="text-ink-muted" style={{ fontFamily: READING_SERIF, fontSize: 13, lineHeight: 18 }}>
-                    {headPhonetic()}
-                  </Text>
-                </If>
-                <If when={!!headSound()}>
-                  <Text
-                    testID="popup-sound"
-                    accessibilityLabel={`标音 ${headSound()}`}
-                    class="text-ink-muted"
-                    style={{ fontSize: 13, lineHeight: 18 }}
-                  >
-                    {headSound()}
-                  </Text>
-                </If>
+                <Note text={headPhonetic() && session.phoneticOf()} size={12} />
+                <Note text={headPhonetic()} serif />
+                <Note text={aiParsed().sound} sound />
               </View>
             </If>
           </View>

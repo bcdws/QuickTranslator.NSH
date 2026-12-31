@@ -5,7 +5,7 @@ import { Button, Icon, IconButton, Surface, Tabs, Tip, motion } from "../ui";
 import { MOUSE_BUTTON_LABEL, dismissFirstRun, formatHotkey, isFirstRun, settings } from "../settings";
 import { LookupHint, LookupPage } from "./LookupPage";
 import { StarsPage } from "./StarsPage";
-import { mainTab, setMainTab, setReviewOpen, type MainTab } from "../store/nav";
+import { mainTab, setReviewOpen, type MainTab } from "../store/nav";
 import { reviewStats } from "../review";
 import { allStars } from "../store/library";
 
@@ -26,7 +26,7 @@ export function MainWindow(props: { onOpenSettings: () => void }) {
             { value: "stars", label: "收藏", count: allStars().length },
           ]}
           value={mainTab()}
-          onChange={(v) => setMainTab(v as MainTab)}
+          onChange={(v) => mainTab.set(v as MainTab)}
           trailing={
             <View class="flex-1 flex-row items-center justify-end gap-1">
               <If when={reviewStats().streak > 0}>

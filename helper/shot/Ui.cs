@@ -42,13 +42,7 @@ namespace QuickTranslator.Shot
         /// <summary>打开截图界面时取一次</summary>
         public static UiTheme Resolve()
         {
-            switch (Name)
-            {
-                case "light": return Light;
-                case "dark": return Dark;
-                case "pink": return Pink;
-                default: return SystemIsDark() ? Dark : Light;
-            }
+            return Name == "pink" ? Pink : Name == "dark" || Name != "light" && SystemIsDark() ? Dark : Light;
         }
 
         private static bool SystemIsDark()
@@ -68,6 +62,24 @@ namespace QuickTranslator.Shot
         public const float ButtonSize = 32, IconSize = 18, Pad = 4, Gap = 2, SeparatorWidth = 13, PanelRadius = 10, ButtonRadius = 6;
         /// <summary>投影向外扩出的范围</summary>
         public const float ShadowSize = 10;
+
+        /// <summary>96 DPI 下的尺寸 → 物理像素</summary>
+        public static int Px(float v, float scale) { return (int)Math.Round(v * scale); }
+
+        public static int Clamp(int v, int lo, int hi) { return Math.Max(lo, Math.Min(v, hi)); }
+
+        /// <summary>从 (left, top) 起排一行按钮（left、top 是面板的左上角），id 为 "|" 的是分隔线；返回面板宽度</summary>
+        public static int Row(IEnumerable<string[]> items, int left, int top, float scale, List<float> separators, Action<string[], Rectangle> add)
+        {
+            int size = Px(ButtonSize, scale), gap = Px(Gap, scale), pad = Px(Pad, scale), sep = Px(SeparatorWidth, scale), x = left + pad;
+            foreach (var it in items)
+            {
+                if (it[0] == "|") { separators.Add(x - gap + sep / 2f); x += sep - gap; continue; }
+                add(it, new Rectangle(x, top + pad, size, size));
+                x += size + gap;
+            }
+            return x - gap + pad - left;
+        }
 
         public static GraphicsPath Rounded(RectangleF r, float radius)
         {
@@ -136,10 +148,10 @@ namespace QuickTranslator.Shot
             using (var b = new SolidBrush(t.Border)) g.FillRectangle(b, (float)Math.Round(centerX - w / 2), panel.Y + (panel.Height - h) / 2, w, h);
         }
 
-        public static void Text(Graphics g, string text, RectangleF r, Color color, float px, FontStyle style = FontStyle.Regular, StringAlignment align = StringAlignment.Center)
+        public static void Text(Graphics g, string text, RectangleF r, Color color, float px, StringAlignment align = StringAlignment.Center)
         {
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            using (var font = new Font(AnnotRenderer.FontName, px, style, GraphicsUnit.Pixel))
+            using (var font = new Font(AnnotRenderer.FontName, px, GraphicsUnit.Pixel))
             using (var fmt = new StringFormat(StringFormatFlags.NoWrap) { Alignment = align, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
             using (var brush = new SolidBrush(color)) g.DrawString(text, font, brush, r, fmt);
         }
@@ -157,33 +169,26 @@ namespace QuickTranslator.Shot
 
         // ---------- 提示：说明 + 快捷键（用两个空格隔开） ----------
 
-        private static void SplitTip(string tip, out string label, out string keys)
-        {
-            int i = tip.IndexOf("  ", StringComparison.Ordinal);
-            label = i < 0 ? tip : tip.Substring(0, i);
-            keys = i < 0 ? null : tip.Substring(i + 2);
-        }
+        private static string[] SplitTip(string tip) { return tip.Split(new[] { "  " }, 2, StringSplitOptions.None); }
 
         public static Size TipSize(string tip, float scale)
         {
-            string label, keys;
-            SplitTip(tip, out label, out keys);
-            float w = TextWidth(label, 12 * scale) + 12 * scale;
-            if (keys != null) w += TextWidth(keys, 11 * scale) + 8 * scale;
-            return new Size((int)Math.Ceiling(w), (int)Math.Round(28 * scale));
+            var parts = SplitTip(tip);
+            float w = TextWidth(parts[0], 12 * scale) + 12 * scale;
+            if (parts.Length > 1) w += TextWidth(parts[1], 11 * scale) + 8 * scale;
+            return new Size((int)Math.Ceiling(w), Px(28, scale));
         }
 
         public static void Tip(Graphics g, UiTheme t, Rectangle r, string tip, float scale)
         {
-            string label, keys;
-            SplitTip(tip, out label, out keys);
+            var parts = SplitTip(tip);
             Panel(g, t, r, scale, ButtonRadius);
-            float lw = TextWidth(label, 12 * scale);
-            Text(g, label, new RectangleF(r.X + 6 * scale, r.Y, lw + 2, r.Height), t.Foreground, 12 * scale, FontStyle.Regular, StringAlignment.Near);
-            if (keys == null) return;
+            float lw = TextWidth(parts[0], 12 * scale);
+            Text(g, parts[0], new RectangleF(r.X + 6 * scale, r.Y, lw + 2, r.Height), t.Foreground, 12 * scale, StringAlignment.Near);
+            if (parts.Length < 2) return;
             var chip = new RectangleF(r.X + 8 * scale + lw, r.Y + 5 * scale, r.Right - 6 * scale - (r.X + 8 * scale + lw), r.Height - 10 * scale);
             FillRounded(g, t.Fill, chip, 4 * scale);
-            Text(g, keys, chip, t.Muted, 11 * scale);
+            Text(g, parts[1], chip, t.Muted, 11 * scale);
         }
 
         // ---------- 图标：Lucide v0.460.0（ISC，许可见 src/ui/icons/LICENSE.txt），24×24 画布、线宽 2 ----------
@@ -230,7 +235,7 @@ namespace QuickTranslator.Shot
                     g.FillRectangle(b, 4, 4, 8, 8);
                     g.FillRectangle(b, 12, 12, 8, 8);
                 }
-            using (var pen = new Pen(color, 2) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) g.DrawPath(pen, path);
+            using (var pen = AnnotRenderer.RoundPen(color, 2)) g.DrawPath(pen, path);
             g.Restore(state);
         }
     }
@@ -261,26 +266,18 @@ namespace QuickTranslator.Shot
                         sx = x; sy = y;
                         cmd = rel ? 'l' : 'L'; // 后面接着的坐标是连线
                         break;
-                    case 'L': { float nx = bx + num(), ny = by + num(); path.AddLine(x, y, nx, ny); x = nx; y = ny; break; }
-                    case 'H': { float nx = bx + num(); path.AddLine(x, y, nx, y); x = nx; break; }
-                    case 'V': { float ny = by + num(); path.AddLine(x, y, x, ny); y = ny; break; }
+                    case 'L': path.AddLine(x, y, x = bx + num(), y = by + num()); break;
+                    case 'H': path.AddLine(x, y, x = bx + num(), y); break;
+                    case 'V': path.AddLine(x, y, x, y = by + num()); break;
                     case 'C':
-                    {
-                        float x1 = bx + num(), y1 = by + num(), x2 = bx + num(), y2 = by + num(), nx = bx + num(), ny = by + num();
-                        path.AddBezier(x, y, x1, y1, x2, y2, nx, ny);
-                        x = nx; y = ny;
+                        path.AddBezier(x, y, bx + num(), by + num(), bx + num(), by + num(), x = bx + num(), y = by + num());
                         break;
-                    }
                     case 'A':
-                    {
                         float radius = num();
                         num(); num(); // 图标里的弧都是正圆：ry = rx，不旋转
                         bool large = num() != 0, sweep = num() != 0;
-                        float nx = bx + num(), ny = by + num();
-                        Arc(path, x, y, nx, ny, radius, large, sweep);
-                        x = nx; y = ny;
+                        Arc(path, x, y, x = bx + num(), y = by + num(), radius, large, sweep);
                         break;
-                    }
                     case 'Z': path.CloseFigure(); x = sx; y = sy; break;
                     default: throw new FormatException("svg path: " + cmd);
                 }

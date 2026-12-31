@@ -14,100 +14,57 @@ export type AiParsed = {
   pinyin: string;
 };
 
-const POS_ALIASES: Record<string, string> = {
-  n: "n",
-  noun: "n",
-  "名词": "n",
-  v: "v",
-  verb: "v",
-  vt: "v",
-  vi: "v",
-  "动词": "v",
-  adj: "adj",
-  adjective: "adj",
-  "形容词": "adj",
-  adv: "adv",
-  adverb: "adv",
-  "副词": "adv",
-  prep: "prep",
-  "介词": "prep",
-  conj: "conj",
-  "连词": "conj",
-  pron: "pron",
-  "代词": "pron",
-  num: "num",
-  "数词": "num",
-  int: "int",
-  "感叹词": "int",
-  aux: "aux",
-  "助动词": "aux",
-  phr: "phr",
-  phrase: "phr",
-  "短语": "phr",
+/** 归一后的词性 → 中文名和其他写法 */
+const POS: Record<string, [label: string, ...aliases: string[]]> = {
+  n: ["名词", "noun"],
+  v: ["动词", "verb", "vt", "vi"],
+  adj: ["形容词", "adjective"],
+  adv: ["副词", "adverb"],
+  prep: ["介词"],
+  conj: ["连词"],
+  pron: ["代词"],
+  num: ["数词"],
+  int: ["感叹词"],
+  aux: ["助动词"],
+  phr: ["短语", "phrase"],
 };
-
-const POS_LABELS: Record<string, string> = {
-  n: "名词",
-  v: "动词",
-  adj: "形容词",
-  adv: "副词",
-  prep: "介词",
-  conj: "连词",
-  pron: "代词",
-  num: "数词",
-  int: "感叹词",
-  aux: "助动词",
-  phr: "短语",
-};
+const POS_ALIASES = new Map(Object.entries(POS).flatMap(([key, names]) => [key, ...names].map((name) => [name, key] as const)));
 
 /** 词性展示：n.(名词) → 「n 名词」；未知词性去掉括号里的中文后原样显示 */
 export function posLabel(label: string): string {
   const key = posKey(label);
-  const cn = POS_LABELS[key];
-  return cn ? `${key} ${cn}` : label.trim();
+  return POS[key] ? `${key} ${POS[key][0]}` : label.trim();
 }
 
 /** 把 n.(名词)/noun/N. 之类归一成 n；未知词性保留首段小写字母 */
 export function posKey(label: string): string {
   const t = label.trim().toLowerCase();
-  const letters = t.match(/^([a-z]+)/);
-  const raw = letters?.[1] ?? t;
-  return POS_ALIASES[raw] ?? raw;
+  const raw = t.match(/^[a-z]+/)?.[0] ?? t;
+  return POS_ALIASES.get(raw) ?? raw;
+}
+
+/** 「总结；摘要；概要」→ 三条义项 */
+export const splitSenses = (text: string) => text.split(/[；;]/).map((s) => s.trim()).filter(Boolean);
+
+/** 同一词性（归一后）并成一组，按第一次出现的顺序 */
+export function addSenses(groups: SenseGroup[], pos: string, senses: string[]) {
+  if (!senses.length) return;
+  const same = groups.find((g) => posKey(g.pos) === posKey(pos));
+  if (same) same.senses.push(...senses);
+  else groups.push({ pos, senses });
 }
 
 /** 比较释义是否重复：忽略空白、标点与大小写 */
-function senseKey(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[\s，。；、,.;:：!！?？()（）[\]【】"'“”‘’·-]/g, "");
-}
+const senseKey = (text: string) => text.toLowerCase().replace(/[\s，。；、,.;:：!！?？()（）[\]【】"'“”‘’·-]/g, "");
 
-/** 语义重复：归一后相等，或已有义项完整包含 AI 的这条（至少 2 个字） */
-function containsSense(a: string, b: string): boolean {
-  const ka = senseKey(a);
-  const kb = senseKey(b);
+/** 已有义项 a 是否已经说了 b：归一后相等、完整包含（至少 2 个字），或核心字一半以上重合（「深入地」与「深深地」） */
+function covers(a: string, b: string): boolean {
+  const [ka, kb] = [senseKey(a), senseKey(b)];
   if (!ka || !kb) return false;
-  if (ka === kb) return true;
-  if (ka.length < 2 || kb.length < 2) return false;
-  return ka.includes(kb);
-}
-
-/** 去掉副词/形容词/助词尾，便于比较「深入地」「深深地」这类近义写法 */
-function coreSense(text: string): string {
-  return senseKey(text).replace(/[的地得着了过]/g, "");
-}
-
-/** 近义重复：核心字有一半以上重合（如「深入地」与「深深地」、「深海」与「海，海渊，大洋」） */
-function similarSense(a: string, b: string): boolean {
-  const ca = coreSense(a);
-  const cb = coreSense(b);
-  if (!ca || !cb) return false;
-  if (ca === cb) return true;
-  const setA = new Set(ca.split(""));
-  const setB = new Set(cb.split(""));
-  let hit = 0;
-  for (const ch of setA) if (setB.has(ch)) hit += 1;
-  return hit / Math.min(setA.size, setB.size) >= 0.5;
+  if (ka === kb || (kb.length >= 2 && ka.includes(kb))) return true;
+  const [ca, cb] = [ka, kb].map((k) => new Set(k.replace(/[的地得着了过]/g, "")));
+  if (!ca.size || !cb.size) return false;
+  return [...ca].filter((c) => cb.has(c)).length / Math.min(ca.size, cb.size) >= 0.5;
 }
 
 /**
@@ -142,7 +99,7 @@ export function parseAiSenses(text: string): AiParsed {
     }
     // 模型偶尔把标音行写成「单词|瑞斯旁斯」：义项开始之前、标签不是词性、后面是汉字，就当标音
     const looseSound = !sound && !groups.length && !entries.length ? line.match(/^([A-Za-z][A-Za-z' -]*?)\s*[|｜]\s*([^|｜]+)$/) : null;
-    if (looseSound && !(looseSound[1].toLowerCase() in POS_ALIASES) && /^[㐀-鿿\s·]+$/.test(looseSound[2].trim())) {
+    if (looseSound && !POS_ALIASES.has(looseSound[1].toLowerCase()) && /^[㐀-鿿\s·]+$/.test(looseSound[2].trim())) {
       sound = looseSound[2].trim();
       continue;
     }
@@ -159,16 +116,8 @@ export function parseAiSenses(text: string): AiParsed {
       notes.push(line);
       continue;
     }
-    // 模型偶尔在一行里用「；」并列多个义项，按同样规则拆开，保证计数与展示一致
-    const senses = m[2]
-      .split(/[；;]/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (!senses.length) continue;
-    // 同一词性（归一后）并成一组，弹框里一行显示（n. 货币；通货；流通），按第一次出现的顺序
-    const same = groups.find((g) => posKey(g.pos) === posKey(m[1]));
-    if (same) same.senses.push(...senses);
-    else groups.push({ pos: m[1], senses });
+    // 模型偶尔在一行里用「；」并列多个义项，拆开后保证计数与展示一致
+    addSenses(groups, m[1], splitSenses(m[2]));
   }
   return { groups, notes, entries, sound, pinyin };
 }
@@ -185,47 +134,31 @@ export function mergeSenses(
   extra: SenseGroup[],
   opts: { onlyExistingPos?: boolean; maxPerGroup?: number; maxExtraPerGroup?: number } = {}
 ): SenseGroup[] {
-  const onlyExisting = opts.onlyExistingPos ?? base.length > 0;
-  const cap = opts.maxPerGroup ?? 8;
-  const extraCap = opts.maxExtraPerGroup ?? Infinity;
-  const out = base.map((g) => ({ pos: g.pos, senses: [...g.senses] }));
-  // 词典自身也可能重复同一义项，先按组去重
-  for (const g of out) {
-    const seen = new Set<string>();
-    g.senses = g.senses.filter((s) => {
-      const key = senseKey(s);
-      if (!key || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }
-  // 只与词典原始义项比较近义/包含；AI 之间不互相压制（否则「义项1/义项2」会被误删）
-  const baseOnly = out.map((g) => [...g.senses]);
-  const seen = out.map((g) => new Set(g.senses.map(senseKey)));
-  const all = new Set(seen.flatMap((s) => [...s]));
+  const { onlyExistingPos = base.length > 0, maxPerGroup = 8, maxExtraPerGroup = Infinity } = opts;
+  const all = new Set<string>();
+  // original 是词典原始义项：AI 的义项只和它比较近义，彼此不压制（否则「义项1/义项2」会被误删）
+  const out = base.map((g) => {
+    // 词典自身也可能重复同一义项，先按组去重
+    const seen = new Set([""]);
+    const senses = g.senses.filter((s) => !seen.has(senseKey(s)) && seen.add(senseKey(s)));
+    return { pos: g.pos, senses, original: [...senses] };
+  });
+  for (const g of out) for (const s of g.senses) all.add(senseKey(s));
 
   for (const e of extra) {
-    let index = out.findIndex((g) => posKey(g.pos) === posKey(e.pos));
-    if (index < 0) {
-      if (onlyExisting) continue;
-      out.push({ pos: e.pos, senses: [] });
-      seen.push(new Set());
-      baseOnly.push([]);
-      index = out.length - 1;
+    let group = out.find((g) => posKey(g.pos) === posKey(e.pos));
+    if (!group) {
+      if (onlyExistingPos) continue;
+      group = { pos: e.pos, senses: [], original: [] };
+      out.push(group);
     }
-    const group = out[index];
-    const base = baseOnly[index];
-    const start = group.senses.length;
+    const room = Math.min(maxPerGroup, group.senses.length + maxExtraPerGroup);
     for (const s of e.senses) {
       const key = senseKey(s);
-      if (!key || all.has(key) || group.senses.length >= cap) continue;
-      // 语义重复：已有义项包含它，或核心字高度重合（如「深入地」与「深深地」）
-      if (base.some((x) => containsSense(x, s) || similarSense(x, s))) continue;
-      if (group.senses.length - start >= extraCap) break;
+      if (!key || all.has(key) || group.senses.length >= room || group.original.some((x) => covers(x, s))) continue;
       group.senses.push(s);
-      seen[index].add(key);
       all.add(key);
     }
   }
-  return out.filter((g) => g.senses.length);
+  return out.filter((g) => g.senses.length).map(({ pos, senses }) => ({ pos, senses }));
 }

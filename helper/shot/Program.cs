@@ -17,13 +17,15 @@
 //   {"event":"shot","state":"open"|"scroll"|"cancel"|"done","action":..}  截图界面打开 / 开始滚动截图 / 取消 / 完成（记日志用）
 //   {"event":"result","action":"translate"|"ocr","image":"shots/last.png","x":..,"y":..,"w":..,"h":..,
 //      "text":..（本地 OCR 的结果）, "ocrError":..（本地 OCR 不可用）}   x/y/w/h 是截图区域的屏幕物理像素
-//   {"event":"focus","ok":..} / {"event":"error","message":..,"stack":..}
-// stdin 每行一条命令：shot（开始截图）、config hotkey=<键> ocr=<local|ai> theme=<system|light|dark|pink> [request=<编号>]、focus <URL 编码的窗口标题>、quit。
+//   ready / waiting / focus / error 见 helper/Common.cs
+// stdin 每行一条命令：shot（开始截图）、config hotkey=<键> ocr=<local|ai> theme=<system|light|dark|pink> [request=<编号>]；focus、quit 见 Common.cs。
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Text;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -31,8 +33,6 @@ namespace QuickTranslator.Shot
 {
     internal static class Program
     {
-        private const string MutexName = @"Local\QuickTranslator.Shot.SingleInstance";
-        private static Mutex _mutex;
         private static HostWindow _host;
         private static OverlayForm _overlay;
         private static ScrollSession _scroll;
@@ -49,57 +49,38 @@ namespace QuickTranslator.Shot
             catch (EntryPointNotFoundException) { try { Native.SetProcessDPIAware(); } catch { } }
 
             // 自测：shot.exe --ocr-file 图片路径 [次数] → 把识别结果打到 stdout 后退出（多次时每次一行，看预热后的耗时）
-            if ((args.Length == 2 || args.Length == 3) && args[0] == "--ocr-file")
+            if (args.Length >= 2 && args[0] == "--ocr-file")
             {
                 try
                 {
-                    int runs = args.Length == 3 ? Math.Max(1, int.Parse(args[2])) : 1;
+                    int runs = args.Length > 2 ? Math.Max(1, int.Parse(args[2])) : 1;
                     using (var bmp = new Bitmap(args[1]))
                     for (int run = 0; run < runs; run++)
                     {
                         var sw = Stopwatch.StartNew();
                         var text = Ocr.Recognize(bmp);
-                        Emit("{\"event\":\"ocr\",\"ms\":" + sw.ElapsedMilliseconds + ",\"text\":\"" + JsonEscape(text) + "\"}");
+                        Host.Emit("ocr", "ms", sw.ElapsedMilliseconds, "text", text);
                     }
                     return 0;
                 }
-                catch (Exception e) { EmitError("ocr-file", e); return 1; }
+                catch (Exception e) { Host.EmitError("ocr-file", e); return 1; }
             }
 
-            WatchStdin();
-
-            _mutex = new Mutex(false, MutexName);
-            try
-            {
-                if (!_mutex.WaitOne(0))
-                {
-                    Emit("{\"event\":\"waiting\"}");
-                    _mutex.WaitOne();
-                }
-            }
-            catch (AbandonedMutexException) { }
-
-            AppDomain.CurrentDomain.UnhandledException += (s, e) =>
-            {
-                var ex = e.ExceptionObject as Exception;
-                if (ex != null) EmitError("unhandled", ex);
-            };
-            Application.ThreadException += (s, e) => EmitError("ui", e.Exception);
+            Host.WatchStdin(OnCommand);
+            Host.TakeSingleInstance(@"Local\QuickTranslator.Shot.SingleInstance");
+            Application.ThreadException += (s, e) => Host.EmitError("ui", e.Exception);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
             string hotkey = "alt+w";
             for (int i = 0; i + 1 < args.Length; i += 2)
-            {
                 if (args[i] == "--hotkey") hotkey = args[i + 1];
-                else if (args[i] == "--ocr") OcrMode = args[i + 1] == "ai" ? "ai" : "local";
-                else if (args[i] == "--theme") UiTheme.Name = args[i + 1];
-            }
+                else SetOption(args[i].TrimStart('-'), args[i + 1]);
 
             _host = new HostWindow();
             ApplyHotkey(hotkey);
-            Emit("{\"event\":\"ready\"}");
+            Host.Emit("ready");
             Application.Run();
             return 0;
         }
@@ -127,8 +108,7 @@ namespace QuickTranslator.Shot
                     _hotkey = spec;
                 }
             }
-            Emit("{\"event\":\"hotkey\",\"ok\":" + (ok ? "true" : "false") + ",\"hotkey\":\"" + JsonEscape(spec)
-                + "\",\"request\":" + request + "}");
+            Host.Emit("hotkey", "ok", ok, "hotkey", spec, "request", request);
         }
 
         /// <summary>"ctrl+alt+a" / "alt+w" / "f1" / "shift+printscreen" → 修饰键 + 虚拟键码</summary>
@@ -144,12 +124,7 @@ namespace QuickTranslator.Shot
                 else if (part == "shift") mods |= Native.MOD_SHIFT;
                 else if (part == "win" || part == "meta" || part == "super") mods |= Native.MOD_WIN;
                 else if (part.Length == 1 && char.IsLetterOrDigit(part[0])) vk = char.ToUpperInvariant(part[0]);
-                else if (part.Length >= 2 && part[0] == 'f' && char.IsDigit(part[1]))
-                {
-                    int n;
-                    if (!int.TryParse(part.Substring(1), out n) || n < 1 || n > 24) return false;
-                    vk = (uint)(0x70 + n - 1);
-                }
+                else if (Regex.IsMatch(part, @"^f([1-9]|1\d|2[0-4])$")) vk = 0x6F + uint.Parse(part.Substring(1));
                 else if (part == "printscreen" || part == "prtsc" || part == "print") vk = 0x2C;
                 else if (part == "space") vk = 0x20;
                 else if (part == "`" || part == "backquote") vk = 0xC0;
@@ -162,11 +137,7 @@ namespace QuickTranslator.Shot
 
         internal static void StartShot()
         {
-            if (_overlay != null && !_overlay.IsDisposed)
-            {
-                Native.ForceForeground(_overlay.Handle);
-                return;
-            }
+            if (_overlay != null && !_overlay.IsDisposed) { Native.ForceForeground(_overlay.Handle); return; }
             if (_scroll != null) return; // 正在滚动截图
             try
             {
@@ -176,13 +147,13 @@ namespace QuickTranslator.Shot
                 overlay.Show();
                 overlay.Activate();
                 Native.ForceForeground(overlay.Handle);
-                Emit("{\"event\":\"shot\",\"state\":\"open\"}");
+                Host.Emit("shot", "state", "open");
                 if (OcrMode == "local") Ocr.Prewarm();
             }
             catch (Exception e)
             {
                 _overlay = null;
-                EmitError("shot", e);
+                Host.EmitError("shot", e);
             }
         }
 
@@ -195,13 +166,13 @@ namespace QuickTranslator.Shot
                 _scroll = session;
                 session.Closed += () => { if (_scroll == session) _scroll = null; };
                 session.Start();
-                Emit("{\"event\":\"shot\",\"state\":\"scroll\",\"w\":" + region.Width + ",\"h\":" + region.Height + "}");
+                Host.Emit("shot", "state", "scroll", "w", region.Width, "h", region.Height);
             }
             catch (Exception e)
             {
                 if (_scroll != null) _scroll.Close();
                 _scroll = null;
-                EmitError("scroll", e);
+                Host.EmitError("scroll", e);
             }
         }
 
@@ -218,8 +189,7 @@ namespace QuickTranslator.Shot
                 {
                     var sw = Stopwatch.StartNew();
                     Directory.CreateDirectory("shots");
-                    const string rel = "shots/last.png";
-                    copy.Save(Path.Combine("shots", "last.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    copy.Save("shots/last.png", System.Drawing.Imaging.ImageFormat.Png);
                     string text = null, ocrError = null;
                     // 很长的滚动截图发给模型会被压缩到看不清字：一律在本地分段识别
                     if (OcrMode == "local" || copy.Height > Ocr.TallHeight)
@@ -227,45 +197,26 @@ namespace QuickTranslator.Shot
                         try { text = Ocr.Recognize(copy); }
                         catch (Exception e) { ocrError = e.Message; }
                     }
-                    var sb = new StringBuilder();
-                    sb.Append("{\"event\":\"result\",\"action\":\"").Append(action)
-                        .Append("\",\"image\":\"").Append(rel)
-                        .Append("\",\"x\":").Append(screenRect.X).Append(",\"y\":").Append(screenRect.Y)
-                        .Append(",\"w\":").Append(screenRect.Width).Append(",\"h\":").Append(screenRect.Height)
-                        .Append(",\"ms\":").Append(sw.ElapsedMilliseconds);
-                    if (text != null) sb.Append(",\"text\":\"").Append(JsonEscape(text)).Append('"');
-                    if (ocrError != null) sb.Append(",\"ocrError\":\"").Append(JsonEscape(ocrError)).Append('"');
-                    sb.Append('}');
-                    Emit(sb.ToString());
+                    Host.Emit("result", "action", action, "image", "shots/last.png", "x", screenRect.X, "y", screenRect.Y,
+                        "w", screenRect.Width, "h", screenRect.Height, "ms", sw.ElapsedMilliseconds, "text", text, "ocrError", ocrError);
                 }
-                catch (Exception e) { EmitError("recognize", e); }
+                catch (Exception e) { Host.EmitError("recognize", e); }
                 finally { copy.Dispose(); }
             });
         }
 
         // ---------- stdin 命令 ----------
 
-        private static void WatchStdin()
+        private static void OnCommand(string cmd)
         {
-            var t = new Thread(() =>
-            {
-                try
-                {
-                    string line;
-                    while ((line = Console.ReadLine()) != null)
-                    {
-                        var cmd = line.Trim();
-                        if (cmd == "quit") break;
-                        if (cmd == "shot") RunOnUi(StartShot);
-                        else if (cmd.StartsWith("config ")) RunOnUi(() => ApplyConfig(cmd.Substring(7)));
-                        else if (cmd.StartsWith("focus ")) FocusWindow(Uri.UnescapeDataString(cmd.Substring(6)));
-                    }
-                }
-                catch { }
-                Environment.Exit(0);
-            });
-            t.IsBackground = true;
-            t.Start();
+            if (cmd == "shot") RunOnUi(StartShot);
+            else if (cmd.StartsWith("config ")) RunOnUi(() => ApplyConfig(cmd.Substring(7)));
+        }
+
+        private static void SetOption(string name, string value)
+        {
+            if (name == "ocr") OcrMode = value == "ai" ? "ai" : "local";
+            else if (name == "theme") UiTheme.Name = value;
         }
 
         private static void ApplyConfig(string args)
@@ -274,14 +225,11 @@ namespace QuickTranslator.Shot
             int request = 0;
             foreach (var pair in args.Split(' '))
             {
-                int eq = pair.IndexOf('=');
-                if (eq <= 0) continue;
-                var key = pair.Substring(0, eq);
-                var value = pair.Substring(eq + 1);
-                if (key == "hotkey") hotkey = value;
-                else if (key == "request") int.TryParse(value, out request);
-                else if (key == "ocr") OcrMode = value == "ai" ? "ai" : "local";
-                else if (key == "theme") UiTheme.Name = value;
+                var kv = pair.Split(new[] { '=' }, 2);
+                if (kv.Length < 2) continue;
+                if (kv[0] == "hotkey") hotkey = kv[1];
+                else if (kv[0] == "request") int.TryParse(kv[1], out request);
+                else SetOption(kv[0], kv[1]);
             }
             if (hotkey != null) ApplyHotkey(hotkey, request);
         }
@@ -293,89 +241,16 @@ namespace QuickTranslator.Shot
             if (_host == null || !_host.IsReady) return;
             _host.Post(action);
         }
-
-        private static void FocusWindow(string title)
-        {
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                try
-                {
-                    var waited = Stopwatch.StartNew();
-                    IntPtr hwnd;
-                    while ((hwnd = FindVisibleWindow(title)) == IntPtr.Zero && waited.ElapsedMilliseconds < 1500)
-                        Thread.Sleep(20);
-                    bool ok = hwnd != IntPtr.Zero && Native.ForceForeground(hwnd);
-                    Emit("{\"event\":\"focus\",\"ok\":" + (ok ? "true" : "false") + ",\"ms\":" + waited.ElapsedMilliseconds + "}");
-                }
-                catch (Exception e) { EmitError("focus", e); }
-            });
-        }
-
-        private static IntPtr FindVisibleWindow(string title)
-        {
-            IntPtr found = IntPtr.Zero;
-            var sb = new StringBuilder(256);
-            Native.EnumWindows((h, l) =>
-            {
-                if (!Native.IsWindowVisible(h)) return true;
-                sb.Length = 0;
-                Native.GetWindowText(h, sb, sb.Capacity);
-                if (sb.ToString() != title) return true;
-                found = h;
-                return false;
-            }, IntPtr.Zero);
-            return found;
-        }
-
-        // ---------- stdout 行协议 ----------
-
-        private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
-        private static readonly object OutLock = new object();
-
-        internal static string JsonEscape(string s)
-        {
-            if (string.IsNullOrEmpty(s)) return "";
-            var sb = new StringBuilder(s.Length + 8);
-            foreach (var c in s)
-            {
-                if (c == '"' || c == '\\') sb.Append('\\').Append(c);
-                else if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4"));
-                else sb.Append(c);
-            }
-            return sb.ToString();
-        }
-
-        internal static void Emit(string line)
-        {
-            try
-            {
-                lock (OutLock)
-                {
-                    var bytes = Utf8NoBom.GetBytes(line + "\n");
-                    var stdout = Console.OpenStandardOutput();
-                    stdout.Write(bytes, 0, bytes.Length);
-                    stdout.Flush();
-                }
-            }
-            catch { }
-        }
-
-        internal static void EmitError(string where, Exception e)
-        {
-            Emit("{\"event\":\"error\",\"message\":\"" + JsonEscape(where + ": " + e.GetType().Name + " " + e.Message)
-                + "\",\"stack\":\"" + JsonEscape(e.StackTrace ?? "") + "\"}");
-        }
     }
 
     /// <summary>隐藏的宿主窗口：接收全局快捷键（WM_HOTKEY），把 stdin 线程的命令转到 UI 线程执行</summary>
     internal sealed class HostWindow : NativeWindow
     {
         private const int WM_APP_RUN = 0x8001;
-        private readonly System.Collections.Concurrent.ConcurrentQueue<Action> _queue = new System.Collections.Concurrent.ConcurrentQueue<Action>();
+        private readonly ConcurrentQueue<Action> _queue = new ConcurrentQueue<Action>();
         public volatile bool IsReady;
 
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
 
         public HostWindow()
         {
@@ -391,22 +266,14 @@ namespace QuickTranslator.Shot
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == Native.WM_HOTKEY)
+            if (m.Msg == Native.WM_HOTKEY) { Program.StartShot(); return; }
+            if (m.Msg != WM_APP_RUN) { base.WndProc(ref m); return; }
+            Action a;
+            while (_queue.TryDequeue(out a))
             {
-                Program.StartShot();
-                return;
+                try { a(); }
+                catch (Exception e) { Host.EmitError("command", e); }
             }
-            if (m.Msg == WM_APP_RUN)
-            {
-                Action a;
-                while (_queue.TryDequeue(out a))
-                {
-                    try { a(); }
-                    catch (Exception e) { Program.EmitError("command", e); }
-                }
-                return;
-            }
-            base.WndProc(ref m);
         }
     }
 }

@@ -1,54 +1,54 @@
 import { appInfo, openUrl, Text, View } from "nsh";
-import { formatTime, openFolder } from "../../export";
+import { openFolder } from "../../export";
 import { logServerUrl } from "../../helperProc";
-import { dataDir, settings, updateSettings } from "../../settings";
+import { dataDir, settings } from "../../settings";
 import { Button, Group, ProgressBar, Row, SectionTitle } from "../../ui";
 import { checkForUpdatesNow, download, installLater, installNow, skipVersion, updateProgress, updateState } from "../../update";
-import { SwitchRow } from "./SwitchRow";
+import { formatTime } from "../../util";
+import { SettingSwitch } from "./SwitchRow";
 
 /** 检查更新的结果与操作：不弹窗，检查 / 下载进度 / 安装都在「检查更新」按钮下面完成 */
 function UpdateStatusLine(props: { confirmLeave: () => Promise<boolean> }) {
-  const line = (): { text: string; tone: "muted" | "success" | "destructive" | "primary" } | null => {
+  /** [文字, 颜色] */
+  const line = (): [string, string] | null => {
     const s = updateState();
     switch (s.phase) {
       case "checking":
-        return { text: "正在检查更新…", tone: "muted" };
+        return ["正在检查更新…", "text-muted-foreground"];
       case "upToDate":
-        return { text: `已是最新版本（${formatTime(s.at)} 检查）`, tone: "success" };
+        return [`已是最新版本（${formatTime(s.at)} 检查）`, "text-success"];
       case "error":
-        return { text: `${s.update ? "更新失败" : "检查更新失败"}：${s.message}`, tone: "destructive" };
+        return [`${s.update ? "更新失败" : "检查更新失败"}：${s.message}`, "text-destructive"];
       case "available":
-        return { text: `发现新版本 ${s.update.version}`, tone: "primary" };
+        return [`发现新版本 ${s.update.version}`, "text-highlight"];
       case "downloading":
-        return { text: `正在下载新版本 ${s.update.version}…`, tone: "primary" };
+        return [`正在下载新版本 ${s.update.version}…`, "text-highlight"];
       case "ready":
-        return { text: s.onQuit ? `新版本 ${s.update.version} 将在退出时安装` : `新版本 ${s.update.version} 已下载`, tone: "primary" };
+        return [`新版本 ${s.update.version} ${s.onQuit ? "将在退出时安装" : "已下载"}`, "text-highlight"];
       default:
         return null;
     }
   };
-  const TONE = { muted: "text-muted-foreground", success: "text-success", destructive: "text-destructive", primary: "text-highlight" };
   const percent = () => {
     const p = updateProgress();
     return p.total ? Math.min(100, Math.round((p.received / p.total) * 100)) : null;
   };
   const size = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
-  const readyOnQuit = () => {
+  /** 当前阶段的操作：[主操作, 次要操作]，每个是 [名称, 动作] */
+  const actions = (): [string, () => void][] => {
     const s = updateState();
-    return s.phase === "ready" && s.onQuit;
-  };
-  const retryable = () => {
-    const s = updateState();
-    return s.phase === "error" && !!s.update;
+    if (s.phase === "available") return [["下载", () => void download()], ["跳过此版本", () => void skipVersion()]];
+    if (s.phase === "error" && s.update) return [["重试下载", () => void download()]];
+    if (s.phase !== "ready") return [];
+    const install = async () => {
+      if (await props.confirmLeave()) await installNow();
+    };
+    return [["安装", () => void install()], ...(s.onQuit ? [] : [["退出时安装", () => void installLater()] as [string, () => void]])];
   };
   return (
     <View class="gap-2">
       <If when={line()}>
-        {(l) => (
-          <Text testID="update-status" class={`text-xs ${TONE[l().tone]}`}>
-            {l().text}
-          </Text>
-        )}
+        {(l) => <Text testID="update-status" class={`text-xs ${l()[1]}`}>{l()[0]}</Text>}
       </If>
       <If when={updateState().phase === "downloading"}>
         <View class="gap-1.5">
@@ -60,23 +60,20 @@ function UpdateStatusLine(props: { confirmLeave: () => Promise<boolean> }) {
           </Text>
         </View>
       </If>
-      <If when={updateState().phase === "available"}>
+      <If when={actions().length}>
         <View class="flex-row items-center gap-2">
-          <Button size="sm" variant="primary" icon="download" label="下载" onPress={() => void download()} />
-          <Button size="sm" variant="ghost" label="跳过此版本" onPress={() => void skipVersion()} />
-        </View>
-      </If>
-      <If when={updateState().phase === "ready"}>
-        <View class="flex-row items-center gap-2">
-          <Button testID="install-update" size="sm" variant="primary" icon="download" label="安装" onPress={async () => { if (await props.confirmLeave()) await installNow(); }} />
-          <If when={!readyOnQuit()}>
-            <Button size="sm" variant="ghost" label="退出时安装" onPress={() => void installLater()} />
-          </If>
-        </View>
-      </If>
-      <If when={retryable()}>
-        <View class="flex-row items-center gap-2">
-          <Button size="sm" variant="primary" icon="download" label="重试下载" onPress={() => void download()} />
+          <Each of={actions()} key={(a) => a[0]}>
+            {(a, i) => (
+              <Button
+                testID={a()[0] === "安装" ? "install-update" : undefined}
+                size="sm"
+                variant={i() ? "ghost" : "primary"}
+                icon={i() ? undefined : "download"}
+                label={a()[0]}
+                onPress={() => a()[1]()}
+              />
+            )}
+          </Each>
         </View>
       </If>
     </View>
@@ -113,19 +110,13 @@ export function AboutSection(props: { confirmLeave: () => Promise<boolean> }) {
           </View>
           <UpdateStatusLine confirmLeave={props.confirmLeave} />
         </Row>
-        <SwitchRow
-          testID="about-auto-update"
-          label="自动下载更新，退出时安装"
-          checked={settings().autoUpdate}
-          onChange={(v) => updateSettings((s) => ({ ...s, autoUpdate: v }))}
-        />
+        <SettingSwitch testID="about-auto-update" label="自动下载更新，退出时安装" name="autoUpdate" />
       </Group>
       <Group title="诊断">
-        <SwitchRow
+        <SettingSwitch
           testID="debug-log"
           label="记录调试日志"
-          checked={settings().debugLog}
-          onChange={(v) => updateSettings((s) => ({ ...s, debugLog: v }))}
+          name="debugLog"
           description="记录取词、弹框、查询和 AI 请求的过程，遇到问题时打开，复现一次后把日志发给开发者。不记录密钥，查询的文字只记长度；保留 7 天。"
         />
         <If when={settings().debugLog}>

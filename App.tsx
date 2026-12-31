@@ -2,7 +2,7 @@
 // 旧版对应：DC.Translator（WPF）App + Bootstrapper。
 import { appInfo, computed, effect, mount, signal, Clipboard, Notifications } from "nsh";
 import { flushLog, log, logError, setDebugLogging, textInfo } from "./src/log";
-import { Window, Application, Menu, Tray } from "nsh/desktop";
+import { Window, Application, Menu, Tray, type WindowProps } from "nsh/desktop";
 import { MainWindow } from "./src/pages/MainWindow";
 import {
   closeDetail,
@@ -11,6 +11,7 @@ import {
   isSettingsOpen,
   mainTab,
   openSettings,
+  present,
   setReviewOpen,
   setSettingsOpen,
 } from "./src/store/nav";
@@ -31,22 +32,21 @@ import {
   focusAppWindow,
   refreshIconsAfterUpdate,
   setCapturePaused,
-  setHelperCallbacks,
+  setOnCaptured,
   watchHelperSettings,
   type CapturedInfo,
 } from "./src/helperProc";
-import { AI_OCR_PROMPT, focusFromShot, readShotImage, setShotCallbacks, startShot, watchShotSettings, type ShotResult } from "./src/shotProc";
+import { AI_OCR_PROMPT, focusFromShot, readShotImage, setOnShotResult, startShot, watchShotSettings, type ShotResult } from "./src/shotProc";
 import { aiConfigured, chat } from "./src/ai";
-
 import { extractSentence, type CaptureContext } from "./src/context";
 import trayIcon from "./assets/app-32.png";
 import { checkForUpdatesNow, startUpdateChecks } from "./src/update";
 import { startAutoSync, syncConfigured, syncNow } from "./src/sync";
+import { errorText } from "./src/util";
 
 // 窗口开闭（受控）：关闭只是隐藏，托盘菜单可再打开
 // 启动时驻留托盘（旧版行为）；第一次运行时打开主窗口并提示用法
 const mainOpen = signal(false);
-
 
 // ---------- 划词弹框 ----------
 
@@ -101,7 +101,7 @@ async function handleShotResult(r: ShotResult) {
       });
     } catch (e) {
       logError("shot", "ai-ocr-failed", e);
-      notify("识别截图里的文字失败：" + String((e as Error)?.message ?? e));
+      notify("识别截图里的文字失败：" + errorText(e));
       return;
     }
   }
@@ -150,18 +150,11 @@ effect(() => {
   });
 });
 
-function openReview() {
-  setReviewOpen(true);
-  const w = Window.get(REVIEW_WINDOW_ID);
-  w?.restore();
-  w?.focus();
-}
+const openReview = () => setReviewOpen(true);
 
 function showMain() {
   mainOpen.set(true);
-  const w = Window.get("main");
-  w?.restore();
-  w?.focus();
+  present("main");
 }
 
 // 应用菜单：macOS 的菜单栏；Windows / Linux 不显示，但快捷键在窗口有焦点时同样可用
@@ -178,87 +171,81 @@ Menu.setApplicationMenu([
 ]);
 
 // ---------- 应用根 ----------
+/** 应用窗口：居中打开、记住位置和大小，内容区自带标题栏。关闭只是隐藏 */
+function AppWindow(props: WindowProps & { title: string; size: [number, number]; min: [number, number] }) {
+  return (
+    <Window
+      taskbar
+      defaultPosition="center"
+      restoreBounds
+      titleBar={HIDDEN_TITLE_BAR}
+      defaultSize={{ width: props.size[0], height: props.size[1] }}
+      minSize={{ width: props.min[0], height: props.min[1] }}
+      {...props}
+    >
+      <WindowFrame title={props.title}>{props.children}</WindowFrame>
+    </Window>
+  );
+}
+
 function AppRoot() {
   return (
     <>
-      <Window
+      <AppWindow
         id="main"
-        defaultPosition="center"
-        restoreBounds
         title="Quick Translator"
+        size={[460, 620]}
+        min={[360, 420]}
         open={mainOpen()}
         onOpenChange={(e) => mainOpen.set(e.open)}
         closeOnEscape={mainTab() === "lookup"}
-        defaultSize={{ width: 460, height: 620 }}
-        minSize={{ width: 360, height: 420 }}
-        titleBar={HIDDEN_TITLE_BAR}
       >
-        <WindowFrame title="Quick Translator">
-          <MainWindow onOpenSettings={() => openSettings()} />
-        </WindowFrame>
-      </Window>
-      <Window
+        <MainWindow onOpenSettings={() => openSettings()} />
+      </AppWindow>
+      <AppWindow
         id="settings"
-        taskbar
-        defaultPosition="center"
-        restoreBounds
         title="设置"
+        size={[736, 620]}
+        min={[560, 420]}
         open={isSettingsOpen()}
         closeOnPress={false}
         onClosePress={async () => {
           if (await confirmSettingsLeave()) setSettingsOpen(false);
         }}
         onOpenChange={(e) => setSettingsOpen(e.open)}
-        defaultSize={{ width: 736, height: 620 }}
-        minSize={{ width: 560, height: 420 }}
-        titleBar={HIDDEN_TITLE_BAR}
       >
-        <WindowFrame title="设置">
-          <SettingsPage />
-        </WindowFrame>
-      </Window>
-      <Window
+        <SettingsPage />
+      </AppWindow>
+      <AppWindow
         id="star-detail"
-        taskbar
-        defaultPosition="center"
-        restoreBounds
         title="收藏详情"
+        size={[480, 600]}
+        min={[380, 360]}
         open={detailWord() !== null}
         onOpenChange={(e) => {
           if (!e.open) closeDetail();
         }}
         closeOnEscape
-        defaultSize={{ width: 480, height: 600 }}
-        minSize={{ width: 380, height: 360 }}
-        titleBar={HIDDEN_TITLE_BAR}
       >
-        <WindowFrame title="收藏详情">
-          <StarDetailPage />
-        </WindowFrame>
-      </Window>
-      <Window
+        <StarDetailPage />
+      </AppWindow>
+      <AppWindow
         id={REVIEW_WINDOW_ID}
-        taskbar
-        defaultPosition="center"
-        restoreBounds
         title="复习"
+        size={[520, 620]}
+        min={[420, 480]}
         open={isReviewOpen()}
         onOpenChange={(e) => setReviewOpen(e.open)}
         closeOnEscape
-        defaultSize={{ width: 520, height: 620 }}
-        minSize={{ width: 420, height: 480 }}
-        titleBar={HIDDEN_TITLE_BAR}
       >
-        <WindowFrame title="复习">
-          <ReviewPage />
-        </WindowFrame>
-      </Window>
+        <ReviewPage />
+      </AppWindow>
     </>
   );
 }
 
-setHelperCallbacks({ onCaptured: (info) => openQuickLookupWith(info) });
-setShotCallbacks({ onResult: (r) => void handleShotResult(r).catch((e) => logError("shot", "result-failed", e)) });
+setOnCaptured(openQuickLookupWith);
+setOnShotResult((r) => void handleShotResult(r).catch((e) => logError("shot", "result-failed", e)));
 // 单实例（nsh.json singleInstance）：二次启动唤起已有实例的主窗口
 Application.on("secondInstance", () => showMain());
 // 系统要求显示程序（macOS 点 Dock 图标等）

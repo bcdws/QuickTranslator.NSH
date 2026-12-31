@@ -2,9 +2,12 @@
 //   拖动移动；滚轮缩放（以鼠标处为中心）；Ctrl+滚轮调透明度；双击 / Esc 关闭；
 //   右键菜单：复制、保存、翻译图中文字、识别文字并复制、置顶、原始大小、关闭。
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace QuickTranslator.Shot
@@ -20,8 +23,8 @@ namespace QuickTranslator.Shot
         private bool _moved;
         private string _badge;
         private readonly Timer _badgeTimer = new Timer { Interval = 900 };
-        private readonly ContextMenuStrip _menu;
-        private readonly ToolStripMenuItem _topItem;
+        private readonly ContextMenuStrip _menu = new ContextMenuStrip { ShowImageMargin = false };
+        private readonly List<KeyValuePair<Keys, Action>> _shortcuts = new List<KeyValuePair<Keys, Action>>();
 
         /// <param name="fit">长图：比屏幕高时缩小到放得下</param>
         public PinForm(Bitmap image, Point screenLocation, bool fit = false)
@@ -32,7 +35,7 @@ namespace QuickTranslator.Shot
                 var area = Screen.FromPoint(screenLocation).WorkingArea;
                 _zoom = Math.Max(0.1f, Math.Min(1f, area.Height * 0.9f / image.Height));
                 int h = ZoomedSize(_zoom).Height;
-                screenLocation.Y = Math.Max(area.Top, Math.Min(screenLocation.Y, area.Bottom - h));
+                screenLocation.Y = Ui.Clamp(screenLocation.Y, area.Top, area.Bottom - h);
             }
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
@@ -43,24 +46,37 @@ namespace QuickTranslator.Shot
             Bounds = new Rectangle(screenLocation, ZoomedSize(_zoom));
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
 
-            _menu = new ContextMenuStrip { ShowImageMargin = false };
-            AddItem("复制", "Ctrl+C", () => { ImageActions.Copy(_image); ShowBadge("已复制"); });
-            AddItem("保存…", "Ctrl+S", () => ImageActions.Save(this, _image));
-            _menu.Items.Add(new ToolStripSeparator());
-            AddItem("翻译图中文字", "Ctrl+T", () => Recognize("translate"));
-            AddItem("识别文字并复制", "Ctrl+Shift+C", () => Recognize("ocr"));
-            _menu.Items.Add(new ToolStripSeparator());
-            _topItem = new ToolStripMenuItem("置顶", null, (s, e) => { TopMost = !TopMost; _topItem.Checked = TopMost; }) { Checked = true };
-            _menu.Items.Add(_topItem);
-            AddItem("原始大小", "Ctrl+0", () => SetZoom(1f, new Point(Width / 2, Height / 2)));
-            _menu.Items.Add(new ToolStripSeparator());
-            AddItem("关闭", "Esc", Close);
+            AddItem("复制", "Ctrl+C", Keys.Control | Keys.C, () => { ImageActions.Copy(_image); ShowBadge("已复制"); });
+            AddItem("保存…", "Ctrl+S", Keys.Control | Keys.S, () => ImageActions.Save(this, _image));
+            _menu.Items.Add("-");
+            AddItem("翻译图中文字", "Ctrl+T", Keys.Control | Keys.T, () => Recognize("translate"));
+            AddItem("识别文字并复制", "Ctrl+Shift+C", Keys.Control | Keys.Shift | Keys.C, () => Recognize("ocr"));
+            _menu.Items.Add("-");
+            var top = new ToolStripMenuItem("置顶") { Checked = true };
+            top.Click += (s, e) => top.Checked = TopMost = !TopMost;
+            _menu.Items.Add(top);
+            Action reset = () => SetZoom(1f, new Point(Width / 2, Height / 2));
+            AddItem("原始大小", "Ctrl+0", Keys.Control | Keys.D0, reset);
+            _shortcuts.Add(new KeyValuePair<Keys, Action>(Keys.Control | Keys.NumPad0, reset));
+            _menu.Items.Add("-");
+            AddItem("关闭", "Esc", Keys.Escape, Close);
             _badgeTimer.Tick += (s, e) => { _badgeTimer.Stop(); _badge = null; Invalidate(); };
         }
 
-        private void AddItem(string text, string shortcut, Action action)
+        private void AddItem(string text, string shortcut, Keys keys, Action action)
         {
             _menu.Items.Add(new ToolStripMenuItem(text, null, (s, e) => action()) { ShortcutKeyDisplayString = shortcut });
+            _shortcuts.Add(new KeyValuePair<Keys, Action>(keys, action));
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            // 多按了别的修饰键也算；几个都符合时取修饰键最多的（Ctrl+Shift+C 不是 Ctrl+C）
+            var hit = _shortcuts.Where(k => (k.Key & Keys.KeyCode) == (keyData & Keys.KeyCode) && (k.Key & keyData & Keys.Modifiers) == (k.Key & Keys.Modifiers))
+                .OrderByDescending(k => k.Key & Keys.Modifiers).FirstOrDefault();
+            if (hit.Value == null) return base.ProcessCmdKey(ref msg, keyData);
+            hit.Value();
+            return true;
         }
 
         protected override CreateParams CreateParams
@@ -127,13 +143,11 @@ namespace QuickTranslator.Shot
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left)
-            {
-                _dragging = true;
-                _moved = false;
-                _dragFrom = Cursor.Position;
-                _formFrom = Location;
-            }
+            if (e.Button != MouseButtons.Left) return;
+            _dragging = true;
+            _moved = false;
+            _dragFrom = Cursor.Position;
+            _formFrom = Location;
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -162,8 +176,7 @@ namespace QuickTranslator.Shot
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
-            int steps = e.Delta / 120;
-            if (steps == 0) steps = Math.Sign(e.Delta);
+            int steps = Math.Abs(e.Delta) < 120 ? Math.Sign(e.Delta) : e.Delta / 120;
             if ((ModifierKeys & Keys.Control) != 0)
             {
                 Opacity = Math.Max(0.2, Math.Min(1.0, Opacity + steps * 0.1));
@@ -191,21 +204,6 @@ namespace QuickTranslator.Shot
             ShowBadge((int)Math.Round(zoom * 100) + "%");
         }
 
-        // ---------- 键盘 ----------
-
-        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
-        {
-            var key = keyData & Keys.KeyCode;
-            bool ctrl = (keyData & Keys.Control) != 0, shift = (keyData & Keys.Shift) != 0;
-            if (key == Keys.Escape) { Close(); return true; }
-            if (ctrl && shift && key == Keys.C) { Recognize("ocr"); return true; }
-            if (ctrl && key == Keys.C) { ImageActions.Copy(_image); ShowBadge("已复制"); return true; }
-            if (ctrl && key == Keys.S) { ImageActions.Save(this, _image); return true; }
-            if (ctrl && key == Keys.T) { Recognize("translate"); return true; }
-            if (ctrl && (key == Keys.D0 || key == Keys.NumPad0)) { SetZoom(1f, new Point(Width / 2, Height / 2)); return true; }
-            return base.ProcessCmdKey(ref msg, keyData);
-        }
-
         private void Recognize(string action)
         {
             Program.RecognizeAndSend(_image, action, Bounds);
@@ -218,24 +216,31 @@ namespace QuickTranslator.Shot
     {
         private static string _lastDir;
 
+        /// <summary>不带透明通道的副本（白底）</summary>
+        public static Bitmap Opaque(Bitmap image)
+        {
+            var opaque = new Bitmap(image.Width, image.Height, PixelFormat.Format24bppRgb);
+            using (var g = Graphics.FromImage(opaque))
+            {
+                g.Clear(Color.White);
+                g.DrawImage(image, new Rectangle(0, 0, image.Width, image.Height), 0, 0, image.Width, image.Height, GraphicsUnit.Pixel);
+            }
+            return opaque;
+        }
+
         public static void Copy(Bitmap image)
         {
             try
             {
                 var data = new DataObject();
-                using (var opaque = new Bitmap(image.Width, image.Height, PixelFormat.Format24bppRgb))
-                {
-                    using (var g = Graphics.FromImage(opaque))
-                        g.DrawImage(image, new Rectangle(0, 0, image.Width, image.Height), 0, 0, image.Width, image.Height, GraphicsUnit.Pixel);
-                    data.SetData(DataFormats.Bitmap, true, new Bitmap(opaque));
-                }
+                using (var opaque = Opaque(image)) data.SetData(DataFormats.Bitmap, true, new Bitmap(opaque));
                 // 同时给 PNG（聊天软件、浏览器优先用它，不丢颜色）
-                var png = new System.IO.MemoryStream();
+                var png = new MemoryStream();
                 image.Save(png, ImageFormat.Png);
                 data.SetData("PNG", false, png);
                 Clipboard.SetDataObject(data, true, 5, 60);
             }
-            catch (Exception e) { Program.EmitError("copy", e); }
+            catch (Exception e) { Host.EmitError("copy", e); }
         }
 
         /// <summary>弹出保存对话框；取消时返回 null</summary>
@@ -250,29 +255,18 @@ namespace QuickTranslator.Shot
                 dlg.AddExtension = true;
                 if (dlg.ShowDialog(owner) != DialogResult.OK) return null;
                 var path = dlg.FileName;
-                var ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+                var ext = Path.GetExtension(path).ToLowerInvariant();
                 var format = ext == ".jpg" || ext == ".jpeg" ? ImageFormat.Jpeg : ext == ".bmp" ? ImageFormat.Bmp : ImageFormat.Png;
                 try
                 {
                     if (format == ImageFormat.Png) image.Save(path, format);
-                    else
-                    {
-                        using (var opaque = new Bitmap(image.Width, image.Height, PixelFormat.Format24bppRgb))
-                        {
-                            using (var g = Graphics.FromImage(opaque))
-                            {
-                                g.Clear(Color.White);
-                                g.DrawImage(image, new Rectangle(0, 0, image.Width, image.Height), 0, 0, image.Width, image.Height, GraphicsUnit.Pixel);
-                            }
-                            opaque.Save(path, format);
-                        }
-                    }
-                    _lastDir = System.IO.Path.GetDirectoryName(path);
+                    else using (var opaque = Opaque(image)) opaque.Save(path, format);
+                    _lastDir = Path.GetDirectoryName(path);
                     return path;
                 }
                 catch (Exception e)
                 {
-                    Program.EmitError("save", e);
+                    Host.EmitError("save", e);
                     MessageBox.Show(owner, "保存失败：" + e.Message, "Quick Translator", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return null;
                 }

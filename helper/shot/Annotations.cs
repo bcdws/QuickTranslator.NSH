@@ -3,7 +3,9 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.Linq;
 
 namespace QuickTranslator.Shot
 {
@@ -19,16 +21,24 @@ namespace QuickTranslator.Shot
         public string Text;
         public int Number;
 
+        /// <summary>两个点定形状的（矩形、椭圆、箭头）；其余是一串点或一个位置</summary>
+        public bool IsShape { get { return Kind >= Tool.Rect && Kind <= Tool.Arrow; } }
+
         public RectangleF Box()
         {
-            if (Points.Count == 0) return RectangleF.Empty;
-            float l = Points[0].X, t = Points[0].Y, r = l, b = t;
-            foreach (var p in Points)
-            {
-                l = Math.Min(l, p.X); t = Math.Min(t, p.Y);
-                r = Math.Max(r, p.X); b = Math.Max(b, p.Y);
-            }
-            return RectangleF.FromLTRB(l, t, r, b);
+            return RectangleF.FromLTRB(Points.Min(p => p.X), Points.Min(p => p.Y), Points.Max(p => p.X), Points.Max(p => p.Y));
+        }
+
+        /// <summary>画出来占的范围（含线宽、箭头）</summary>
+        public Rectangle Visual()
+        {
+            int pad = (int)Math.Ceiling(Size * 5) + 4;
+            return Rectangle.Inflate(Rectangle.Ceiling(Box()), pad, pad);
+        }
+
+        public void Move(int dx, int dy)
+        {
+            for (int i = 0; i < Points.Count; i++) Points[i] = new PointF(Points[i].X + dx, Points[i].Y + dy);
         }
     }
 
@@ -46,39 +56,30 @@ namespace QuickTranslator.Shot
             switch (a.Kind)
             {
                 case Tool.Rect:
-                {
-                    var r = Normalize(p0, p1);
-                    if (r.Width < 1 && r.Height < 1) return;
-                    using (var pen = new Pen(a.Color, a.Size) { LineJoin = LineJoin.Miter })
-                    {
-                        g.SmoothingMode = SmoothingMode.None;
-                        g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
-                    }
-                    break;
-                }
                 case Tool.Ellipse:
                 {
                     var r = Normalize(p0, p1);
                     if (r.Width < 1 && r.Height < 1) return;
-                    using (var pen = new Pen(a.Color, a.Size)) g.DrawEllipse(pen, r);
+                    using (var pen = new Pen(a.Color, a.Size))
+                    {
+                        if (a.Kind == Tool.Ellipse) { g.DrawEllipse(pen, r); break; }
+                        g.SmoothingMode = SmoothingMode.None;
+                        g.DrawRectangle(pen, r.X, r.Y, r.Width, r.Height);
+                    }
                     break;
                 }
                 case Tool.Arrow:
                     DrawArrow(g, p0, p1, a.Color, a.Size);
                     break;
                 case Tool.Pen:
-                    using (var pen = new Pen(a.Color, a.Size) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                    using (var path = StrokePath(a.Points))
-                        g.DrawPath(pen, path);
-                    break;
                 case Tool.Marker:
-                    // 半透明荧光笔：整条路径一次画完，自身交叠处不会叠深
-                    using (var pen = new Pen(Color.FromArgb(110, a.Color), a.Size) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    // 记号笔半透明：整条路径一次画完，自身交叠处不会叠深
+                    using (var pen = RoundPen(a.Kind == Tool.Pen ? a.Color : Color.FromArgb(110, a.Color), a.Size))
                     using (var path = StrokePath(a.Points))
                         g.DrawPath(pen, path);
                     break;
                 case Tool.Mosaic:
-                    using (var pen = new Pen(Color.Black, a.Size) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    using (var pen = RoundPen(Color.Black, a.Size))
                     using (var path = StrokePath(a.Points))
                     {
                         path.Widen(pen);
@@ -120,12 +121,17 @@ namespace QuickTranslator.Shot
             }
         }
 
+        public static Pen RoundPen(Color color, float width)
+        {
+            return new Pen(color, width) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        }
+
         public static bool IsLight(Color c)
         {
             return c.R * 0.299 + c.G * 0.587 + c.B * 0.114 > 186;
         }
 
-        public static RectangleF Normalize(PointF a, PointF b)
+        private static RectangleF Normalize(PointF a, PointF b)
         {
             return RectangleF.FromLTRB(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
         }
@@ -139,7 +145,7 @@ namespace QuickTranslator.Shot
         }
 
         /// <summary>箭头：线身到箭头底边为止，箭头是实心三角，大小随线宽</summary>
-        public static void DrawArrow(Graphics g, PointF from, PointF to, Color color, float width)
+        private static void DrawArrow(Graphics g, PointF from, PointF to, Color color, float width)
         {
             float dx = to.X - from.X, dy = to.Y - from.Y;
             float len = (float)Math.Sqrt(dx * dx + dy * dy);
@@ -161,7 +167,7 @@ namespace QuickTranslator.Shot
         {
             int sw = Math.Max(1, (src.Width + block - 1) / block);
             int sh = Math.Max(1, (src.Height + block - 1) / block);
-            using (var small = new Bitmap(sw, sh, System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+            using (var small = new Bitmap(sw, sh, PixelFormat.Format32bppPArgb))
             {
                 using (var g = Graphics.FromImage(small))
                 {
@@ -170,7 +176,7 @@ namespace QuickTranslator.Shot
                     g.DrawImage(src, new RectangleF(0, 0, src.Width / (float)block, src.Height / (float)block),
                         new RectangleF(0, 0, src.Width, src.Height), GraphicsUnit.Pixel);
                 }
-                var big = new Bitmap(src.Width, src.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                var big = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppPArgb);
                 using (var g = Graphics.FromImage(big))
                 {
                     g.InterpolationMode = InterpolationMode.NearestNeighbor;

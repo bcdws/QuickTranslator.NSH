@@ -18,8 +18,7 @@ namespace QuickTranslator.Shot
 
         private sealed class Btn
         {
-            public string Id;
-            public string Tip;
+            public string Id, Tip;
             public Rectangle R;
             public bool Disabled;
         }
@@ -40,10 +39,8 @@ namespace QuickTranslator.Shot
         private readonly RegionDetector _detector;
 
         private Phase _phase = Phase.Detect;
-        private Rectangle _sel;
-        private Rectangle _hover;
-        private bool _elementMode = true;
-        private bool _hex = true;
+        private Rectangle _sel, _hover;
+        private bool _elementMode = true, _hex = true;
         private Point _cursor;
 
         private DragKind _drag;
@@ -52,10 +49,8 @@ namespace QuickTranslator.Shot
         private int _edges;
 
         private Tool _tool = Tool.None;
-        private int _colorIdx;
-        private int _sizeIdx = 1;
-        private readonly List<Annot> _annots = new List<Annot>();
-        private readonly List<Annot> _redo = new List<Annot>();
+        private int _colorIdx, _sizeIdx = 1;
+        private readonly List<Annot> _annots = new List<Annot>(), _redo = new List<Annot>();
         private Annot _current;
         private Rectangle _lastDrawVis;
         private TextBox _textBox;
@@ -70,7 +65,7 @@ namespace QuickTranslator.Shot
         private string _flash;
         private readonly Timer _flashTimer = new Timer { Interval = 1200 };
         private readonly UiTheme _theme = UiTheme.Resolve();
-        private readonly List<float> _separators = new List<float>();
+        private readonly List<float> _separators = new List<float>(), _propSeparators = new List<float>();
         // 悬停底色淡入淡出（120ms）；系统关了动画时直接到位
         private readonly Dictionary<string, float> _hoverFade = new Dictionary<string, float>();
         private readonly Timer _fadeTimer = new Timer { Interval = 15 };
@@ -80,15 +75,9 @@ namespace QuickTranslator.Shot
             _vs = SystemInformation.VirtualScreen;
             _detector = new RegionDetector(); // 在盖住屏幕之前枚举窗口
             _shot = CaptureScreen(_vs);
-            _dim = new Bitmap(_vs.Width, _vs.Height, PixelFormat.Format32bppPArgb);
+            _dim = Clone(_shot);
             using (var g = Graphics.FromImage(_dim))
-            {
-                var all = new Rectangle(0, 0, _vs.Width, _vs.Height);
-                g.CompositingMode = CompositingMode.SourceCopy;
-                g.DrawImage(_shot, all, all, GraphicsUnit.Pixel);
-                g.CompositingMode = CompositingMode.SourceOver;
-                using (var b = new SolidBrush(Color.FromArgb(120, 0, 0, 0))) g.FillRectangle(b, all);
-            }
+            using (var b = new SolidBrush(Color.FromArgb(120, 0, 0, 0))) g.FillRectangle(b, 0, 0, _vs.Width, _vs.Height);
 
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
@@ -107,7 +96,7 @@ namespace QuickTranslator.Shot
             _detector.Updated += () =>
             {
                 try { BeginInvoke((Action)(() => { if (_phase == Phase.Detect && _drag == DragKind.None) { UpdateHover(); Repaint(); } })); }
-                catch { }
+                catch { } // 窗口已经关了
             };
             _fadeTimer.Tick += (s, e) => StepFade();
             _flashTimer.Tick += (s, e) => { _flashTimer.Stop(); _flash = null; Repaint(mag: true); };
@@ -157,16 +146,11 @@ namespace QuickTranslator.Shot
                         Native.ReleaseDC(IntPtr.Zero, screenDc);
                     }
                 }
-                var shot = new Bitmap(vs.Width, vs.Height, PixelFormat.Format32bppPArgb);
-                using (var g = Graphics.FromImage(shot))
-                {
-                    var all = new Rectangle(0, 0, vs.Width, vs.Height);
-                    g.CompositingMode = CompositingMode.SourceCopy;
-                    g.DrawImage(raw, all, all, GraphicsUnit.Pixel);
-                }
-                return shot;
+                return Clone(raw);
             }
         }
+
+        private static Bitmap Clone(Bitmap src) { return src.Clone(new Rectangle(Point.Empty, src.Size), PixelFormat.Format32bppPArgb); }
 
         // ---------- 坐标 ----------
 
@@ -181,7 +165,7 @@ namespace QuickTranslator.Shot
         }
 
         private float ScaleAt(Point client) { return Native.ScaleAt(ToScreen(client)); }
-        private int S(float v) { return (int)Math.Round(v * _scale); }
+        private int S(float v) { return Ui.Px(v, _scale); }
 
         private Rectangle FromPoints(Point a, Point b)
         {
@@ -200,21 +184,14 @@ namespace QuickTranslator.Shot
 
         private float CurSize(Tool tool)
         {
-            float[] sizes;
-            switch (tool)
-            {
-                case Tool.Text: sizes = new[] { 16f, 22f, 32f }; break;
-                case Tool.Serial: sizes = new[] { 10f, 13f, 17f }; break;
-                case Tool.Marker: sizes = new[] { 10f, 16f, 24f }; break;
-                case Tool.Mosaic: sizes = new[] { 14f, 24f, 40f }; break;
-                default: sizes = new[] { 2f, 4f, 7f }; break;
-            }
+            var sizes = tool == Tool.Text ? new[] { 16f, 22f, 32f } : tool == Tool.Serial ? new[] { 10f, 13f, 17f }
+                : tool == Tool.Marker ? new[] { 10f, 16f, 24f } : tool == Tool.Mosaic ? new[] { 14f, 24f, 40f } : new[] { 2f, 4f, 7f };
             return sizes[_sizeIdx] * _scale;
         }
 
         private Bitmap Mosaic()
         {
-            if (_mosaic == null) _mosaic = AnnotRenderer.Pixelate(_shot, Math.Max(6, (int)Math.Round(10 * _scale)));
+            if (_mosaic == null) _mosaic = AnnotRenderer.Pixelate(_shot, Math.Max(6, S(10)));
             return _mosaic;
         }
 
@@ -229,19 +206,11 @@ namespace QuickTranslator.Shot
 
         // ---------- 重绘 ----------
 
-        private Rectangle ActiveRect()
-        {
-            if (_phase == Phase.Selected || _drag == DragKind.Create) return _sel;
-            return _hover;
-        }
+        private Rectangle ActiveRect() { return _phase == Phase.Selected || _drag == DragKind.Create ? _sel : _hover; }
 
         private bool ShowMagnifier
         {
-            get
-            {
-                if (_drag == DragKind.Create || _drag == DragKind.Resize || _drag == DragKind.Pending) return true;
-                return _phase == Phase.Detect;
-            }
+            get { return _phase == Phase.Detect || _drag == DragKind.Create || _drag == DragKind.Resize || _drag == DragKind.Pending; }
         }
 
         private bool ShowBar { get { return _phase == Phase.Selected && (_drag == DragKind.None || _drag == DragKind.Draw); } }
@@ -256,19 +225,14 @@ namespace QuickTranslator.Shot
 
         private Rectangle MagVisual()
         {
-            if (!ShowMagnifier) return Rectangle.Empty;
-            var r = MagRect();
-            r.Inflate(2, 2);
-            return r;
+            return ShowMagnifier ? Rectangle.Inflate(MagRect(), 2, 2) : Rectangle.Empty;
         }
 
         private Rectangle BarVisual()
         {
             if (!ShowBar) return Rectangle.Empty;
-            var r = U(U(_barRect, _propRect), _tipRect);
             int shadow = S(Ui.ShadowSize) + S(2) + 2;
-            r.Inflate(shadow, shadow);
-            return r;
+            return Rectangle.Inflate(U(U(_barRect, _propRect), _tipRect), shadow, shadow);
         }
 
         /// <summary>只重绘变化的部分：选区（含边框、手柄、尺寸）、放大镜、工具栏各自比较前后位置</summary>
@@ -321,13 +285,14 @@ namespace QuickTranslator.Shot
 
         private void DrawFrame(Graphics g, Rectangle r)
         {
-            int bw = Math.Max(1, (int)Math.Round((_phase == Phase.Detect && _drag == DragKind.None ? 2 : 1) * _scale));
+            int bw = Math.Max(1, S(_phase == Phase.Detect && _drag == DragKind.None ? 2 : 1));
             using (var brush = new SolidBrush(Accent))
             {
-                g.FillRectangle(brush, r.X - bw, r.Y - bw, r.Width + bw * 2, bw);
-                g.FillRectangle(brush, r.X - bw, r.Bottom, r.Width + bw * 2, bw);
-                g.FillRectangle(brush, r.X - bw, r.Y, bw, r.Height);
-                g.FillRectangle(brush, r.Right, r.Y, bw, r.Height);
+                g.FillRectangles(brush, new[]
+                {
+                    new Rectangle(r.X - bw, r.Y - bw, r.Width + bw * 2, bw), new Rectangle(r.X - bw, r.Bottom, r.Width + bw * 2, bw),
+                    new Rectangle(r.X - bw, r.Y, bw, r.Height), new Rectangle(r.Right, r.Y, bw, r.Height),
+                });
             }
             if (_phase == Phase.Selected)
             {
@@ -340,12 +305,7 @@ namespace QuickTranslator.Shot
             // 尺寸
             var label = LabelRect(r);
             Ui.FillRounded(g, Color.FromArgb(210, 20, 20, 22), label, S(4));
-            using (var font = new Font(AnnotRenderer.FontName, 12 * _scale, GraphicsUnit.Pixel))
-            using (var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-            {
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                g.DrawString(r.Width + " × " + r.Height, font, Brushes.White, label, fmt);
-            }
+            Ui.Text(g, r.Width + " × " + r.Height, label, Color.White, 12 * _scale);
         }
 
         private Rectangle LabelRect(Rectangle r)
@@ -354,22 +314,21 @@ namespace QuickTranslator.Shot
             var mon = MonitorAt(r.Location);
             int y = r.Y - h - gap;
             if (y < mon.Top) y = r.Y + gap; // 选区贴着屏幕顶：放到选区里
-            int x = Math.Max(mon.Left, Math.Min(r.X, mon.Right - w));
-            return new Rectangle(x, y, w, h);
+            return new Rectangle(Ui.Clamp(r.X, mon.Left, mon.Right - w), y, w, h);
         }
+
+        // 8 个手柄控制的边，与 HandleRects 的顺序一致
+        private static readonly int[] HandleEdges = { L | T, T, R | T, L, R, L | B, B, R | B };
 
         private IEnumerable<Rectangle> HandleRects(Rectangle r)
         {
-            int hs = Math.Max(5, S(7));
-            int half = hs / 2;
-            int cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
-            var pts = new[]
+            int hs = Math.Max(5, S(7)), half = hs / 2;
+            foreach (int e in HandleEdges)
             {
-                new Point(r.Left, r.Top), new Point(cx, r.Top), new Point(r.Right, r.Top),
-                new Point(r.Left, cy), new Point(r.Right, cy),
-                new Point(r.Left, r.Bottom), new Point(cx, r.Bottom), new Point(r.Right, r.Bottom),
-            };
-            foreach (var p in pts) yield return new Rectangle(p.X - half, p.Y - half, hs, hs);
+                int x = (e & L) != 0 ? r.Left : (e & R) != 0 ? r.Right : r.X + r.Width / 2;
+                int y = (e & T) != 0 ? r.Top : (e & B) != 0 ? r.Bottom : r.Y + r.Height / 2;
+                yield return new Rectangle(x - half, y - half, hs, hs);
+            }
         }
 
         // ---------- 放大镜 ----------
@@ -377,25 +336,17 @@ namespace QuickTranslator.Shot
         private Rectangle MagRect()
         {
             float scale = ScaleAt(_cursor);
-            int cell = Math.Max(5, (int)Math.Round(8 * scale));
-            int zoom = cell * MagCells;
-            int info = (int)Math.Round(_phase == Phase.Detect ? 78 * scale : 60 * scale);
-            int w = zoom, h = zoom + info;
-            int off = (int)Math.Round(18 * scale);
+            int w = MagCells * Math.Max(5, Ui.Px(8, scale)), h = w + Ui.Px(_phase == Phase.Detect ? 78 : 60, scale), off = Ui.Px(18, scale);
             var mon = MonitorAt(_cursor);
             int x = _cursor.X + off, y = _cursor.Y + off;
             if (x + w > mon.Right) x = _cursor.X - off - w;
             if (y + h > mon.Bottom) y = _cursor.Y - off - h;
-            x = Math.Max(mon.Left, x);
-            y = Math.Max(mon.Top, y);
-            return new Rectangle(x, y, w, h);
+            return new Rectangle(Math.Max(mon.Left, x), Math.Max(mon.Top, y), w, h);
         }
 
         private Color PixelAt(Point p)
         {
-            if (p.X < 0 || p.Y < 0 || p.X >= _shot.Width || p.Y >= _shot.Height) return Color.Black;
-            var c = _shot.GetPixel(p.X, p.Y);
-            return Color.FromArgb(255, c.R, c.G, c.B);
+            return ClientRectangle.Contains(p) ? Color.FromArgb(255, _shot.GetPixel(p.X, p.Y)) : Color.Black;
         }
 
         private string ColorText(Color c)
@@ -406,9 +357,8 @@ namespace QuickTranslator.Shot
         private void DrawMagnifier(Graphics g)
         {
             float scale = ScaleAt(_cursor);
-            int cell = Math.Max(5, (int)Math.Round(8 * scale));
-            int zoom = cell * MagCells;
             var box = MagRect();
+            int zoom = box.Width, cell = zoom / MagCells;
             var zoomRect = new Rectangle(box.X, box.Y, zoom, zoom);
             int half = MagCells / 2;
             g.FillRectangle(Brushes.Black, box);
@@ -428,8 +378,7 @@ namespace QuickTranslator.Shot
 
             var color = PixelAt(_cursor);
             var screen = ToScreen(_cursor);
-            int pad = (int)Math.Round(6 * scale);
-            int lineH = (int)Math.Round(17 * scale);
+            int pad = Ui.Px(6, scale), lineH = Ui.Px(17, scale);
             int y = zoomRect.Bottom + pad / 2;
             using (var font = new Font(AnnotRenderer.FontName, 12 * scale, GraphicsUnit.Pixel))
             using (var small = new Font(AnnotRenderer.FontName, 11 * scale, GraphicsUnit.Pixel))
@@ -438,7 +387,7 @@ namespace QuickTranslator.Shot
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 g.DrawString(string.Format("{0}, {1}", screen.X, screen.Y), font, Brushes.White, box.X + pad, y);
                 y += lineH;
-                int sw = (int)Math.Round(11 * scale);
+                int sw = Ui.Px(11, scale);
                 using (var swatch = new SolidBrush(color)) g.FillRectangle(swatch, box.X + pad, y + (lineH - sw) / 2, sw, sw);
                 g.DrawRectangle(Pens.White, box.X + pad, y + (lineH - sw) / 2, sw - 1, sw - 1);
                 g.DrawString(ColorText(color), font, Brushes.White, box.X + pad + sw + pad / 2, y);
@@ -467,20 +416,30 @@ namespace QuickTranslator.Shot
             new[] { "cancel", "退出  Esc" }, new[] { "copy", "复制  Enter / 双击" },
         };
 
+        /// <summary>第二排：粗细和颜色，选了工具才显示</summary>
+        private static readonly string[][] PropItems =
+        {
+            new[] { "s0", "细" }, new[] { "s1", "中" }, new[] { "s2", "粗" },
+            new[] { "|" },
+            new[] { "c0", null }, new[] { "c1", null }, new[] { "c2", null }, new[] { "c3", null }, new[] { "c4", null }, new[] { "c5", null },
+        };
+
+        /// <summary>按钮 id 就是工具名；不是工具按钮时为 None</summary>
         private static Tool ToolOf(string id)
         {
-            switch (id)
-            {
-                case "rect": return Tool.Rect;
-                case "ellipse": return Tool.Ellipse;
-                case "arrow": return Tool.Arrow;
-                case "pen": return Tool.Pen;
-                case "marker": return Tool.Marker;
-                case "mosaic": return Tool.Mosaic;
-                case "text": return Tool.Text;
-                case "serial": return Tool.Serial;
-                default: return Tool.None;
-            }
+            Tool tool;
+            return Enum.TryParse(id, true, out tool) ? tool : Tool.None;
+        }
+
+        private static int RowWidth(string[][] items, float scale) { return Ui.Row(items, 0, 0, scale, new List<float>(), (it, r) => { }); }
+
+        private void AddButton(string[] item, Rectangle r)
+        {
+            var btn = new Btn { Id = item[0], Tip = item[1], R = r };
+            if (btn.Id == "undo") btn.Disabled = _annots.Count == 0;
+            else if (btn.Id == "redo") btn.Disabled = _redo.Count == 0;
+            else if (btn.Id == "scroll" && ScrollBlocked != null) { btn.Disabled = true; btn.Tip = ScrollBlocked; }
+            _buttons.Add(btn);
         }
 
         private void LayoutBar()
@@ -490,14 +449,10 @@ namespace QuickTranslator.Shot
             if (_sel.IsEmpty) return;
             _scale = ScaleAt(new Point(_sel.Right - 1, _sel.Bottom - 1));
             _separators.Clear();
-            int bs = S(Ui.ButtonSize), gap = S(Ui.Gap), pad = S(Ui.Pad), sep = S(Ui.SeparatorWidth), margin = S(8);
-
-            int width = pad * 2 - gap;
-            foreach (var it in BarItems) width += it[0] == "|" ? sep - gap : bs + gap;
-            int height = bs + pad * 2;
+            _propSeparators.Clear();
+            int margin = S(8), space = S(6), width = RowWidth(BarItems, _scale), height = S(Ui.ButtonSize) + S(Ui.Pad) * 2;
 
             var mon = MonitorAt(new Point(_sel.Right - 1, _sel.Bottom - 1));
-            int x = _sel.Right - width;
             int y = _sel.Bottom + margin;
             bool below = true;
             if (y + height > mon.Bottom)
@@ -506,49 +461,26 @@ namespace QuickTranslator.Shot
                 below = false;
                 if (y < mon.Top) { y = _sel.Bottom - margin - height; below = true; } // 选区占满屏幕：放在选区里
             }
-            x = Math.Max(mon.Left, Math.Min(x, mon.Right - width));
-            y = Math.Max(mon.Top, Math.Min(y, mon.Bottom - height));
-            _barRect = new Rectangle(x, y, width, height);
-
-            int cx = x + pad;
-            foreach (var it in BarItems)
-            {
-                if (it[0] == "|") { _separators.Add(cx - gap + sep / 2f); cx += sep - gap; continue; }
-                var btn = new Btn { Id = it[0], Tip = it[1], R = new Rectangle(cx, y + pad, bs, bs) };
-                if (btn.Id == "undo") btn.Disabled = _annots.Count == 0;
-                else if (btn.Id == "redo") btn.Disabled = _redo.Count == 0;
-                else if (btn.Id == "scroll" && ScrollBlocked != null) { btn.Disabled = true; btn.Tip = ScrollBlocked; }
-                _buttons.Add(btn);
-                cx += bs + gap;
-            }
+            _barRect = new Rectangle(Ui.Clamp(_sel.Right - width, mon.Left, mon.Right - width), Ui.Clamp(y, mon.Top, mon.Bottom - height), width, height);
+            Ui.Row(BarItems, _barRect.X, _barRect.Y, _scale, _separators, AddButton);
 
             if (_tool != Tool.None)
             {
-                int pw = pad * 2 + 3 * bs + 2 * gap + sep + Palette.Length * bs + (Palette.Length - 1) * gap;
-                int py = below ? _barRect.Bottom + S(6) : _barRect.Top - S(6) - height;
-                if (py + height > mon.Bottom || py < mon.Top) py = below ? _barRect.Top - S(6) - height : _barRect.Bottom + S(6);
-                int px = Math.Max(mon.Left, Math.Min(_barRect.Left, mon.Right - pw));
-                _propRect = new Rectangle(px, py, pw, height);
-                int ix = px + pad;
-                for (int i = 0; i < 3; i++) { _buttons.Add(new Btn { Id = "s" + i, Tip = new[] { "细", "中", "粗" }[i], R = new Rectangle(ix, py + pad, bs, bs) }); ix += bs + gap; }
-                ix += sep - gap;
-                for (int i = 0; i < Palette.Length; i++) { _buttons.Add(new Btn { Id = "c" + i, R = new Rectangle(ix, py + pad, bs, bs) }); ix += bs + gap; }
+                int above = _barRect.Top - space - height, under = _barRect.Bottom + space, py = below ? under : above, pw = RowWidth(PropItems, _scale);
+                if (py + height > mon.Bottom || py < mon.Top) py = below ? above : under;
+                _propRect = new Rectangle(Ui.Clamp(_barRect.Left, mon.Left, mon.Right - pw), py, pw, height);
+                Ui.Row(PropItems, _propRect.X, py, _scale, _propSeparators, AddButton);
             }
 
-            if (_hoverBtn != null)
+            if (_hoverBtn != null) _hoverBtn = _buttons.Find(b => b.Id == _hoverBtn.Id);
+            if (_hoverBtn != null && _hoverBtn.Tip != null)
             {
-                var hb = _buttons.Find(b => b.Id == _hoverBtn.Id);
-                _hoverBtn = hb;
-                if (hb != null && !string.IsNullOrEmpty(hb.Tip))
-                {
-                    var size = Ui.TipSize(hb.Tip, _scale);
-                    int tw = size.Width, th = size.Height;
-                    var owner = _propRect.Contains(hb.R) ? _propRect : _barRect;
-                    int ty = owner.Bottom + S(6);
-                    if (ty + th > mon.Bottom || (owner == _barRect && !_propRect.IsEmpty && _propRect.Top > _barRect.Top)) ty = owner.Top - S(6) - th;
-                    int tx = Math.Max(mon.Left, Math.Min(hb.R.X + hb.R.Width / 2 - tw / 2, mon.Right - tw));
-                    _tipRect = new Rectangle(tx, ty, tw, th);
-                }
+                var size = Ui.TipSize(_hoverBtn.Tip, _scale);
+                var hb = _hoverBtn.R;
+                var owner = _propRect.Contains(hb) ? _propRect : _barRect;
+                int ty = owner.Bottom + space;
+                if (ty + size.Height > mon.Bottom || (owner == _barRect && _propRect.Top > _barRect.Top)) ty = owner.Top - space - size.Height;
+                _tipRect = new Rectangle(new Point(Ui.Clamp(hb.X + hb.Width / 2 - size.Width / 2, mon.Left, mon.Right - size.Width), ty), size);
             }
         }
 
@@ -565,9 +497,7 @@ namespace QuickTranslator.Shot
 
         private Btn ButtonAt(Point p)
         {
-            if (!ShowBar) return null;
-            foreach (var b in _buttons) if (b.R.Contains(p)) return b;
-            return null;
+            return ShowBar ? _buttons.Find(b => b.R.Contains(p)) : null;
         }
 
         private void StepFade()
@@ -594,17 +524,18 @@ namespace QuickTranslator.Shot
             if (!_propRect.IsEmpty)
             {
                 Ui.Panel(g, _theme, _propRect, _scale);
-                Ui.Separator(g, _theme, _propRect.X + S(Ui.Pad) + 3 * S(Ui.ButtonSize) + 2 * S(Ui.Gap) + S(Ui.SeparatorWidth) / 2f, _propRect, _scale);
+                foreach (float x in _propSeparators) Ui.Separator(g, _theme, x, _propRect, _scale);
             }
             foreach (var b in _buttons)
             {
                 float hover;
                 _hoverFade.TryGetValue(b.Id, out hover);
+                int index = b.Id[1] - '0';
                 bool swatch = b.Id.Length == 2 && b.Id[0] == 'c', dot = b.Id.Length == 2 && b.Id[0] == 's';
-                bool active = _tool != Tool.None && ToolOf(b.Id) == _tool || dot && b.Id[1] - '0' == _sizeIdx;
+                bool active = _tool != Tool.None && ToolOf(b.Id) == _tool || dot && index == _sizeIdx;
                 var color = Ui.ButtonBack(g, _theme, b.R, _scale, hover, active, b.Id == "copy", b.Disabled, b.Id == "cancel");
-                if (swatch) DrawSwatch(g, b.R, b.Id[1] - '0');
-                else if (dot) FillCircle(g, color, b.R, new[] { 2.2f, 3.6f, 5.2f }[b.Id[1] - '0'] * _scale);
+                if (swatch) DrawSwatch(g, b.R, index);
+                else if (dot) FillCircle(g, color, b.R, new[] { 2.2f, 3.6f, 5.2f }[index] * _scale);
                 else Ui.Icon(g, b.Id, b.R, color, _scale);
             }
             if (!_tipRect.IsEmpty && _hoverBtn != null) Ui.Tip(g, _theme, _tipRect, _hoverBtn.Tip, _scale);
@@ -643,18 +574,17 @@ namespace QuickTranslator.Shot
                 Repaint(bar: true);
                 return;
             }
-            if (id.Length == 2 && id[0] == 's') { _sizeIdx = id[1] - '0'; Repaint(bar: true); return; }
-            if (id.Length == 2 && id[0] == 'c')
+            if (id.Length == 2)
             {
-                _colorIdx = id[1] - '0';
-                if (_textBox != null) { _textBox.ForeColor = CurColor; _textBox.BackColor = TextBack(CurColor); }
+                if (id[0] == 's') _sizeIdx = id[1] - '0';
+                else _colorIdx = id[1] - '0';
                 Repaint(bar: true);
                 return;
             }
             switch (id)
             {
-                case "undo": Undo(); break;
-                case "redo": Redo(); break;
+                case "undo": MoveLast(_annots, _redo); break;
+                case "redo": MoveLast(_redo, _annots); break;
                 case "cancel": Cancel(); break;
                 case "scroll": StartScroll(); break;
                 default: Finish(id); break; // translate / ocr / pin / save / copy
@@ -670,11 +600,9 @@ namespace QuickTranslator.Shot
             {
                 // 标注时只有手柄能调大小，选区边上照样能画
                 int i = 0;
-                int[] codes = { L | T, T, R | T, L, R, L | B, B, R | B };
                 foreach (var h in HandleRects(_sel))
                 {
-                    var hit = Rectangle.Inflate(h, S(2), S(2));
-                    if (hit.Contains(p)) return codes[i];
+                    if (Rectangle.Inflate(h, S(2), S(2)).Contains(p)) return HandleEdges[i];
                     i++;
                 }
                 return 0;
@@ -704,14 +632,30 @@ namespace QuickTranslator.Shot
             if (ButtonAt(_cursor) != null || _barRect.Contains(_cursor) || _propRect.Contains(_cursor)) { Cursor = Cursors.Default; return; }
             int e = _drag == DragKind.Resize ? _edges : EdgesAt(_cursor);
             if (e != 0) { Cursor = CursorForEdges(e); return; }
-            if (_sel.Contains(_cursor))
-            {
-                if (_tool == Tool.None) Cursor = Cursors.SizeAll;
-                else if (_tool == Tool.Text) Cursor = Cursors.IBeam;
-                else Cursor = Cursors.Cross;
-                return;
-            }
-            Cursor = _tool == Tool.None && _annots.Count == 0 ? Cursors.Cross : Cursors.Default;
+            if (_sel.Contains(_cursor)) Cursor = _tool == Tool.None ? Cursors.SizeAll : _tool == Tool.Text ? Cursors.IBeam : Cursors.Cross;
+            else Cursor = _tool == Tool.None && _annots.Count == 0 ? Cursors.Cross : Cursors.Default;
+        }
+
+        private void BeginDrag(DragKind kind, Point at)
+        {
+            _drag = kind;
+            _dragStart = at;
+            _selAtStart = _sel;
+        }
+
+        /// <summary>放弃选区，回到选区域</summary>
+        private void BackToDetect()
+        {
+            _phase = Phase.Detect;
+            _sel = Rectangle.Empty;
+            UpdateHover();
+        }
+
+        private void AddAnnot(Annot a)
+        {
+            _annots.Add(a);
+            _redo.Clear();
+            Invalidate(a.Visual());
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -720,68 +664,46 @@ namespace QuickTranslator.Shot
             _cursor = e.Location;
             if (e.Button == MouseButtons.Right) { OnRightClick(); return; }
             if (e.Button != MouseButtons.Left) return;
-            if (_textBox != null)
-            {
-                CommitText();
-                return;
-            }
-            if (_phase == Phase.Detect)
-            {
-                _drag = DragKind.Pending;
-                _dragStart = e.Location;
-                return;
-            }
+            if (_textBox != null) { CommitText(); return; }
+            if (_phase == Phase.Detect) { BeginDrag(DragKind.Pending, e.Location); return; }
             var btn = ButtonAt(e.Location);
             if (btn != null) { if (!btn.Disabled) OnButton(btn.Id); return; }
             if (_barRect.Contains(e.Location) || _propRect.Contains(e.Location)) return;
             int edges = EdgesAt(e.Location);
             if (edges != 0)
             {
-                _drag = DragKind.Resize;
+                BeginDrag(DragKind.Resize, e.Location);
                 _edges = edges;
-                _dragStart = e.Location;
-                _selAtStart = _sel;
                 Repaint(bar: true, mag: true);
                 return;
             }
             if (_sel.Contains(e.Location))
             {
-                if (_tool == Tool.None)
-                {
-                    _drag = DragKind.Move;
-                    _dragStart = e.Location;
-                    _selAtStart = _sel;
-                }
+                if (_tool == Tool.None) BeginDrag(DragKind.Move, e.Location);
                 else if (_tool == Tool.Text) StartText(e.Location);
-                else if (_tool == Tool.Serial)
-                {
-                    int n = 1;
-                    foreach (var a in _annots) if (a.Kind == Tool.Serial) n++;
-                    var serial = new Annot { Kind = Tool.Serial, Color = CurColor, Size = CurSize(Tool.Serial), Number = n };
-                    serial.Points.Add(e.Location);
-                    _annots.Add(serial);
-                    _redo.Clear();
-                    Invalidate(AnnotVisual(serial));
-                    Repaint(bar: true);
-                }
                 else
                 {
-                    _current = new Annot { Kind = _tool, Color = CurColor, Size = CurSize(_tool) };
-                    _current.Points.Add(e.Location);
-                    if (_tool == Tool.Rect || _tool == Tool.Ellipse || _tool == Tool.Arrow) _current.Points.Add(e.Location);
+                    var a = new Annot { Kind = _tool, Color = CurColor, Size = CurSize(_tool) };
+                    a.Points.Add(e.Location);
+                    if (_tool == Tool.Serial)
+                    {
+                        a.Number = 1 + _annots.FindAll(x => x.Kind == Tool.Serial).Count;
+                        AddAnnot(a);
+                        Repaint(bar: true);
+                        return;
+                    }
+                    if (a.IsShape) a.Points.Add(e.Location);
+                    _current = a;
                     _drag = DragKind.Draw;
-                    _lastDrawVis = AnnotVisual(_current);
+                    _lastDrawVis = a.Visual();
                 }
                 return;
             }
             // 选区外：还没标注时重新选（单击选中鼠标下的区域，拖动画新框）
             if (_tool == Tool.None && _annots.Count == 0)
             {
-                _phase = Phase.Detect;
-                _sel = Rectangle.Empty;
-                UpdateHover();
-                _drag = DragKind.Pending;
-                _dragStart = e.Location;
+                BackToDetect();
+                BeginDrag(DragKind.Pending, e.Location);
                 Repaint(sel: true, mag: true, bar: true);
             }
         }
@@ -789,69 +711,42 @@ namespace QuickTranslator.Shot
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            var p = new Point(Math.Max(0, Math.Min(e.X, ClientSize.Width - 1)), Math.Max(0, Math.Min(e.Y, ClientSize.Height - 1)));
+            var p = new Point(Ui.Clamp(e.X, 0, ClientSize.Width - 1), Ui.Clamp(e.Y, 0, ClientSize.Height - 1));
             if (p == _cursor && _drag == DragKind.None) return;
             _cursor = p;
+            int dx = p.X - _dragStart.X, dy = p.Y - _dragStart.Y;
             switch (_drag)
             {
                 case DragKind.Pending:
-                    if (Math.Abs(p.X - _dragStart.X) > 3 || Math.Abs(p.Y - _dragStart.Y) > 3)
-                    {
-                        _drag = DragKind.Create;
-                        _sel = FromPoints(_dragStart, p);
-                    }
-                    Repaint(mag: true);
-                    break;
                 case DragKind.Create:
-                    _sel = FromPoints(_dragStart, p);
+                    if (Math.Abs(dx) > 3 || Math.Abs(dy) > 3) _drag = DragKind.Create;
+                    if (_drag == DragKind.Create) _sel = FromPoints(_dragStart, p);
                     Repaint(mag: true);
                     break;
                 case DragKind.Move:
                 {
                     var r = _selAtStart;
-                    r.Offset(p.X - _dragStart.X, p.Y - _dragStart.Y);
-                    r.X = Math.Max(0, Math.Min(r.X, ClientSize.Width - r.Width));
-                    r.Y = Math.Max(0, Math.Min(r.Y, ClientSize.Height - r.Height));
-                    if (r != _sel)
-                    {
-                        // 移动选区时标注跟着走
-                        int dx = r.X - _sel.X, dy = r.Y - _sel.Y;
-                        foreach (var a in _annots)
-                            for (int i = 0; i < a.Points.Count; i++) a.Points[i] = new PointF(a.Points[i].X + dx, a.Points[i].Y + dy);
-                        _sel = r;
-                    }
+                    r.X = Ui.Clamp(r.X + dx, 0, ClientSize.Width - r.Width);
+                    r.Y = Ui.Clamp(r.Y + dy, 0, ClientSize.Height - r.Height);
+                    MoveSelection(r);
                     Repaint();
                     break;
                 }
                 case DragKind.Resize:
                 {
-                    int dx = p.X - _dragStart.X, dy = p.Y - _dragStart.Y;
-                    int l = _selAtStart.Left, t = _selAtStart.Top, rr = _selAtStart.Right, b = _selAtStart.Bottom;
-                    if ((_edges & L) != 0) l += dx;
-                    if ((_edges & R) != 0) rr += dx;
-                    if ((_edges & T) != 0) t += dy;
-                    if ((_edges & B) != 0) b += dy;
-                    var r = Rectangle.FromLTRB(Math.Min(l, rr), Math.Min(t, b), Math.Max(l, rr), Math.Max(t, b));
-                    r = Rectangle.Intersect(r, ClientRectangle);
-                    if (r.Width < 1) r.Width = 1;
-                    if (r.Height < 1) r.Height = 1;
-                    _sel = r;
+                    var s = _selAtStart;
+                    int l = s.Left + ((_edges & L) != 0 ? dx : 0), r = s.Right + ((_edges & R) != 0 ? dx : 0);
+                    int t = s.Top + ((_edges & T) != 0 ? dy : 0), b = s.Bottom + ((_edges & B) != 0 ? dy : 0);
+                    _sel = Rectangle.Intersect(Rectangle.FromLTRB(Math.Min(l, r), Math.Min(t, b), Math.Max(l, r), Math.Max(t, b)), ClientRectangle);
+                    _sel.Size = new Size(Math.Max(1, _sel.Width), Math.Max(1, _sel.Height));
                     Repaint(mag: true);
                     break;
                 }
                 case DragKind.Draw:
-                    if (_current.Kind == Tool.Rect || _current.Kind == Tool.Ellipse || _current.Kind == Tool.Arrow)
-                    {
-                        var end = p;
-                        if ((ModifierKeys & Keys.Shift) != 0) end = Constrain(_current.Points[0], p, _current.Kind == Tool.Arrow);
-                        _current.Points[1] = end;
-                    }
-                    else
-                    {
-                        var last = _current.Points[_current.Points.Count - 1];
-                        if (Math.Abs(last.X - p.X) >= 1 || Math.Abs(last.Y - p.Y) >= 1) _current.Points.Add(p);
-                    }
-                    var vis = AnnotVisual(_current);
+                    if (_current.IsShape)
+                        _current.Points[1] = (ModifierKeys & Keys.Shift) != 0 ? Constrain(_current.Points[0], p, _current.Kind == Tool.Arrow) : p;
+                    else if (_current.Points[_current.Points.Count - 1] != (PointF)p) _current.Points.Add(p);
+                    var vis = _current.Visual();
                     Invalidate(U(vis, _lastDrawVis));
                     _lastDrawVis = vis;
                     break;
@@ -864,7 +759,7 @@ namespace QuickTranslator.Shot
                     else
                     {
                         var hb = ButtonAt(p);
-                        if ((hb == null ? null : hb.Id) != (_hoverBtn == null ? null : _hoverBtn.Id))
+                        if (hb != _hoverBtn)
                         {
                             _hoverBtn = hb;
                             _fadeTimer.Start();
@@ -874,6 +769,13 @@ namespace QuickTranslator.Shot
                     break;
             }
             UpdateCursorShape();
+        }
+
+        /// <summary>移动选区，标注跟着走</summary>
+        private void MoveSelection(Rectangle r)
+        {
+            foreach (var a in _annots) a.Move(r.X - _sel.X, r.Y - _sel.Y);
+            _sel = r;
         }
 
         /// <summary>按住 Shift：矩形 / 椭圆取正方形 / 圆，箭头取 45° 的倍数</summary>
@@ -890,14 +792,6 @@ namespace QuickTranslator.Shot
             return new Point((int)Math.Round(start.X + Math.Sign(dx) * m), (int)Math.Round(start.Y + Math.Sign(dy) * m));
         }
 
-        private Rectangle AnnotVisual(Annot a)
-        {
-            var box = Rectangle.Ceiling(a.Box());
-            int pad = (int)Math.Ceiling(a.Size * 5) + 4;
-            box.Inflate(pad, pad);
-            return box;
-        }
-
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
@@ -905,26 +799,15 @@ namespace QuickTranslator.Shot
             switch (_drag)
             {
                 case DragKind.Pending:
-                    _sel = _hover.IsEmpty ? MonitorAt(_cursor) : _hover;
-                    _phase = Phase.Selected;
-                    break;
                 case DragKind.Create:
-                    if (_sel.Width < 3 || _sel.Height < 3) _sel = _hover.IsEmpty ? MonitorAt(_cursor) : _hover;
+                    if (_drag == DragKind.Pending || _sel.Width < 3 || _sel.Height < 3) _sel = _hover.IsEmpty ? MonitorAt(_cursor) : _hover;
                     _phase = Phase.Selected;
                     break;
                 case DragKind.Draw:
-                    if (_current != null)
-                    {
-                        var box = _current.Box();
-                        bool shape = _current.Kind == Tool.Rect || _current.Kind == Tool.Ellipse || _current.Kind == Tool.Arrow;
-                        if (!shape || box.Width >= 2 || box.Height >= 2)
-                        {
-                            _annots.Add(_current);
-                            _redo.Clear();
-                        }
-                        Invalidate(AnnotVisual(_current));
-                        _current = null;
-                    }
+                    var box = _current.Box();
+                    if (!_current.IsShape || box.Width >= 2 || box.Height >= 2) AddAnnot(_current);
+                    else Invalidate(_current.Visual());
+                    _current = null;
                     break;
             }
             _drag = DragKind.None;
@@ -941,10 +824,10 @@ namespace QuickTranslator.Shot
 
         private void OnRightClick()
         {
-            if (_textBox != null) { CancelText(); return; }
+            if (_textBox != null) { RemoveTextBox(); return; }
             if (_drag != DragKind.None)
             {
-                if (_current != null) Invalidate(AnnotVisual(_current));
+                if (_current != null) Invalidate(_current.Visual());
                 _current = null;
                 _drag = DragKind.None;
                 if (_phase == Phase.Detect) _sel = Rectangle.Empty;
@@ -958,9 +841,7 @@ namespace QuickTranslator.Shot
                 _redo.Clear();
                 _tool = Tool.None;
                 _hoverBtn = null;
-                _phase = Phase.Detect;
-                _sel = Rectangle.Empty;
-                UpdateHover();
+                BackToDetect();
                 Repaint(sel: true, mag: true, bar: true);
                 Invalidate();
                 UpdateCursorShape();
@@ -978,11 +859,23 @@ namespace QuickTranslator.Shot
 
             if (_textBox != null)
             {
-                if (key == Keys.Escape) { CancelText(); return true; }
+                if (key == Keys.Escape) { RemoveTextBox(); return true; }
                 if (key == Keys.Enter && ctrl) { CommitText(); return true; }
                 return base.ProcessCmdKey(ref msg, keyData);
             }
 
+            if (ctrl)
+            {
+                var action = key == Keys.C ? (shift ? "ocr" : "copy") : key == Keys.S ? "save" : key == Keys.L ? "scroll" : key == Keys.P ? "pin"
+                    : key == Keys.T ? "translate" : key == Keys.Y || key == Keys.Z && shift ? "redo" : key == Keys.Z ? "undo" : null;
+                if (action != null)
+                {
+                    if (_phase == Phase.Selected) OnButton(action);
+                    else if (action == "copy") CopyColor();
+                    return true;
+                }
+                if (key == Keys.A) { SelectAll(); return true; }
+            }
             switch (key)
             {
                 case Keys.Escape: Cancel(); return true;
@@ -996,32 +889,9 @@ namespace QuickTranslator.Shot
                     if (ShowMagnifier) { _hex = !_hex; Repaint(mag: true); }
                     return true;
                 case Keys.C:
-                    if (ctrl && shift) { if (_phase == Phase.Selected) Finish("ocr"); return true; }
-                    if (ctrl) { if (_phase == Phase.Selected) Finish("copy"); else CopyColor(); return true; }
-                    if (!alt && ShowMagnifier) { CopyColor(); return true; }
-                    break;
-                case Keys.A:
-                    if (ctrl) { SelectAll(); return true; }
-                    break;
-                case Keys.S:
-                    if (ctrl && _phase == Phase.Selected) { Finish("save"); return true; }
-                    break;
-                case Keys.L:
-                    if (ctrl && _phase == Phase.Selected) { StartScroll(); return true; }
-                    break;
-                case Keys.P:
-                    if (ctrl && _phase == Phase.Selected) { Finish("pin"); return true; }
-                    break;
-                case Keys.T:
-                    if (ctrl && _phase == Phase.Selected) { Finish("translate"); return true; }
-                    break;
-                case Keys.Z:
-                    if (ctrl && shift) { Redo(); return true; }
-                    if (ctrl) { Undo(); return true; }
-                    break;
-                case Keys.Y:
-                    if (ctrl) { Redo(); return true; }
-                    break;
+                    if (alt || !ShowMagnifier) break;
+                    CopyColor();
+                    return true;
                 case Keys.Left: case Keys.Right: case Keys.Up: case Keys.Down:
                     OnArrow(key, ctrl, shift);
                     return true;
@@ -1041,25 +911,17 @@ namespace QuickTranslator.Shot
                 return;
             }
             var r = _sel;
-            if (shift)
+            if (shift || ctrl)
             {
-                // 向箭头方向扩大
-                if (dx < 0) { r.X -= 1; r.Width += 1; } else if (dx > 0) r.Width += 1;
-                if (dy < 0) { r.Y -= 1; r.Height += 1; } else if (dy > 0) r.Height += 1;
-            }
-            else if (ctrl)
-            {
-                // 向箭头方向收缩（对边往里收）
-                if (dx < 0 && r.Width > 1) r.Width -= 1; else if (dx > 0 && r.Width > 1) { r.X += 1; r.Width -= 1; }
-                if (dy < 0 && r.Height > 1) r.Height -= 1; else if (dy > 0 && r.Height > 1) { r.Y += 1; r.Height -= 1; }
+                // Shift 向箭头方向扩大；Ctrl 向箭头方向收缩（对边往里收）
+                bool left = shift ? dx < 0 : dx > 0, top = shift ? dy < 0 : dy > 0;
+                r = Rectangle.FromLTRB(r.Left + (left ? dx : 0), r.Top + (top ? dy : 0), r.Right + (left ? 0 : dx), r.Bottom + (top ? 0 : dy));
             }
             else r.Offset(dx, dy);
             r = Rectangle.Intersect(r, ClientRectangle);
             if (r.Width < 1 || r.Height < 1) return;
-            if (!shift && !ctrl)
-                foreach (var a in _annots)
-                    for (int i = 0; i < a.Points.Count; i++) a.Points[i] = new PointF(a.Points[i].X + (r.X - _sel.X), a.Points[i].Y + (r.Y - _sel.Y));
-            _sel = r;
+            if (shift || ctrl) _sel = r;
+            else MoveSelection(r);
             Repaint();
         }
 
@@ -1086,24 +948,14 @@ namespace QuickTranslator.Shot
 
         // ---------- 撤销 / 重做 ----------
 
-        private void Undo()
+        private void MoveLast(List<Annot> from, List<Annot> to)
         {
             CommitText();
-            if (_annots.Count == 0) return;
-            var a = _annots[_annots.Count - 1];
-            _annots.RemoveAt(_annots.Count - 1);
-            _redo.Add(a);
-            Invalidate(AnnotVisual(a));
-            Repaint(bar: true);
-        }
-
-        private void Redo()
-        {
-            if (_redo.Count == 0) return;
-            var a = _redo[_redo.Count - 1];
-            _redo.RemoveAt(_redo.Count - 1);
-            _annots.Add(a);
-            Invalidate(AnnotVisual(a));
+            if (from.Count == 0) return;
+            var a = from[from.Count - 1];
+            from.RemoveAt(from.Count - 1);
+            to.Add(a);
+            Invalidate(a.Visual());
             Repaint(bar: true);
         }
 
@@ -1153,13 +1005,10 @@ namespace QuickTranslator.Shot
                 a.Points.Add(new PointF(_textAt.X, _textAt.Y + 1));
                 var size = TextRenderer.MeasureText(text, _textBox.Font);
                 a.Points.Add(new PointF(_textAt.X + size.Width, _textAt.Y + size.Height));
-                _annots.Add(a);
-                _redo.Clear();
+                AddAnnot(a);
             }
             RemoveTextBox();
         }
-
-        private void CancelText() { RemoveTextBox(); }
 
         private void RemoveTextBox()
         {
@@ -1204,28 +1053,16 @@ namespace QuickTranslator.Shot
                     using (var img = Compose(true)) ImageActions.Copy(img);
                     break;
                 case "save":
-                {
-                    var img = Compose(true);
-                    var path = ImageActions.Save(this, img);
-                    img.Dispose();
-                    if (path == null) return; // 取消保存：回到截图界面
+                    using (var img = Compose(true)) if (ImageActions.Save(this, img) == null) return; // 取消保存：回到截图界面
                     break;
-                }
-                case "pin":
-                {
-                    var pin = new PinForm(Compose(true), screenRect.Location);
-                    pin.Show();
-                    break;
-                }
+                case "pin": new PinForm(Compose(true), screenRect.Location).Show(); break;
                 case "translate":
                 case "ocr":
                     // 识别用不带标注的原图（标注会挡住文字）
                     using (var raw = Compose(false)) Program.RecognizeAndSend(raw, action, screenRect);
                     break;
-                default:
-                    return;
             }
-            Program.Emit("{\"event\":\"shot\",\"state\":\"done\",\"action\":\"" + action + "\",\"w\":" + _sel.Width + ",\"h\":" + _sel.Height + "}");
+            Host.Emit("shot", "state", "done", "action", action, "w", _sel.Width, "h", _sel.Height);
             Close();
         }
 
@@ -1241,7 +1078,7 @@ namespace QuickTranslator.Shot
 
         private void Cancel()
         {
-            Program.Emit("{\"event\":\"shot\",\"state\":\"cancel\"}");
+            Host.Emit("shot", "state", "cancel");
             Close();
         }
     }

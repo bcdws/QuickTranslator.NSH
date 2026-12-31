@@ -1,19 +1,13 @@
-// 导出收藏（旧版 StarsViewModel.Export）：CSV（单词、发音、释义、分类、上下文、窗口、收藏时间）或易读的 TXT。
-// NSH 没有「另存为」对话框：写到 ${dataDir}/exports/，再在资源管理器中选中该文件。
-import process from "process";
-import { run } from "process";
+// 导出收藏：CSV（单词、发音、释义、分类、上下文、窗口、收藏时间）或易读的 TXT，
+// 写到 ${dataDir}/exports/，再在资源管理器中选中该文件。
 import { mkdir, writeFile } from "fs/promises";
+import { openPath } from "nsh/desktop";
 import { join } from "path";
 import { MASTERY_LABEL } from "./lemma";
 import { masteryOfStar, type Star } from "./store/library";
+import { dataFile, formatTime, localDay, pad } from "./util";
 
 export type ExportFormat = "csv" | "txt";
-
-const pad = (n: number) => String(n).padStart(2, "0");
-export function formatTime(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 function csvCell(v: string): string {
   return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
@@ -53,23 +47,15 @@ export function toTxt(stars: Star[]): string {
 
 /** 写出导出文件，返回完整路径 */
 export async function exportStars(stars: Star[], format: ExportFormat): Promise<string> {
-  const dir = process.dataDir;
-  if (!dir) throw new Error("没有数据目录");
-  const folder = join(dir, "exports");
+  const folder = dataFile("exports");
+  if (!folder) throw new Error("没有数据目录");
   await mkdir(folder, { recursive: true });
   const now = new Date();
-  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const stamp = `${localDay(now).replaceAll("-", "")}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
   const path = join(folder, `收藏-${stamp}.${format}`);
   await writeFile(path, format === "csv" ? toCsv(stars) : toTxt(stars));
   return path;
 }
 
-/** 在资源管理器中选中文件（Windows）；失败静默 */
-export function revealInExplorer(path: string): void {
-  run("cmd.exe", ["/c", "explorer", `/select,${path.replace(/\//g, "\\")}`], { timeoutMs: 8000 }).catch(() => {});
-}
-
-/** 打开文件夹 */
-export function openFolder(path: string): void {
-  run("cmd.exe", ["/c", "explorer", path.replace(/\//g, "\\")], { timeoutMs: 8000 }).catch(() => {});
-}
+/** 在资源管理器中打开文件夹；失败静默 */
+export const openFolder = (path: string) => void openPath(path).catch(() => {});

@@ -5,22 +5,16 @@ import { Button } from "./Button";
 import { Icon, type IconName } from "./Icon";
 import { glassClass, glassStyle } from "./material";
 
-export interface ToastMessage {
+interface ToastMessage {
   text: string;
   icon?: IconName;
   tone?: "default" | "destructive";
   action?: { label: string; onPress: () => void };
 }
 
-export interface Toaster {
-  show(message: ToastMessage, options?: { id?: string; timeout?: number }): string;
-  dismiss(id: string): void;
-  Host: () => ReturnType<typeof View>;
-}
-
 let seq = 0;
 
-export function createToaster(): Toaster {
+export function createToaster() {
   const manager = new ToastManager();
   // ToastManager 的值存在原生侧（函数带不过去）：消息本身留在 JS，按 id 取
   const messages = new Map<string, ToastMessage>();
@@ -44,8 +38,7 @@ export function createToaster(): Toaster {
     messages.set(id, message);
     manager.push(id, id, { timeout: options?.timeout ?? 4000 });
     refresh();
-    if (!timer) timer = setInterval(tick, 100);
-    return id;
+    timer ??= setInterval(tick, 100);
   }
 
   function dismiss(id: string) {
@@ -103,5 +96,5 @@ export function createToaster(): Toaster {
     );
   }
 
-  return { show, dismiss, Host };
+  return { show, Host };
 }

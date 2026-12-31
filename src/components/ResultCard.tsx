@@ -2,17 +2,16 @@
 // 发音统一放在标题栏（SessionActions.PronounceButton），不再每个源一个喇叭。
 // 只用 ui 层控件；颜色、圆角、字号都来自令牌与刻度。
 // 动效：结果到达时上浮 8pt 淡入（slow, ease-out）；复制成功图标由「复制」切换为「对勾」（base）。
-import { createMotion, effect, signal, Text, View, Clipboard, type JSX } from "nsh";
-import { Icon, IconButton, Skeleton, Spinner, motion, Button } from "../ui";
+import { createMotion, effect, signal, Text, View } from "nsh";
+import { Icon, Skeleton, Spinner, motion, Button } from "../ui";
 import { providerLabel } from "../providers";
-import type { Slot } from "../lookup";
+import { linesText, type Slot } from "../lookup";
+import { CopyButton } from "./CopyButton";
 
 /** 未配置的源不显示卡片 */
-export function isSlotHidden(slot: Slot): boolean {
-  return slot.status === "error" && /not-configured/.test(slot.error ?? "");
-}
+export const isSlotHidden = (slot: Slot) => slot.status === "error" && /not-configured/.test(slot.error ?? "");
 
-export function errorText(error?: string): string {
+export function slotError(error?: string): string {
   if (!error) return "查询失败";
   if (/no-entry|no-translation/.test(error)) return "没有查到结果";
   if (/ai-timeout/.test(error)) return "响应超时（30 秒没有收到任何内容），稍后再试";
@@ -23,32 +22,21 @@ export function errorText(error?: string): string {
   return `查询失败：${error}`;
 }
 
-/** 正文字号档位（弹框可调） */
-export type TextScale = "sm" | "md" | "lg" | "xl";
-const BODY: Record<TextScale, string> = { sm: "text-xs", md: "text-sm", lg: "text-base", xl: "text-lg" };
-
 /** 长释义默认只显示前两三个分句，需要时手动展开 */
 const CLAMP = 140;
 function clampText(text: string): { shown: string; clipped: boolean } {
   if (text.length <= CLAMP) return { shown: text, clipped: false };
-  const boundary = Math.max(
-    text.lastIndexOf("；", CLAMP),
-    text.lastIndexOf(";", CLAMP),
-    text.lastIndexOf("，", CLAMP),
-    text.lastIndexOf(",", CLAMP),
-    text.lastIndexOf("、", CLAMP),
-    text.lastIndexOf(" ", CLAMP)
-  );
+  const boundary = Math.max(..."；;，,、 ".split("").map((c) => text.lastIndexOf(c, CLAMP)));
   const end = boundary > CLAMP / 2 ? boundary : CLAMP;
   return { shown: `${text.slice(0, end)}…`, clipped: true };
 }
 
-function MeaningLine(props: { pos?: string; text: string; body: string }) {
+function MeaningLine(props: { pos?: string; text: string }) {
   const expanded = signal(false);
   const clamp = clampText(props.text);
   return (
     <View class="gap-0.5">
-      <Text class={`${props.body} text-foreground`}>
+      <Text class="text-sm text-foreground">
         <If when={props.pos}>
           <Text class="text-muted-foreground">{props.pos} </Text>
         </If>
@@ -67,11 +55,8 @@ function MeaningLine(props: { pos?: string; text: string; body: string }) {
   );
 }
 
-export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: string }) {
-  const copied = signal(false);
+export function ResultCard(props: { slot: Slot; testID?: string }) {
   const content = createMotion();
-  const glyph = createMotion();
-  const body = () => BODY[props.scale ?? "md"];
 
   // 结果到达（loading → ok）时内容上浮淡入
   let lastStatus = "";
@@ -81,35 +66,14 @@ export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: stri
     lastStatus = status;
   });
 
-  function copy() {
-    if (props.slot.status !== "ok" || !props.slot.value) return;
-    const text = props.slot.value.lines.map((l) => (l.pos ? `${l.pos} ${l.text}` : l.text)).join("\n");
-    Clipboard.writeText(text)
-      .then(() => {
-        copied.set(true);
-        void glyph.play(motion.glyphIn);
-        setTimeout(() => {
-          copied.set(false);
-          void glyph.play(motion.glyphIn);
-        }, 1500);
-      })
-      .catch(() => {});
-  }
-
-  const label = () => providerLabel(props.slot.id);
-
   return (
     <View testID={props.testID} class="gap-1.5 px-3 py-2.5">
       <View class="gap-2">
         {/* 标题行：源名 + 操作 */}
         <View class="h-6 flex-row items-center gap-1">
-          <Text class="flex-1 text-xs font-medium text-muted-foreground">{label()}</Text>
+          <Text class="flex-1 text-xs font-medium text-muted-foreground">{providerLabel(props.slot.id)}</Text>
           <If when={props.slot.status === "ok"}>
-            <IconButton size="sm" icon="copy" label={copied() ? "已复制" : "复制释义"} onPress={copy}>
-              <View style={glyph.style}>
-                <Icon name={copied() ? "check" : "copy"} size="sm" tone={copied() ? "success" : "muted"} />
-              </View>
-            </IconButton>
+            <CopyButton label="复制释义" text={() => linesText(props.slot.value)} />
           </If>
         </View>
 
@@ -124,9 +88,7 @@ export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: stri
               </View>
             }
           >
-            <Text class={`${body()} text-foreground`}>
-              {props.slot.partial}
-            </Text>
+            <Text class="text-sm text-foreground">{props.slot.partial}</Text>
             <Spinner label="正在生成" />
           </If>
         </If>
@@ -134,7 +96,7 @@ export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: stri
         <If when={props.slot.status === "error"}>
           <View class="flex-row items-center gap-1.5">
             <Icon name="circleAlert" size="sm" tone="muted" />
-            <Text class="flex-1 text-xs text-muted-foreground">{errorText(props.slot.error)}</Text>
+            <Text class="flex-1 text-xs text-muted-foreground">{slotError(props.slot.error)}</Text>
           </View>
         </If>
 
@@ -144,7 +106,7 @@ export function ResultCard(props: { slot: Slot; scale?: TextScale; testID?: stri
               <Text class="text-sm text-highlight">{props.slot.value?.phonetic}</Text>
             </If>
             <Each of={props.slot.value?.lines ?? []} key={(l) => `${l.pos ?? ""}|${l.text}`}>
-              {(line) => <MeaningLine pos={line().pos} text={line().text} body={body()} />}
+              {(line) => <MeaningLine pos={line().pos} text={line().text} />}
             </Each>
           </View>
         </If>

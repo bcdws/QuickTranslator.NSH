@@ -8,6 +8,7 @@ import { signal, untracked, Storage } from "nsh";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, type AppUpdate } from "nsh/updater";
 import { flushSettings, settings } from "./settings";
 import { flushLibrary } from "./store/library";
+import { errorText } from "./util";
 
 export type UpdateState =
   | { phase: "idle" }
@@ -29,13 +30,8 @@ const STARTUP_DELAY_MS = 30_000;
 const INTERVAL_MS = 6 * 60 * 60 * 1000;
 const SKIP_KEY = "update:skipVersion";
 
-const busy = () => {
-  const p = untracked(state).phase;
-  return p === "checking" || p === "downloading";
-};
-
 function message(e: unknown): string {
-  const m = String((e as Error)?.message ?? e);
+  const m = errorText(e);
   if (/network|fetch|timed? ?out|dns|connect/i.test(m)) return "连不上 GitHub，请检查网络后重试";
   if (/signature|verify/i.test(m)) return "更新文件验证失败，已放弃（请从发布页手动下载）";
   return m;
@@ -48,19 +44,14 @@ function message(e: unknown): string {
  * 已是最新 / 检查失败也只更新状态。
  */
 export async function checkUpdates(manual: boolean): Promise<void> {
-  // 下载中重复点「检查更新」不再做任何事（进度就在眼前）；检查中也直接返回
-  if (busy()) return;
   const phase = untracked(state).phase;
-  if (phase === "available") {
-    if (manual) await download(false);
-    return;
-  }
-  if (phase === "ready") return;
+  // 正在检查、下载或已下载好时不重复检查（进度就在眼前）
+  if (phase === "checking" || phase === "downloading" || phase === "ready") return;
+  if (phase === "available") return manual ? download() : undefined;
   state.set({ phase: "checking", manual });
   try {
     const update = await checkForUpdate({ locale: "zh-CN" });
     if (!update) {
-      // 已是最新：不弹窗，「关于」里检查更新按钮下显示结果
       state.set({ phase: "upToDate", at: Date.now() });
       return;
     }
@@ -71,16 +62,15 @@ export async function checkUpdates(manual: boolean): Promise<void> {
     }
     state.set({ phase: "available", update });
     // 手动检查 → 立即下载（进度显示在关于页）；静默检查且开了自动更新 → 后台下载、退出时安装
-    if (manual) {
-      await download(false);
-    } else if (untracked(() => settings().autoUpdate) && update.canInstall) {
-      await download(true);
-    }
+    if (manual) await download();
+    else if (untracked(settings).autoUpdate && update.canInstall) await download(true);
   } catch (e) {
-    // 检查失败：不弹窗，「关于」里显示原因（静默检查失败时不打扰）
     state.set({ phase: "error", message: message(e) });
   }
 }
+
+/** 把 400ms 合并窗口里的设置写完，再让 updater 退出（退出监听最多只等 200ms） */
+const saveAll = () => Promise.all([flushSettings(), flushLibrary()]);
 
 /** 下载当前找到的更新；silent 时下载完放到退出时安装、不打扰用户 */
 export async function download(silent = false): Promise<void> {
@@ -93,40 +83,29 @@ export async function download(silent = false): Promise<void> {
   try {
     await downloadUpdate(({ received, total }) => progress.set({ received, total: total ?? null }));
     if (silent) {
-      await Promise.all([flushSettings(), flushLibrary()]);
+      await saveAll();
       await installOnQuit();
-      state.set({ phase: "ready", update, onQuit: true });
-    } else {
-      state.set({ phase: "ready", update, onQuit: false });
     }
+    state.set({ phase: "ready", update, onQuit: silent });
   } catch (e) {
     state.set({ phase: "error", message: message(e), update });
   }
 }
 
-export async function installNow(): Promise<void> {
+async function install(onQuit: boolean): Promise<void> {
   const s = untracked(state);
   if (s.phase !== "ready") return;
   try {
-    // 先把 400ms 合并窗口里的设置写完，再让 updater 退出重启（退出监听最多只等 200ms）
-    await Promise.all([flushSettings(), flushLibrary()]);
-    await installAndRestart(); // 成功时程序退出并以新版本启动，不会返回
+    await saveAll();
+    // 立即安装：成功时程序退出并以新版本启动，不会返回
+    await (onQuit ? installOnQuit() : installAndRestart());
+    if (onQuit) state.set({ ...s, onQuit });
   } catch (e) {
     state.set({ phase: "error", message: message(e), update: s.update });
   }
 }
-
-export async function installLater(): Promise<void> {
-  const s = untracked(state);
-  if (s.phase !== "ready") return;
-  try {
-    await Promise.all([flushSettings(), flushLibrary()]);
-    await installOnQuit();
-    state.set({ phase: "ready", update: s.update, onQuit: true });
-  } catch (e) {
-    state.set({ phase: "error", message: message(e), update: s.update });
-  }
-}
+export const installNow = () => install(false);
+export const installLater = () => install(true);
 
 export async function skipVersion(): Promise<void> {
   const s = untracked(state);
@@ -141,6 +120,4 @@ export function startUpdateChecks(): void {
 }
 
 /** 用户点「检查更新」 */
-export function checkForUpdatesNow(): void {
-  void checkUpdates(true);
-}
+export const checkForUpdatesNow = () => void checkUpdates(true);

@@ -1,9 +1,9 @@
 import { View } from "nsh";
 import { launchAtLogin, setLaunchAtLogin } from "../../launch";
-import { formatHotkey, MOUSE_BUTTON_LABEL, settings, updateSettings } from "../../settings";
+import { formatHotkey, MOUSE_BUTTON_LABEL, settings } from "../../settings";
 import { setSettingsSection } from "../../store/nav";
 import { Button, Group, Row, SectionTitle } from "../../ui";
-import { SwitchRow } from "./SwitchRow";
+import { SettingSwitch, SwitchRow } from "./SwitchRow";
 
 export function GeneralSection() {
   return (
@@ -17,11 +17,10 @@ export function GeneralSection() {
           onChange={setLaunchAtLogin}
           description="登录 Windows 后自动在托盘中运行。"
         />
-        <SwitchRow
+        <SettingSwitch
           testID="review-reminder"
           label="复习提醒"
-          checked={settings().reviewReminder}
-          onChange={(reviewReminder) => updateSettings((s) => ({ ...s, reviewReminder }))}
+          name="reviewReminder"
           description="有单词需要复习时发出通知，每天最多两次。"
         />
       </Group>
